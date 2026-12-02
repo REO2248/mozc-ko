@@ -1,0 +1,188 @@
+// Copyright 2026, mozc-ko contributors.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holders nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+// Data formats of the Hangul engine, written in protobuf text format; see
+// docs/hangul-engine.md for the full description and examples.
+//
+// An input method is a Keymap (physical keys -> jamo / text) plus the
+// Automaton it names (how jamo combine into syllables, and the default
+// behaviour switches), plus the user's settings (an Options message that
+// overrides the automaton's defaults).
+
+syntax = "proto2";
+
+package mozc.hangul;
+
+message Keymap {
+  // Stable identifier, e.g. "dubeolsik". Used by `base` and by settings.
+  optional string id = 1;
+  // Human-readable name, e.g. "두벌식 (KS X 5002)".
+  optional string name = 2;
+  // Inherit everything from the keymap with this id, then apply this file:
+  // a key defined here replaces the inherited one.
+  optional string base = 3;
+  // Id of the Automaton this keymap is designed for.
+  optional string automaton = 4;
+  repeated Key key = 5;
+  // Cases run with this keymap (and its automaton unless the case names
+  // another).
+  repeated TestCase test = 6;
+}
+
+message Automaton {
+  optional string id = 1;    // e.g. "sebeolsik"
+  optional string name = 2;
+  // Inherit; a combine pair / split defined here replaces the inherited one,
+  // options fields set here override.
+  optional string base = 3;
+  repeated Combine combine = 4;
+  repeated Split split = 5;
+  // Defaults of the behaviour switches for this automaton.
+  optional Options options = 6;
+  // Cases run with this automaton; each names the keymap to type with.
+  repeated TestCase test = 7;
+}
+
+// What a key produces. A key is a physical position named by W3C UI Events
+// KeyboardEvent.code, optionally with modifiers: "KeyR", "Shift+KeyR",
+// "Semicolon", "IntlRo", "AltGr+Digit1".
+message Key {
+  optional string key = 1;
+  // Shorthand for a single unconditional `case`. Exactly one of jamo / text /
+  // case may be used.
+  optional string jamo = 2;  // "Lㄱ", "Vㅏ", "Tㄱ", "Cㄱ", "LU+1140", ...
+  // A single Hangul tone mark (U+302E/U+302F) attaches to the current
+  // syllable. Other text is committed as-is.
+  optional string text = 3;
+  // Conditional outputs (갈마들이 etc.). The first case whose `when` holds is
+  // used. An unconditional case always holds and must be last. No match:
+  // the key passes through as if unmapped.
+  repeated KeyCase case = 4;
+}
+
+message KeyCase {
+  optional string when = 1;  // condition expression, see docs
+  optional string jamo = 2;
+  optional string text = 3;
+}
+
+// a + b -> result within one slot (same role for all three). Applies when b
+// is typed right after the slot's latest jamo.
+message Combine {
+  optional string a = 1;
+  optional string b = 2;
+  optional string result = 3;
+  optional string when = 4;  // optional condition on the state before b
+  // The switch that turns this rule on or off (unset: always on).
+  optional Group group = 5;
+  enum Group {
+    ALWAYS = 0;
+    TENSE_BY_DOUBLE_STROKE = 1;    // Options.tense_by_double_stroke
+    COMPOUND_FINAL_BY_STROKES = 2; // Options.compound_final_by_strokes
+    COMPOUND_VOWEL_BY_STROKES = 3; // Options.compound_vowel_by_strokes
+  }
+}
+
+// When a final typed as one jamo has to move to the next syllable
+// (도깨비불), keep `keep` as the final and move `move` as the next initial.
+// Without a split rule a single-keystroke final moves whole.
+message Split {
+  optional string jamo = 1;  // T
+  optional string keep = 2;  // T
+  optional string move = 3;  // L
+}
+
+// Behaviour switches. An automaton's `options` are its defaults; the user's
+// settings (the same message, passed to the Engine) override the fields they
+// set. Unset fields take the default written here.
+message Options {
+  enum Order {
+    ORDER_UNSPECIFIED = 0;
+    // Jamo must come in L, V, T order; anything else starts a new syllable.
+    STRICT = 1;
+    // 모아치기: a role-fixed jamo fills its empty slot in any order.
+    FILL = 2;
+  }
+  optional Order order = 1;
+  // 도깨비불: when a medial arrives after a final, the final's last jamo
+  // moves to the new syllable as its initial (needs an L form: "C" keys or a
+  // split rule).
+  optional bool move_final = 2;
+
+  enum IsolatedJamo {
+    ISOLATED_JAMO_UNSPECIFIED = 0;
+    // A lone modern jamo is shown / committed as a compatibility jamo (ㄱ).
+    COMPAT = 1;
+    // Always conjoining jamo with fillers (ᄀ+Vf), keeping the role.
+    CONJOINING = 2;
+  }
+  optional IsolatedJamo isolated_jamo = 3;
+
+  // 연타: a consonant typed twice makes its tense form (ㄱ ㄱ -> ㄲ; rules in
+  // group TENSE_BY_DOUBLE_STROKE). Both keystrokes must be fresh keydowns.
+  optional bool tense_by_double_stroke = 4;
+  // Shared consonants that cannot start a syllable together combine into a
+  // final with no initial (ㄱ ㅅ -> ㄳ). Only for "C" keys; fixed-role keys
+  // never change role.
+  optional bool non_choseong_combine = 5;
+  // A shared consonant after a lone medial becomes its final (ㅏ ㄴ ->
+  // {Vㅏ,Tㄴ}) instead of committing the medial and starting a syllable.
+  optional bool lone_vowel_takes_final = 6;
+  // Backspace deletes the whole syllable under composition (Gulja) instead
+  // of undoing one keystroke (Jaso).
+  optional bool backspace_by_syllable = 7;
+  // 겹받침 from two finals (ㄹ ㄱ -> ㄺ; group COMPOUND_FINAL_BY_STROKES).
+  // Off: only one-key compound finals (e.g. 최종's Shift keys).
+  optional bool compound_final_by_strokes = 8 [default = true];
+  // 복모음 from two medials (ㅗ ㅏ -> ㅘ; group COMPOUND_VOWEL_BY_STROKES).
+  optional bool compound_vowel_by_strokes = 9 [default = true];
+
+  // An optional separate policy for committing lone modern jamo.
+  // Unset (or UNSPECIFIED) uses isolated_jamo for both preedit and commit.
+  optional IsolatedJamo commit_isolated_jamo = 10;
+}
+
+message TestCase {
+  optional string name = 1;
+  // Space separated keys: a KeyboardEvent.code name ("KeyR", "Shift+KeyR",
+  // "IntlRo") or, as a shorthand, the single character the key types on US
+  // QWERTY ("r", "R", ";"). Special keys: Space, BS (Backspace), Flush,
+  // Reset, DelSyl (delete the whole syllable). Repeat+ marks auto-repeat.
+  optional string keys = 2;
+  // One step per key, separated by "→": "commit｜preedit" for consumed keys,
+  // "commit｜preedit｜pass" for keys passed to the host. Commit is the engine
+  // output only. "–" is empty, "␠" a space, "{Lㅎ,Tㄴ}" conjoining jamo by role.
+  optional string expect = 3;
+  // User settings to apply on top of the automaton's options for this case.
+  optional Options options = 4;
+  // In an automaton file: the keymap to type with (required).
+  optional string keymap = 5;
+  // In a keymap file: run on this automaton instead of the keymap's own.
+  optional string automaton = 6;
+}

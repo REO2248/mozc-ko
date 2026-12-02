@@ -1,0 +1,142 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+#
+# 두벌식 (KS X 5002): the 26 standard keys plus the 7 commonly used Shift
+# keys (ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ). Consonants are "C" (initial or final, chosen
+# by the automaton). Keys not listed (digits, symbols) pass through to the
+# host.
+
+id: "dubeolsik"
+name: "두벌식 (KS X 5002)"
+automaton: "dubeolsik"
+
+# --- Unshifted -------------------------------------------------------------
+key { key: "KeyQ" jamo: "Cㅂ" }
+key { key: "KeyW" jamo: "Cㅈ" }
+key { key: "KeyE" jamo: "Cㄷ" }
+key { key: "KeyR" jamo: "Cㄱ" }
+key { key: "KeyT" jamo: "Cㅅ" }
+key { key: "KeyY" jamo: "Vㅛ" }
+key { key: "KeyU" jamo: "Vㅕ" }
+key { key: "KeyI" jamo: "Vㅑ" }
+key { key: "KeyO" jamo: "Vㅐ" }
+key { key: "KeyP" jamo: "Vㅔ" }
+key { key: "KeyA" jamo: "Cㅁ" }
+key { key: "KeyS" jamo: "Cㄴ" }
+key { key: "KeyD" jamo: "Cㅇ" }
+key { key: "KeyF" jamo: "Cㄹ" }
+key { key: "KeyG" jamo: "Cㅎ" }
+key { key: "KeyH" jamo: "Vㅗ" }
+key { key: "KeyJ" jamo: "Vㅓ" }
+key { key: "KeyK" jamo: "Vㅏ" }
+key { key: "KeyL" jamo: "Vㅣ" }
+key { key: "KeyZ" jamo: "Cㅋ" }
+key { key: "KeyX" jamo: "Cㅌ" }
+key { key: "KeyC" jamo: "Cㅊ" }
+key { key: "KeyV" jamo: "Cㅍ" }
+key { key: "KeyB" jamo: "Vㅠ" }
+key { key: "KeyN" jamo: "Vㅜ" }
+key { key: "KeyM" jamo: "Vㅡ" }
+
+# --- Shifted ---------------------------------------------------------------
+key { key: "Shift+KeyQ" jamo: "Cㅃ" }  # no modern final: always an initial
+key { key: "Shift+KeyW" jamo: "Cㅉ" }  # no modern final
+key { key: "Shift+KeyE" jamo: "Cㄸ" }  # no modern final
+key { key: "Shift+KeyR" jamo: "Cㄲ" }
+key { key: "Shift+KeyT" jamo: "Cㅆ" }
+key { key: "Shift+KeyY" jamo: "Vㅛ" }
+key { key: "Shift+KeyU" jamo: "Vㅕ" }
+key { key: "Shift+KeyI" jamo: "Vㅑ" }
+key { key: "Shift+KeyO" jamo: "Vㅒ" }
+key { key: "Shift+KeyP" jamo: "Vㅖ" }
+key { key: "Shift+KeyA" jamo: "Cㅁ" }
+key { key: "Shift+KeyS" jamo: "Cㄴ" }
+key { key: "Shift+KeyD" jamo: "Cㅇ" }
+key { key: "Shift+KeyF" jamo: "Cㄹ" }
+key { key: "Shift+KeyG" jamo: "Cㅎ" }
+key { key: "Shift+KeyH" jamo: "Vㅗ" }
+key { key: "Shift+KeyJ" jamo: "Vㅓ" }
+key { key: "Shift+KeyK" jamo: "Vㅏ" }
+key { key: "Shift+KeyL" jamo: "Vㅣ" }
+key { key: "Shift+KeyZ" jamo: "Cㅋ" }
+key { key: "Shift+KeyX" jamo: "Cㅌ" }
+key { key: "Shift+KeyC" jamo: "Cㅊ" }
+key { key: "Shift+KeyV" jamo: "Cㅍ" }
+key { key: "Shift+KeyB" jamo: "Vㅠ" }
+key { key: "Shift+KeyN" jamo: "Vㅜ" }
+key { key: "Shift+KeyM" jamo: "Vㅡ" }
+
+# --- Cases (keys -> commit｜preedit after each key) -------------------------
+test { name: "re-syllabify simple final"
+       keys: "r k s k Space"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 가｜나 → 나｜–｜pass" }
+test { name: "re-syllabify double final keeps the first part"
+       keys: "e k f r k"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 달｜가" }
+test { name: "backspace after re-syllabification keeps the commit"
+       keys: "e k f r k BS BS BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 달｜가 → –｜ㄱ → –｜– → –｜–｜pass" }
+test { name: "explicit ㅇ commits the double final"
+       keys: "e k f r d l"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 닭｜ㅇ → –｜이" }
+test { name: "backspace undoes a two-key medial"
+       keys: "r h o BS BS"
+       expect: "–｜ㄱ → –｜고 → –｜괘 → –｜고 → –｜ㄱ" }
+test { name: "no ㅘ+ㅣ in the default table"
+       keys: "r h k l"
+       expect: "–｜ㄱ → –｜고 → –｜과 → 과｜ㅣ" }
+test { name: "shift tense initial"
+       keys: "R k"
+       expect: "–｜ㄲ → –｜까" }
+test { name: "double tap is off"
+       keys: "r r k"
+       expect: "–｜ㄱ → ㄱ｜ㄱ → –｜가" }
+test { name: "one-key ㄲ final moves whole"
+       keys: "r k R k"
+       expect: "–｜ㄱ → –｜가 → –｜갂 → 가｜까" }
+test { name: "one-key ㅆ final moves whole"
+       keys: "r k T k"
+       expect: "–｜ㄱ → –｜가 → –｜갔 → 가｜싸" }
+test { name: "ㄸ is never a final"
+       keys: "r k E k"
+       expect: "–｜ㄱ → –｜가 → 가｜ㄸ → –｜따" }
+test { name: "ㅃ and ㅉ are never finals"
+       keys: "r k Q k W k"
+       expect: "–｜ㄱ → –｜가 → 가｜ㅃ → –｜빠 → 빠｜ㅉ → –｜짜" }
+test { name: "flush (한/영 or focus change)"
+       keys: "g k s Flush"
+       expect: "–｜ㅎ → –｜하 → –｜한 → 한｜–" }
+test { name: "all seven two-key medials"
+       keys: "d h k Space d h o Space d h l Space d n j Space d n p Space d n l Space d m l Space"
+       expect: "–｜ㅇ → –｜오 → –｜와 → 와｜–｜pass → –｜ㅇ → –｜오 → –｜왜 → 왜｜–｜pass → –｜ㅇ → –｜오 → –｜외 → 외｜–｜pass → –｜ㅇ → –｜우 → –｜워 → 워｜–｜pass → –｜ㅇ → –｜우 → –｜웨 → 웨｜–｜pass → –｜ㅇ → –｜우 → –｜위 → 위｜–｜pass → –｜ㅇ → –｜으 → –｜의 → 의｜–｜pass" }
+test { name: "one-key medials"
+       keys: "d o Space d p Space d O Space d P"
+       expect: "–｜ㅇ → –｜애 → 애｜–｜pass → –｜ㅇ → –｜에 → 에｜–｜pass → –｜ㅇ → –｜얘 → 얘｜–｜pass → –｜ㅇ → –｜예" }
+test { name: "reverse medial order is not combined"
+       keys: "k h"
+       expect: "–｜ㅏ → ㅏ｜ㅗ" }
+test { name: "reverse final order is not combined"
+       keys: "r k t r k"
+       expect: "–｜ㄱ → –｜가 → –｜갓 → 갓｜ㄱ → –｜가" }
+test { name: "lone medial then consonant"
+       keys: "k r k"
+       expect: "–｜ㅏ → ㅏ｜ㄱ → –｜가" }
+test { name: "backspace on empty passes through"
+       keys: "BS r BS BS"
+       expect: "–｜–｜pass → –｜ㄱ → –｜– → –｜–｜pass" }
+test { name: "delete whole syllable"
+       keys: "e k f r DelSyl"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜–" }
+test { name: "unmapped key commits first"
+       keys: "g k s 1"
+       expect: "–｜ㅎ → –｜하 → –｜한 → 한｜–｜pass" }
+test { name: "backspace inside a double final"
+       keys: "e k f r BS BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달 → –｜다" }
+test { name: "the same keymap on the 세벌식 automaton (no 도깨비불)"
+       automaton: "sebeolsik"
+       keys: "r k s k"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 간｜ㅏ" }
+test { name: "physical key names work as well as the US legend"
+       keys: "KeyR Shift+KeyO IntlRo"
+       expect: "–｜ㄱ → –｜걔 → 걔｜–｜pass" }

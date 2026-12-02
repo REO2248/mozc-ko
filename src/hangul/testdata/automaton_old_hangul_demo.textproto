@@ -1,0 +1,9 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+#
+# Not a real automaton: 두벌식 plus ㆍ+ㆍ -> ᆢ, for keymap_old_hangul_demo.
+
+id: "old-hangul-demo"
+base: "dubeolsik"
+
+combine { a: "VU+119E" b: "VU+119E" result: "VU+11A2" }  # ㆍ+ㆍ -> ᆢ

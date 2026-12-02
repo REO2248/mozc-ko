@@ -1,0 +1,124 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+#
+# 세벌식 390 (공병우 3-90). Every jamo key has a fixed role. Keys whose
+# output equals the US QWERTY character are not listed and pass through.
+
+id: "sebeolsik-390"
+name: "세벌식 390"
+automaton: "sebeolsik"
+
+# --- Number row ------------------------------------------------------------
+key { key: "Digit1" jamo: "Tㅎ" }
+key { key: "Digit2" jamo: "Tㅆ" }
+key { key: "Digit3" jamo: "Tㅂ" }
+key { key: "Digit4" jamo: "Vㅛ" }
+key { key: "Digit5" jamo: "Vㅠ" }
+key { key: "Digit6" jamo: "Vㅑ" }
+key { key: "Digit7" jamo: "Vㅖ" }
+key { key: "Digit8" jamo: "Vㅢ" }
+key { key: "Digit9" jamo: "Vㅜ" }  # right-hand ㅜ for ㅝ ㅞ ㅟ
+key { key: "Digit0" jamo: "Lㅋ" }
+key { key: "Shift+Digit1" jamo: "Tㅈ" }
+
+# --- Top row ---------------------------------------------------------------
+key { key: "KeyQ" jamo: "Tㅅ" }
+key { key: "KeyW" jamo: "Tㄹ" }
+key { key: "KeyE" jamo: "Vㅕ" }
+key { key: "KeyR" jamo: "Vㅐ" }
+key { key: "KeyT" jamo: "Vㅓ" }
+key { key: "KeyY" jamo: "Lㄹ" }
+key { key: "KeyU" jamo: "Lㄷ" }
+key { key: "KeyI" jamo: "Lㅁ" }
+key { key: "KeyO" jamo: "Lㅊ" }
+key { key: "KeyP" jamo: "Lㅍ" }
+key { key: "Shift+KeyQ" jamo: "Tㅍ" }
+key { key: "Shift+KeyW" jamo: "Tㅌ" }
+key { key: "Shift+KeyE" jamo: "Tㅋ" }
+key { key: "Shift+KeyR" jamo: "Vㅒ" }
+key { key: "Shift+KeyT" text: ";" }
+key { key: "Shift+KeyY" text: "<" }
+key { key: "Shift+KeyU" text: "7" }
+key { key: "Shift+KeyI" text: "8" }
+key { key: "Shift+KeyO" text: "9" }
+key { key: "Shift+KeyP" text: ">" }
+
+# --- Home row --------------------------------------------------------------
+key { key: "KeyA" jamo: "Tㅇ" }
+key { key: "KeyS" jamo: "Tㄴ" }
+key { key: "KeyD" jamo: "Vㅣ" }
+key { key: "KeyF" jamo: "Vㅏ" }
+key { key: "KeyG" jamo: "Vㅡ" }
+key { key: "KeyH" jamo: "Lㄴ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyL" jamo: "Lㅈ" }
+key { key: "Semicolon" jamo: "Lㅂ" }
+key { key: "Quote" jamo: "Lㅌ" }
+key { key: "Shift+KeyA" jamo: "Tㄷ" }
+key { key: "Shift+KeyS" jamo: "Tㄶ" }
+key { key: "Shift+KeyD" jamo: "Tㄺ" }
+key { key: "Shift+KeyF" jamo: "Tㄲ" }
+key { key: "Shift+KeyG" text: "/" }
+key { key: "Shift+KeyH" text: "'" }
+key { key: "Shift+KeyJ" text: "4" }
+key { key: "Shift+KeyK" text: "5" }
+key { key: "Shift+KeyL" text: "6" }
+
+# --- Bottom row ------------------------------------------------------------
+key { key: "KeyZ" jamo: "Tㅁ" }
+key { key: "KeyX" jamo: "Tㄱ" }
+key { key: "KeyC" jamo: "Vㅔ" }
+key { key: "KeyV" jamo: "Vㅗ" }
+key { key: "KeyB" jamo: "Vㅜ" }
+key { key: "KeyN" jamo: "Lㅅ" }
+key { key: "KeyM" jamo: "Lㅎ" }
+key { key: "Slash" jamo: "Vㅗ" }  # right-hand ㅗ for ㅘ ㅙ ㅚ
+key { key: "Shift+KeyZ" jamo: "Tㅊ" }
+key { key: "Shift+KeyX" jamo: "Tㅄ" }
+key { key: "Shift+KeyC" jamo: "Tㄻ" }
+key { key: "Shift+KeyV" jamo: "Tㅀ" }
+key { key: "Shift+KeyB" text: "!" }
+key { key: "Shift+KeyN" text: "0" }
+key { key: "Shift+KeyM" text: "1" }
+key { key: "Shift+Comma" text: "2" }
+key { key: "Shift+Period" text: "3" }
+
+# --- Cases -----------------------------------------------------------------
+test { name: "final stays; explicit initial starts the next syllable"
+       keys: "k f x h f ,"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄴ → –｜나 → 나｜–｜pass" }
+test { name: "strict order: no migration before a medial"
+       keys: "k f x f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
+test { name: "strict order: medial after a final starts a new syllable"
+       keys: "m s f"
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → {Lㅎ,Tㄴ}｜ㅏ" }
+test { name: "backspace inside a two-key final"
+       keys: "u f w x BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달" }
+test { name: "one-key double final, backspace removes it whole"
+       keys: "u f D BS"
+       expect: "–｜ㄷ → –｜다 → –｜닭 → –｜다" }
+test { name: "two initials never become a final"
+       keys: "k n f"
+       expect: "–｜ㄱ → ㄱ｜ㅅ → –｜사" }
+test { name: "double tap tense initial"
+       keys: "k k f BS BS"
+       expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜ㄲ → –｜ㄱ" }
+test { name: "right-hand ㅗ and ㅜ combine"
+       keys: "k / f Space k 9 t"
+       expect: "–｜ㄱ → –｜고 → –｜과 → 과｜–｜pass → –｜ㄱ → –｜구 → –｜궈" }
+test { name: "same-role order matters"
+       keys: "k f x w"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄹ" }
+test { name: "symbol keys commit first"
+       keys: "k f T M"
+       expect: "–｜ㄱ → –｜가 → 가;｜– → 1｜–" }
+test { name: "every one-key final"
+       keys: "k f 1 Flush k f 2 Flush k f 3 Flush k f ! Flush k f A Flush k f Q Flush k f W Flush k f E Flush k f F Flush"
+       expect: "–｜ㄱ → –｜가 → –｜갛 → 갛｜– → –｜ㄱ → –｜가 → –｜갔 → 갔｜– → –｜ㄱ → –｜가 → –｜갑 → 갑｜– → –｜ㄱ → –｜가 → –｜갖 → 갖｜– → –｜ㄱ → –｜가 → –｜갇 → 갇｜– → –｜ㄱ → –｜가 → –｜갚 → 갚｜– → –｜ㄱ → –｜가 → –｜같 → 같｜– → –｜ㄱ → –｜가 → –｜갘 → 갘｜– → –｜ㄱ → –｜가 → –｜갂 → 갂｜–" }
+test { name: "the same keymap on the 두벌식 automaton: fixed finals still stay"
+       automaton: "dubeolsik"
+       keys: "k f x f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }

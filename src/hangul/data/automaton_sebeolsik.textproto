@@ -1,0 +1,156 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+#
+# Automaton for 세벌식 keymaps (390, 최종, ...): every key has a fixed role,
+# strict L→V→T order, finals never move. Tense initials come from a double
+# tap, compound medials and finals from two keys (최종 also has one-key
+# compound finals in its keymap).
+
+id: "sebeolsik"
+name: "세벌식"
+
+options {
+  order: STRICT
+  move_final: false
+  isolated_jamo: COMPAT
+  tense_by_double_stroke: true
+  compound_final_by_strokes: true
+  compound_vowel_by_strokes: true
+  non_choseong_combine: false
+  lone_vowel_takes_final: false
+  backspace_by_syllable: false
+}
+
+# --- 연타 tense initials: always on (390/최종 have no other way to type
+# ㄲ ㄸ ㅃ ㅆ ㅉ as initials), so not tied to tense_by_double_stroke.
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" when: "!repeat && !last_repeat" }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" when: "!repeat && !last_repeat" }
+# --- 연타 tense finals: tense_by_double_stroke --------------------------------
+combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" group: TENSE_BY_DOUBLE_STROKE }
+
+# --- 복모음 -----------------------------------------------------------------
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" group: COMPOUND_VOWEL_BY_STROKES }
+
+# --- 겹받침 -----------------------------------------------------------------
+combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄳ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄴ" b: "Tㅈ" result: "Tㄵ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄴ" b: "Tㅎ" result: "Tㄶ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㄱ" result: "Tㄺ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅁ" result: "Tㄻ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅂ" result: "Tㄼ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅅ" result: "Tㄽ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅌ" result: "Tㄾ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅍ" result: "Tㄿ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅎ" result: "Tㅀ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" group: COMPOUND_FINAL_BY_STROKES }
+
+# --- Switch cases on 390 and 최종 (same keys for jamo used here) ------------
+test { name: "390 order STRICT: medial after a final starts a syllable"
+       keymap: "sebeolsik-390"
+       keys: "m s f"
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → {Lㅎ,Tㄴ}｜ㅏ" }
+test { name: "390 FILL: L T V" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "m s f" expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "390 FILL: L V T" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "m f s" expect: "–｜ㅎ → –｜하 → –｜한" }
+test { name: "390 FILL: T L V" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "s m f" expect: "–｜ㄴ → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "390 FILL: T V L" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "s f m" expect: "–｜ㄴ → –｜{Vㅏ,Tㄴ} → –｜한" }
+test { name: "390 FILL: V L T" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "f m s" expect: "–｜ㅏ → –｜하 → –｜한" }
+test { name: "390 FILL: V T L" keymap: "sebeolsik-390" options { order: FILL }
+       keys: "f s m" expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → –｜한" }
+test { name: "390 FILL: backspace right after reordering"
+       keymap: "sebeolsik-390" options { order: FILL }
+       keys: "m s f BS BS"
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → –｜한 → –｜{Lㅎ,Tㄴ} → –｜ㅎ" }
+test { name: "390 FILL: a second initial starts the next syllable"
+       keymap: "sebeolsik-390" options { order: FILL }
+       keys: "k f s k f"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 간｜ㄱ → –｜가" }
+test { name: "390 FILL: medial after a final cannot join the earlier medial"
+       keymap: "sebeolsik-390" options { order: FILL }
+       keys: "k v s f"
+       expect: "–｜ㄱ → –｜고 → –｜곤 → 곤｜ㅏ" }
+test { name: "390 FILL: same-role order matters"
+       keymap: "sebeolsik-390" options { order: FILL }
+       keys: "k f w x Space k f x w"
+       expect: "–｜ㄱ → –｜가 → –｜갈 → –｜갉 → 갉｜–｜pass → –｜ㄱ → –｜가 → –｜각 → 각｜ㄹ" }
+test { name: "390 FILL: two initials never become a final"
+       keymap: "sebeolsik-390" options { order: FILL }
+       keys: "k n" expect: "–｜ㄱ → ㄱ｜ㅅ" }
+test { name: "최종 FILL" keymap: "sebeolsik-final" options { order: FILL }
+       keys: "s f m" expect: "–｜ㄴ → –｜{Vㅏ,Tㄴ} → –｜한" }
+
+test { name: "390 move_final on: fixed finals have no initial form"
+       keymap: "sebeolsik-390" options { move_final: true }
+       keys: "k f x f" expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
+test { name: "최종 move_final on: fixed finals have no initial form"
+       keymap: "sebeolsik-final" options { move_final: true }
+       keys: "k f x f" expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
+
+test { name: "390 isolated_jamo CONJOINING"
+       keymap: "sebeolsik-390" options { isolated_jamo: CONJOINING }
+       keys: "k f BS BS x" expect: "–｜{Lㄱ} → –｜가 → –｜{Lㄱ} → –｜– → –｜{Tㄱ}" }
+test { name: "최종 isolated_jamo CONJOINING"
+       keymap: "sebeolsik-final" options { isolated_jamo: CONJOINING }
+       keys: "f" expect: "–｜{Vㅏ}" }
+
+test { name: "390 tense_by_double_stroke on (default)"
+       keymap: "sebeolsik-390"
+       keys: "k k f x x" expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜깍 → –｜깎" }
+test { name: "390 tense_by_double_stroke off: initials still double, finals not"
+       keymap: "sebeolsik-390" options { tense_by_double_stroke: false }
+       keys: "k k f x x" expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜깍 → 깍｜ㄱ" }
+test { name: "최종 tense_by_double_stroke off: one-key ㄲ still works"
+       keymap: "sebeolsik-final" options { tense_by_double_stroke: false }
+       keys: "k f x x Space k f !"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄱ → ㄱ｜–｜pass → –｜ㄱ → –｜가 → –｜갂" }
+
+test { name: "390 compound_final_by_strokes off"
+       keymap: "sebeolsik-390" options { compound_final_by_strokes: false }
+       keys: "u f w x Space u f D"
+       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ｜–｜pass → –｜ㄷ → –｜다 → –｜닭" }
+test { name: "최종 compound_final_by_strokes off: one-key finals only"
+       keymap: "sebeolsik-final" options { compound_final_by_strokes: false }
+       keys: "u f w x Space u f @"
+       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ｜–｜pass → –｜ㄷ → –｜다 → –｜닭" }
+
+test { name: "390 compound_vowel_by_strokes off"
+       keymap: "sebeolsik-390" options { compound_vowel_by_strokes: false }
+       keys: "k / f" expect: "–｜ㄱ → –｜고 → 고｜ㅏ" }
+test { name: "최종 compound_vowel_by_strokes off"
+       keymap: "sebeolsik-final" options { compound_vowel_by_strokes: false }
+       keys: "k v f" expect: "–｜ㄱ → –｜고 → 고｜ㅏ" }
+
+test { name: "390 non_choseong_combine on: fixed initials never become finals"
+       keymap: "sebeolsik-390" options { non_choseong_combine: true }
+       keys: "k n" expect: "–｜ㄱ → ㄱ｜ㅅ" }
+test { name: "최종 non_choseong_combine on: no effect"
+       keymap: "sebeolsik-final" options { non_choseong_combine: true }
+       keys: "k n" expect: "–｜ㄱ → ㄱ｜ㅅ" }
+
+test { name: "390 lone_vowel_takes_final off: explicit final joins anyway"
+       keymap: "sebeolsik-390"
+       keys: "f s" expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ}" }
+test { name: "최종 lone_vowel_takes_final on: same"
+       keymap: "sebeolsik-final" options { lone_vowel_takes_final: true }
+       keys: "f s" expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ}" }
+
+test { name: "390 backspace_by_syllable on"
+       keymap: "sebeolsik-390" options { backspace_by_syllable: true }
+       keys: "u f w x BS" expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜–" }
+test { name: "최종 backspace_by_syllable on"
+       keymap: "sebeolsik-final" options { backspace_by_syllable: true }
+       keys: "u f @ BS" expect: "–｜ㄷ → –｜다 → –｜닭 → –｜–" }

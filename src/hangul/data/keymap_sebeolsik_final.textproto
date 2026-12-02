@@ -1,0 +1,132 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+#
+# 세벌식 최종 (공병우 3-91). Like 390 but every one of the 27 modern finals
+# has its own key, and symbols are rearranged. Keys whose output equals the
+# US QWERTY character are not listed and pass through.
+
+id: "sebeolsik-final"
+name: "세벌식 최종"
+automaton: "sebeolsik"
+
+# --- Number row ------------------------------------------------------------
+key { key: "Backquote" text: "*" }
+key { key: "Digit1" jamo: "Tㅎ" }
+key { key: "Digit2" jamo: "Tㅆ" }
+key { key: "Digit3" jamo: "Tㅂ" }
+key { key: "Digit4" jamo: "Vㅛ" }
+key { key: "Digit5" jamo: "Vㅠ" }
+key { key: "Digit6" jamo: "Vㅑ" }
+key { key: "Digit7" jamo: "Vㅖ" }
+key { key: "Digit8" jamo: "Vㅢ" }
+key { key: "Digit9" jamo: "Vㅜ" }  # right-hand ㅜ for ㅝ ㅞ ㅟ
+key { key: "Digit0" jamo: "Lㅋ" }
+key { key: "Minus" text: ")" }
+key { key: "Equal" text: ">" }
+key { key: "Shift+Backquote" text: "※" }
+key { key: "Shift+Digit1" jamo: "Tㄲ" }
+key { key: "Shift+Digit2" jamo: "Tㄺ" }
+key { key: "Shift+Digit3" jamo: "Tㅈ" }
+key { key: "Shift+Digit4" jamo: "Tㄿ" }
+key { key: "Shift+Digit5" jamo: "Tㄾ" }
+key { key: "Shift+Digit6" text: "=" }
+key { key: "Shift+Digit7" text: "“" }
+key { key: "Shift+Digit8" text: "”" }
+key { key: "Shift+Digit9" text: "'" }
+key { key: "Shift+Digit0" text: "~" }
+key { key: "Shift+Minus" text: ";" }
+
+# --- Top row ---------------------------------------------------------------
+key { key: "KeyQ" jamo: "Tㅅ" }
+key { key: "KeyW" jamo: "Tㄹ" }
+key { key: "KeyE" jamo: "Vㅕ" }
+key { key: "KeyR" jamo: "Vㅐ" }
+key { key: "KeyT" jamo: "Vㅓ" }
+key { key: "KeyY" jamo: "Lㄹ" }
+key { key: "KeyU" jamo: "Lㄷ" }
+key { key: "KeyI" jamo: "Lㅁ" }
+key { key: "KeyO" jamo: "Lㅊ" }
+key { key: "KeyP" jamo: "Lㅍ" }
+key { key: "BracketLeft" text: "(" }
+key { key: "BracketRight" text: "<" }
+key { key: "Backslash" text: ":" }
+key { key: "Shift+KeyQ" jamo: "Tㅍ" }
+key { key: "Shift+KeyW" jamo: "Tㅌ" }
+key { key: "Shift+KeyE" jamo: "Tㄵ" }
+key { key: "Shift+KeyR" jamo: "Tㅀ" }
+key { key: "Shift+KeyT" jamo: "Tㄽ" }
+key { key: "Shift+KeyY" text: "5" }
+key { key: "Shift+KeyU" text: "6" }
+key { key: "Shift+KeyI" text: "7" }
+key { key: "Shift+KeyO" text: "8" }
+key { key: "Shift+KeyP" text: "9" }
+key { key: "Shift+BracketLeft" text: "%" }
+key { key: "Shift+BracketRight" text: "/" }
+key { key: "Shift+Backslash" text: "\\" }
+
+# --- Home row --------------------------------------------------------------
+key { key: "KeyA" jamo: "Tㅇ" }
+key { key: "KeyS" jamo: "Tㄴ" }
+key { key: "KeyD" jamo: "Vㅣ" }
+key { key: "KeyF" jamo: "Vㅏ" }
+key { key: "KeyG" jamo: "Vㅡ" }
+key { key: "KeyH" jamo: "Lㄴ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyL" jamo: "Lㅈ" }
+key { key: "Semicolon" jamo: "Lㅂ" }
+key { key: "Quote" jamo: "Lㅌ" }
+key { key: "Shift+KeyA" jamo: "Tㄷ" }
+key { key: "Shift+KeyS" jamo: "Tㄶ" }
+key { key: "Shift+KeyD" jamo: "Tㄼ" }
+key { key: "Shift+KeyF" jamo: "Tㄻ" }
+key { key: "Shift+KeyG" jamo: "Vㅒ" }
+key { key: "Shift+KeyH" text: "0" }
+key { key: "Shift+KeyJ" text: "1" }
+key { key: "Shift+KeyK" text: "2" }
+key { key: "Shift+KeyL" text: "3" }
+key { key: "Shift+Semicolon" text: "4" }
+key { key: "Shift+Quote" text: "·" }
+
+# --- Bottom row ------------------------------------------------------------
+key { key: "KeyZ" jamo: "Tㅁ" }
+key { key: "KeyX" jamo: "Tㄱ" }
+key { key: "KeyC" jamo: "Vㅔ" }
+key { key: "KeyV" jamo: "Vㅗ" }
+key { key: "KeyB" jamo: "Vㅜ" }
+key { key: "KeyN" jamo: "Lㅅ" }
+key { key: "KeyM" jamo: "Lㅎ" }
+key { key: "Slash" jamo: "Vㅗ" }  # right-hand ㅗ for ㅘ ㅙ ㅚ
+key { key: "Shift+KeyZ" jamo: "Tㅊ" }
+key { key: "Shift+KeyX" jamo: "Tㅄ" }
+key { key: "Shift+KeyC" jamo: "Tㅋ" }
+key { key: "Shift+KeyV" jamo: "Tㄳ" }
+key { key: "Shift+KeyB" text: "?" }
+key { key: "Shift+KeyN" text: "-" }
+key { key: "Shift+KeyM" text: "\"" }
+key { key: "Shift+Comma" text: "," }
+key { key: "Shift+Period" text: "." }
+key { key: "Shift+Slash" text: "!" }
+
+# --- Cases -----------------------------------------------------------------
+test { name: "one-key ㄺ: backspace removes the whole final"
+       keys: "u f @ BS"
+       expect: "–｜ㄷ → –｜다 → –｜닭 → –｜다" }
+test { name: "two-key ㄺ: backspace removes the last part"
+       keys: "u f w x BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달" }
+test { name: "strict order: no migration before a medial"
+       keys: "k f x f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
+test { name: "two initials never become a final"
+       keys: "k n f"
+       expect: "–｜ㄱ → ㄱ｜ㅅ → –｜사" }
+test { name: "shift medial ㅒ"
+       keys: "k G"
+       expect: "–｜ㄱ → –｜걔" }
+test { name: "all one-key compound finals"
+       keys: "k f ! Flush k f V Flush k f E Flush k f S Flush k f @ Flush k f F Flush k f D Flush k f T Flush k f % Flush k f $ Flush k f R Flush k f X Flush"
+       expect: "–｜ㄱ → –｜가 → –｜갂 → 갂｜– → –｜ㄱ → –｜가 → –｜갃 → 갃｜– → –｜ㄱ → –｜가 → –｜갅 → 갅｜– → –｜ㄱ → –｜가 → –｜갆 → 갆｜– → –｜ㄱ → –｜가 → –｜갉 → 갉｜– → –｜ㄱ → –｜가 → –｜갊 → 갊｜– → –｜ㄱ → –｜가 → –｜갋 → 갋｜– → –｜ㄱ → –｜가 → –｜갌 → 갌｜– → –｜ㄱ → –｜가 → –｜갍 → 갍｜– → –｜ㄱ → –｜가 → –｜갎 → 갎｜– → –｜ㄱ → –｜가 → –｜갏 → 갏｜– → –｜ㄱ → –｜가 → –｜값 → 값｜–" }
+test { name: "symbols"
+       keys: "k f ~ ` \""
+       expect: "–｜ㄱ → –｜가 → 가※｜– → *｜– → ·｜–" }
