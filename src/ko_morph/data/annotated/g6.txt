@@ -1,7 +1,7 @@
 # domain line split | context-specific annotation, one field per whitespace token
-22 3 train | 오류!,가:JKS 처음 나타난=나타나:VV+ㄴ:ETM 버전,의:JKG 바로:MAG 전! 버전,에서:JKB,도:JX 같은=같:VA+은:ETM 문제!,가:JKS 생기:VV,는지:EC 확인!,해=하:XSV+아:EC 볼래=보:VX+ㄹ래:EF,?:SF
+22 3 train | 오류!,가:JKS 처음 나타난=나타나:VV+ㄴ:ETM 버전,의:JKG 바로:MAG 전! 버전,에서:JKB,도:JX 같:VA,은:ETM 문제!,가:JKS 생기:VV,는지:EC 확인!,해=하:XSV+아:EC 볼래=보:VX+ㄹ래:EF,?:SF
 22 4 train | 자료!,를:JKO 불러오:VV,는:ETM 동안 메뉴,를:JKO 누르:VV,면:EC 요청!,이:JKS 두:MM 번:NNB 전송!,될=되:XSV+ㄹ:ETM 때,가:JKS 있:VV,어:EF,.:SF
-22 5 train | 같은=같:VA+은:ETM 입력!,인데=이:VCP+ㄴ데:EC 정렬! 결과!,가:JKS 매번:MAG 다르:VA,면:EC 값,이:JKS 같:VA,을:ETM 때 어떤:MM 순서!,로:JKB 놓:VV,을지:EC 정!,했=하:XSV+였:EP,는지:EC 살펴봐야=살펴보:VV+아야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
+22 5 train | 같:VA,은:ETM 입력!,인데=이:VCP+ㄴ데:EC 정렬! 결과!,가:JKS 매번:MAG 다르:VA,면:EC 값,이:JKS 같:VA,을:ETM 때 어떤:MM 순서!,로:JKB 놓:VV,을지:EC 정!,했=하:XSV+였:EP,는지:EC 살펴봐야=살펴보:VV+아야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
 22 6 train | 문서!,를:JKO 불러오:VV,다:EC 취소!,하:XSV,고:EC 다른=다르:VA+ㄴ:ETM 문서!,를:JKO 열:VV,었:EP,더니:EC 아까:MAG 불러오:VV,던:ETM 문서!,의:JKG 내용!,이:JKS 잠깐:MAG 나타났=나타나:VV+았:EP,어요:EF,.:SF
 22 7 train | 잠금=잠그:VV+ㅁ:ETN,이:JKS 해제!,된=되:XSV+ㄴ:ETM 다음,에:JKB 읽:VV,으면:EC 방금:MAG 적용!,된=되:XSV+ㄴ:ETM 값,을:JKO 확인!,할=하:XSV+ㄹ:ETM 수:NNB 있:VV,을까요:EF,?:SF
 22 8 train | 숫자!,가:JKC 아니:VCN,라:EC 글자,로:JKB 저장!,된=되:XSV+ㄴ:ETM 값,은:JX 사전순!,으로:JKB 나열!,된다는=되:XSV+ㄴ다는:ETM 점!,을:JKO 빠뜨렸=빠뜨리:VV+었:EP,어:EF,.:SF
@@ -12,9 +12,9 @@
 22 13 train | 붙여=붙이:VV+어:EC 넣:VV,은:ETM 경로! 앞뒤,에:JKB 붙:VV,은:ETM 공백!,은:JX 입력란!,에서:JKB,만:JX 지우:VV,고:EC 원본!,에:JKB,는:JX 손대:VV,지:EC 말:VX,아:EC 줘=주:VX+어:EF,.:SF
 22 14 train | 제목!,이:JKS 길:VA,어:EC,지:VX,면:EC 오른쪽 버튼,을:JKO 밀어내:VV,지:EC 않:VX,도록:EC 제목!,을:JKO 최대! 두:MM 줄,로:JKB 표시!,할까요=하:XSV+ㄹ까요:EF,?:SF
 22 15 train | 목록!,을:JKO 새로:MAG 그리:VV,면서:EC 스크롤 위치!,까지:JX 초기화!,하:XSV,면:EC 방금:MAG 읽:VV,던:ETM 항목!,을:JKO 찾:VV,아:EC 올라가:VV,야:EC 해서=하:VX+아서:EC 불편!,합니다=하:XSA+ㅂ니다:EF,.:SF
-22 16 train | 왜:MAG 같은=같:VA+은:ETM 변수!,에:JKB 날짜,랑:JC 빈=비:VV+ㄴ:ETM 문자열!,을:JKO 번갈아:MAG 넣:VV,고:EC 있:VX,어:EF,?:SF
-22 17 train | 태그,를:JKO 고르:VV,는:ETM 창! 바깥,을:JKO 눌러=누르:VV+어:EC 닫:VV,아도:EC 이미:MAG 선택!,한=하:XSV+ㄴ:ETM 태그,는:JX 그대로:MAG 남:VV,는:ETM 게=것:NNB+이:JKS 편!,하:XSA,더라고:EF,.:SF
-22 18 train | 메모리 사용량!,이:JKS 서서히:MAG 늘어나:VV,다가:EC 미리:MAG 보기=보:VV+기:ETN 창!,을:JKO 닫:VV,는:ETM 순간! 절반! 가까이:MAG 줄어드는=줄어들:VV+는:ETM 걸=것:NNB+을:JKO 봤=보:VV+았:EP,어요:EF,.:SF
+22 16 train | 왜:MAG 같:VA,은:ETM 변수!,에:JKB 날짜,랑:JC 빈=비:VV+ㄴ:ETM 문자열!,을:JKO 번갈아:MAG 넣:VV,고:EC 있:VX,어:EF,?:SF
+22 17 train | 태그,를:JKO 고르:VV,는:ETM 창! 바깥,을:JKO 눌러=누르:VV+어:EC 닫:VV,아도:EC 이미:MAG 선택!,한=하:XSV+ㄴ:ETM 태그,는:JX 그대로:MAG 남:VV,는:ETM 게=것:NNB+이:JKS 편:XR,하:XSA,더라고:EF,.:SF
+22 18 train | 메모리 사용량!,이:JKS 서서히:MAG 늘어나:VV,다가:EC 미리:MAG 보:VV,기:ETN 창!,을:JKO 닫:VV,는:ETM 순간! 절반! 가까이:MAG 줄어드는=줄어들:VV+는:ETM 걸=것:NNB+을:JKO 봤=보:VV+았:EP,어요:EF,.:SF
 22 19 train | 서버,는:JX 남:VV,은:ETM 시간!,을:JKO 초!:NNB 단위!,로:JKB 보내:VV,는데:EC 화면!,에서:JKB,는:JX 그:MM 값,을:JKO 밀리초:NNB,로:JKB 처리!,해서=하:XSV+아서:EC 타이머,가:JKS 거의:MAG 바로:MAG 0:SN,이:JKC 됐=되:VV+었:EP,지:EF,.:SF
 22 20 train | 널 값 하나:NR 때문:NNB,에:JKB 전체! 계산!,을:JKO 건너뛰:VV,지:EC 않:VX,도록:EC 누락!,된=되:XSV+ㄴ:ETM 행!,에:JKB,만:JX 사유!,를:JKO 기록!,해=하:XSV+아:EC 주:VX,십시오:EF,.:SF
 22 21 train | 주의! 문구!,를:JKO 읽:VV,고:EC 돌아와도=돌아오:VV+아도:EC 앞,에서:JKB 고른=고르:VV+ㄴ:ETM 옵션,이:JKS 그대로:MAG 남:VV,아:EC 있:VX,으면:EC 좋:VA,겠:EP,습니다:EF,.:SF
@@ -23,7 +23,7 @@
 22 24 train | 선택지!,를:JKO 잠깐:MAG 감추:VV,는:ETM 것:NNB,만:JX,으로:JKB,는:JX 단축!,키,가:JKS 막히:VV,지:EC 않:VX,으니:EC 동작! 자체!,를:JKO 비활성화!,해야=하:XSV+아야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
 22 25 train | 빌드 누구:NP 차례!,야=이:VCP+야:EF,?:SF
 22 26 train | 저녁,에:JKB 돌린=돌리:VV+ㄴ:ETM 작업!,이:JKS 자정! 전!,에:JKB 끝났=끝나:VV+았:EP,는데:EC 이튿날 수치!,에:JKB 합산!,된=되:XSV+ㄴ:ETM 까닭,을:JKO 찾아봤=찾아보:VV+았:EP,어요:EF,.:SF
-22 27 train | 쉼표,를:JKO 포함!,한=하:XSV+ㄴ:ETM 필드,를:JKO 따옴표,로:JKB 감싸:VV,지:EC 않:VX,고:EC 내보내:VV,면:EC 읽:VV,어:EC 오는=오:VX+는:ETM 쪽,에서:JKB 열!,이:JKS 더:MAG 생겨=생기:VV+어:EF,.:SF
+22 27 train | 쉼표,를:JKO 포함!,한=하:XSV+ㄴ:ETM 필드,를:JKO 따옴표,로:JKB 감싸:VV,지:EC 않:VX,고:EC 내보내:VV,면:EC 읽:VV,어:EC 오:VX,는:ETM 쪽,에서:JKB 열!,이:JKS 더:MAG 생겨=생기:VV+어:EF,.:SF
 23 3 train | 욕실! 문! 아래,가:JKS 습기!,를:JKO 먹:VV,어:EC 바닥,에:JKB 쓸리:VV,기에:EC 경첩,의:JKG 높이,를:JKO 조절!,했=하:XSV+였:EP,습니다:EF,.:SF
 23 4 train | 펌프,를:JKO 껐=끄:VV+었:EP,는데:EC,도:JX 호스,가:JKS 떨리:VV,는:ETM 건=것:NNB+은:JX 안,에:JKB 압력!,이:JKS 남:VV,아서:EC,일까=이:VCP+ㄹ까:EF,?:SF
 23 5 train | 갈라진=갈라지:VV+ㄴ:ETM 목재!,에:JKB 바로:MAG 못,을:JKO 박:VV,으면:EC 더:MAG 벌어질=벌어지:VV+ㄹ:ETM 수:NNB 있:VV,으니:EC 먼저:MAG 가는=가늘:VA+ㄴ:ETM 구멍,을:JKO 뚫:VV,자:EF,.:SF
@@ -41,7 +41,7 @@
 23 17 train | 밟:VV,을:ETM 때 삐걱거리:VV,는:ETM 곳,에:JKB 종이테이프,를:JKO 붙여=붙이:VV+어:EC 두:VX,면:EC 나중,에:JKB 방바닥,을:JKO 다시:MAG 밟:VV,아:EC 가:VX,며:EC 찾:VV,을:ETM 필요!,가:JKS 없:VA,습니다:EF,.:SF
 23 18 train | 고무발,이:JKS 빠진=빠지:VV+ㄴ:ETM 탁자!,는:JX 한쪽,에:JKB 팔꿈치,만:JX 얹:VV,어도:EC 흔들려서=흔들리:VV+어서:EC 짧:VA,아:EC,진=지:VX+ㄴ:ETM 다리 밑,에:JKB 받침,을:JKO 끼워=끼우:VV+어:EC 뒀=두:VX+었:EP,어요:EF,.:SF
 23 19 train | 조금:MAG 더:MAG 긴=길:VA+ㄴ:ETM 드라이버 있:VV,니:EF,?:SF
-23 20 train | 습:XR,한=하:XSA+ㄴ:ETM 계절!,이:JKS 오:VV,기:ETN 전!,에:JKB 통풍구!,를:JKO 막:VV,고:EC 있:VX,던:ETM 먼지,를:JKO 털:VV,면:EC 수납장! 안,에서:JKB 나는=나:VV+는:ETM 냄새,가:JKS 덜합니다=덜하:VA+ㅂ니다:EF,.:SF
+23 20 train | 습:XR,한=하:XSA+ㄴ:ETM 계절!,이:JKS 오:VV,기:ETN 전!,에:JKB 통풍구!,를:JKO 막:VV,고:EC 있:VX,던:ETM 먼지,를:JKO 털:VV,면:EC 수납장! 안,에서:JKB 나:VV,는:ETM 냄새,가:JKS 덜합니다=덜하:VA+ㅂ니다:EF,.:SF
 23 21 train | 걸레,를:JKO 빨:VV,아서:EC 짠=짜:VV+ㄴ:ETM 다음,에:JKB 접:VV,어:EC 쓰:VV,니까:EC 한:MM 번:NNB 지나간=지나가:VV+ㄴ:ETM 자리,를:JKO 더:MAG 깨끗:XR,한=하:XSA+ㄴ:ETM 면!,으로:JKB 다시:MAG 닦:VV,을:ETM 수:NNB 있:VV,더라:EF,.:SF
 23 22 train | 나사! 머리,가:JKS 뭉개지:VV,기:ETN 시작!,하:XSV,면:EC 공구!,를:JKO 더:MAG 힘껏:MAG 돌리:VV,기:ETN 전!,에:JKB 작업!,을:JKO 멈춰=멈추:VV+어:EC 주:VX,십시오:EF,.:SF
 23 23 train | 선반 기둥,은:JX 그대로:MAG 두:VV,고:EC 맨:MM 위 칸,만:JX 낮추:VV,려다가:EC 양쪽 고정! 핀,이:JKS 서로:MAG 다른=다르:VA+ㄴ:ETM 높이,에:JKB 꽂혀=꽂히:VV+어:EC 있:VX,는:ETM 걸=것:NNB+을:JKO 발견!,했=하:XSV+였:EP,어:EF,.:SF
@@ -55,7 +55,7 @@
 24 6 train | 빈=비:VV+ㄴ:ETM 페이지,가:JKS 여러:MM 장!:NNB 섞여=섞이:VV+어:EC 나왔=나오:VV+았:EP,으니:EC 그림,과:JC 문자!,가:JKS 없:VA,는:ETM 장!:NNB,은:JX 따로:MAG 빼=빼:VV+어:EC 두:VX,세요=시:EP+어요:EF,.:SF
 24 7 train | 제본!,한=하:XSV+ㄴ:ETM 책,을:JKO 가운데,쯤:XSN 펼쳐서=펼치:VV+어서:EC 책등,을:JKO 손,으로:JKB 눌렀=누르:VV+었:EP,더니:EC 책,이:JKS 덮이:VV,지:EC 않:VX,고:EC 그대로:MAG 있:VV,었:EP,어요:EF,.:SF
 24 8 train | 두:MM 번째:NNB 사본!,까지:JX,는:JX 괜찮:VA,았:EP,는데:EC 세:MM 번째:NNB,부터:JX 새까만=새까맣:VA+ㄴ:ETM 줄,이:JKS 나와=나오:VV+아:EF,.:SF
-24 9 train | 재단선!,을:JKO 그림,과:JKB 같은=같:VA+은:ETM 색!,으로:JKB 넣:VV,었:EP,더니:EC 어느:MM 선!,을:JKO 따라=따르:VV+아:EC 잘라야=자르:VV+아야:EC 하:VX,는지:EC 알아보:VV,기:ETN 어려웠=어렵:VA+었:EP,어요:EF,.:SF
+24 9 train | 재단선!,을:JKO 그림,과:JKB 같:VA,은:ETM 색!,으로:JKB 넣:VV,었:EP,더니:EC 어느:MM 선!,을:JKO 따라=따르:VV+아:EC 잘라야=자르:VV+아야:EC 하:VX,는지:EC 알아보:VV,기:ETN 어려웠=어렵:VA+었:EP,어요:EF,.:SF
 24 10 train | 먹지,가:JKS 아직:MAG 남:VV,았:EP,어:EF,?:SF
 24 11 train | 봉투!,에:JKB 받:VV,는:ETM 분:NNB,의:JKG 주소!,를:JKO 적:VV,을:ETM 자리,를:JKO 남기:VV,려고:EC 그림,을:JKO 위,로:JKB 옮겼=옮기:VV+었:EP,습니다:EF,.:SF
 24 12 train | 반대!,쪽 면!,에:JKB 인쇄!,하:XSV,려고:EC 종이,를:JKO 뒤집:VV,어:EC 넣:VV,을:ETM 때,는:JX 어느:MM 쪽 가장자리,가:JKS 먼저:MAG 들어가:VV,는지:EC 확인!,해야=하:XSV+아야:EC 해=하:VX+아:EF,.:SF
@@ -71,7 +71,7 @@
 24 22 train | 보급형! 인쇄기!,에:JKB 두꺼운=두껍:VA+은:ETM 용지!,를:JKO 넣:VV,었:EP,더니:EC 수직!,으로:JKB 내려오:VV,는:ETM 통로!,에서:JKB 종이,가:JKS 휘:VV,어:EC 멈췄=멈추:VV+었:EP,습니다:EF,.:SF
 24 23 train | 물결 모양! 재단!,을:JKO 맡기:VV,기:ETN 전!,에:JKB 종이 한:MM 장!:NNB,으로:JKB 손,에:JKB 들:VV,었:EP,을:ETM 때,의:JKG 크기,를:JKO 확인!,해=하:XSV+아:EC 볼래요=보:VX+ㄹ래요:EF,?:SF
 24 24 train | 가운데,를:JKO 접:VV,어:EC 만드는=만들:VV+는:ETM 소책자!,라서=이:VCP+라서:EC 인쇄용! 파일,에서:JKB,는:JX 첫:MM 쪽,과:JC 마지막 쪽,이:JKS 한:MM 장!:NNB,에:JKB 나란히:MAG 배치!,돼=되:XSV+어:EC 있:VX,어:EF,.:SF
-24 25 train | 게시판!,에:JKB 꽂:VV,아:EC 둔=두:VX+ㄴ:ETM 견본!,은:JX 색!,이:JKS 바랬=바래:VV+었:EP,으니:EC 같은=같:VA+은:ETM 파일,을:JKO 새로:MAG 뽑:VV,아:EC 그:MM 색!,을:JKO 기준!,으로:JKB 맞춰=맞추:VV+어:EC 주:VX,세요=시:EP+어요:EF,.:SF
+24 25 train | 게시판!,에:JKB 꽂:VV,아:EC 둔=두:VX+ㄴ:ETM 견본!,은:JX 색!,이:JKS 바랬=바래:VV+었:EP,으니:EC 같:VA,은:ETM 파일,을:JKO 새로:MAG 뽑:VV,아:EC 그:MM 색!,을:JKO 기준!,으로:JKB 맞춰=맞추:VV+어:EC 주:VX,세요=시:EP+어요:EF,.:SF
 24 26 train | 투명! 필름,을:JKO 쓰:VV,려:EC 했=하:VX+였:EP,지만:EC 글자,가:JKS 바탕,에:JKB 묻혀=묻히:VV+어:EC 보여서=보이:VV+어서:EC 글씨,를:JKO 찍:VV,기:ETN 전!,에:JKB 흰색,을:JKO 깔:VV,기:ETN,로:JKB 했=하:VV+였:EP,습니다:EF,.:SF
 24 27 train | 손끝,이:JKS 건조!,할=하:XSA+ㄹ:ETM 때,는:JX 종이,를:JKO 넘기:VV,면서:EC 한:MM 장!:NNB,인지=이:VCP+ㄴ지:EC 두:MM 장!:NNB,인지=이:VCP+ㄴ지:EC 감촉!,만:JX,으로:JKB 구별!,하:XSV,기:ETN 어려워=어렵:VA+어:EF,.:SF
 25 3 train | 얇:VA,은:ETM 봉투!,에서:JKB 작:VA,은:ETM 구슬,이:JKS 빠져나오:VV,지:EC 않:VX,게:EC 입구!,를:JKO 접:VV,어:EC 달:VX,라고:EC 했=하:VV+였:EP,어:EF,.:SF
@@ -87,15 +87,15 @@
 25 13 train | 휴대!,할=하:XSV+ㄹ:ETM 때 끈,이:JKS 손,을:JKO 파고들:VV,지:EC 않:VX,도록:EC 접:VV,은:ETM 판지! 조각,을:JKO 손가락,이:JKS 닿:VV,는:ETM 자리,에:JKB 대:VV 주:VX,십시오:EF,.:SF
 25 14 train | 상자!,를:JKO 살짝:MAG 흔들:VV,어:EC 보:VX,니:EC 안,에:JKB 든=들:VV+ㄴ:ETM 작:VA,은:ETM 용기!,들:XSN,이:JKS 서로:MAG 부딪혀서=부딪히:VV+어서:EC 칸막이,를:JKO 한:MM 줄 더:MAG 넣:VV,었:EP,어:EF,.:SF
 25 15 train | 병마개,에:JKB 물기,가:JKS 남:VV,아:EC 있:VX,으면:EC 비닐 덮개,가:JKS 쉽:VA,게:EC 미끄러지:VV,니:EC 마개,를:JKO 잘:MAG 말린=말리:VV+ㄴ:ETM 뒤 씌우:VV,는:ETM 편:NNB,이:JKS 좋:VA,습니다:EF,.:SF
-25 16 train | 봉투!,를:JKO 반!,으로:JKB 접:VV,어서:EC 테이프,를:JKO 붙였=붙이:VV+었:EP,는데:EC 손잡이 부분!,만:JX 두꺼워져=두껍:VA+어:EC+지:VX+어:EC 보관! 꽂이,에:JKB 들어가:VV,지:EC 않:VX,아요:EF,.:SF
-25 17 train | 안,에:JKB 까:VV,는:ETM 얇:VA,은:ETM 종이,가:JKS 심:XR,하게=하:XSA+게:EC 구겨졌=구기:VV+어:EC+지:VX+었:EP,으니:EC 같은=같:VA+은:ETM 종이,를:JKO 구:XR,해서=하:XSV+아서:EC 새로:MAG 깔:VV,기:ETN 전!,까지:JX,는:JX 뚜껑,을:JKO 열:VV,어:EC 둘래=두:VX+ㄹ래:EF,.:SF
+25 16 train | 봉투!,를:JKO 반!,으로:JKB 접:VV,어서:EC 테이프,를:JKO 붙였=붙이:VV+었:EP,는데:EC 손잡이 부분!,만:JX 두꺼워=두껍:VA+어:EC,져=지:VX+어:EC 보관! 꽂이,에:JKB 들어가:VV,지:EC 않:VX,아요:EF,.:SF
+25 17 train | 안,에:JKB 까:VV,는:ETM 얇:VA,은:ETM 종이,가:JKS 심:XR,하:XSA,게:EC 구겨=구기:VV+어:EC,졌=지:VX+었:EP,으니:EC 같:VA,은:ETM 종이,를:JKO 구:XR,해서=하:XSV+아서:EC 새로:MAG 깔:VV,기:ETN 전!,까지:JX,는:JX 뚜껑,을:JKO 열:VV,어:EC 둘래=두:VX+ㄹ래:EF,.:SF
 25 18 train | 종이 가방 바닥,이:JKS 한쪽,으로:JKB 처졌=처지:VV+었:EP,으니:EC 안,에:JKB 깐=깔:VV+ㄴ:ETM 판!,을:JKO 꺼내:VV 접히:VV,거나:EC 휜=휘:VV+ㄴ:ETM 데:NNB,가:JKS 있:VV,는지:EC 살펴=살피:VV+어:EC 주:VX,십시오:EF,.:SF
-25 19 train | 받:VV,는:ETM 쪽,에서:JKB 여러:MM 번:NNB 꺼내:VV 쓸=쓰:VV+ㄹ:ETM 거:NNB,라면=이:VCP+라면:EC 뜯:VV,어:EC 내:VX,는:ETM 포장!,보다:JKB 끼워=끼우:VV+어:EC 닫:VV,는:ETM 방식!,이:JKS 편!,할=하:XSA+ㄹ:ETM 거:NNB,예요=이:VCP+에요:EF,.:SF
-25 20 train | 남:VV,은:ETM 비닐끈,은:JX 어제 쓴=쓰:VV+ㄴ:ETM 거:NNB,랑:JC 같은=같:VA+은:ETM 폭!,이:VCP,야:EF,?:SF
+25 19 train | 받:VV,는:ETM 쪽,에서:JKB 여러:MM 번:NNB 꺼내:VV 쓸=쓰:VV+ㄹ:ETM 거:NNB,라면=이:VCP+라면:EC 뜯:VV,어:EC 내:VX,는:ETM 포장!,보다:JKB 끼워=끼우:VV+어:EC 닫:VV,는:ETM 방식!,이:JKS 편:XR,할=하:XSA+ㄹ:ETM 거:NNB,예요=이:VCP+에요:EF,.:SF
+25 20 train | 남:VV,은:ETM 비닐끈,은:JX 어제 쓴=쓰:VV+ㄴ:ETM 거:NNB,랑:JC 같:VA,은:ETM 폭!,이:VCP,야:EF,?:SF
 25 21 train | 유리! 장식! 뒤,에:JKB 달린=달리:VV+ㄴ:ETM 고리,가:JKS 포장지!,를:JKO 찢:VV,지:EC 않:VX,도록:EC 고리,에:JKB 별도! 덮개,를:JKO 씌웠=씌우:VV+었:EP,습니다:EF,.:SF
 25 22 train | 비,가:JKS 그칠=그치:VV+ㄹ:ETM 때,까지:JX 상자!,를:JKO 바깥 창고!,에:JKB 둘=두:VV+ㄹ:ETM 거:NNB,라서=이:VCP+라서:EC 바닥,의:JKG 습기!,가:JKS 배:VV,지:EC 않:VX,게:EC 상자! 밑,에:JKB 받침대,를:JKO 뒀=두:VV+었:EP,어:EF,.:SF
-25 23 train | 모양!,이:JKS 다:MAG 같은=같:VA+은:ETM 과자!,라=이:VCP+라:EC 처음,에:JKB,는:JX 한:MM 봉지!,에:JKB 넣:VV,었:EP,지만:EC 향!,이:JKS 강:XR,한=하:XSA+ㄴ:ETM 것:NNB,만:JX 따로:MAG 빼=빼:VV+어:EC 달:VX,라고:EC 하:VV,네요:EF,.:SF
-25 24 train | 뚜껑,을:JKO 닫:VV,으면:EC 어느:MM 쪽,이:JKS 위,인지=이:VCP+ㄴ지:EC 알려=알리:VV+어:EC 주:VX,는:ETM 표시!,가:JKS 가려져서=가리:VV+어:EC+지:VX+어서:EC 옆면 두:MM 곳,에:JKB,도:JX 화살표,를:JKO 인쇄!,했=하:XSV+였:EP,습니다:EF,.:SF
+25 23 train | 모양!,이:JKS 다:MAG 같:VA,은:ETM 과자!,라=이:VCP+라:EC 처음,에:JKB,는:JX 한:MM 봉지!,에:JKB 넣:VV,었:EP,지만:EC 향!,이:JKS 강:XR,한=하:XSA+ㄴ:ETM 것:NNB,만:JX 따로:MAG 빼=빼:VV+어:EC 달:VX,라고:EC 하:VV,네요:EF,.:SF
+25 24 train | 뚜껑,을:JKO 닫:VV,으면:EC 어느:MM 쪽,이:JKS 위,인지=이:VCP+ㄴ지:EC 알려=알리:VV+어:EC 주:VX,는:ETM 표시!,가:JKS 가려=가리:VV+어:EC,져서=지:VX+어서:EC 옆면 두:MM 곳,에:JKB,도:JX 화살표,를:JKO 인쇄!,했=하:XSV+였:EP,습니다:EF,.:SF
 25 25 train | 끈,으로:JKB 한:MM 번:NNB 둘러=두르:VV+어:EC 놓:VX,긴=기:ETN+ㄴ:JX 했=하:VV+였:EP,는데:EC 들:VV,면:EC 바닥,이:JKS 벌어지:VV,는지:EC 네=너:NP,가:JKS 잠깐:MAG 봐=보:VV+아:EC 줘=주:VX+어:EF,.:SF
 25 26 train | 재사용! 봉투!,에서:JKB 예전 라벨,을:JKO 떼:VV,다가:EC 겉면,이:JKS 찢어졌=찢어지:VV+었:EP,으니:EC 새:MM 꼬리표,는:JX 집게,로:JKB 달:VV,아요:EF,.:SF
 25 27 train | 뚜껑,을:JKO 어느:MM 쪽,에서:JKB 열:VV,어야:EC 하:VX,는지:EC 한눈,에:JKB 보이:VV,도록:EC 여는=열:VV+는:ETM 쪽 끝,을:JKO 본체!,와:JKB 다른=다르:VA+ㄴ:ETM 색!,으로:JKB 표시!,해=하:XSV+아:EC 주:VX,십시오:EF,.:SF

@@ -28,10 +28,24 @@ struct Morpheme {
   std::string lemma;
   Pos pos;
   // Half-open UTF-8 byte range in the original eojeol. Morphemes expanded
-  // from one fused group share a range. Hanja nouns always own their range.
+  // from one fused group share a range.
   size_t begin;
   size_t end;
+  // Candidate-generation hint. The primary analysis clears this flag when
+  // the same surface span also has a dictionary reading without the flag.
   bool hanja_noun;
+};
+
+struct AmbiguousHanjaSpan {
+  // Competing dictionary readings for exactly the same surface bytes. Each
+  // reading contains one or more morphemes and keeps its original flags and
+  // ranges. The readings have no rank and are not complete eojeol paths.
+  std::vector<std::vector<Morpheme>> readings;
+};
+
+struct Analysis {
+  std::vector<Morpheme> morphemes;
+  std::vector<AmbiguousHanjaSpan> ambiguous_hanja;
 };
 
 class Segmenter {
@@ -41,8 +55,11 @@ class Segmenter {
 
   // The caller supplies one NFC eojeol, up to 255 bytes. Invalid UTF-8,
   // whitespace, controls and empty input produce no analysis. Unrecognized
-  // prefixes or whole words retain their original bytes as UNK.
-  std::vector<Morpheme> Analyze(std::string_view eojeol) const;
+  // prefixes or whole words retain their original bytes as UNK. If such a
+  // prefix mixes Hangul syllables and other characters, reanalyze its Hangul
+  // runs and preserve its other runs as UNK. Hanja conversion requires a
+  // separate choice of reading in context.
+  Analysis Analyze(std::string_view eojeol) const;
 
  private:
   static constexpr size_t kPosCount = static_cast<size_t>(Pos::kCount);
@@ -63,6 +80,7 @@ class Segmenter {
   };
 
   Segmenter() = default;
+  Analysis AnalyzeWord(std::string_view word, size_t byte_offset) const;
 
   uint16_t Connection(Pos rid, Pos lid) const;
 

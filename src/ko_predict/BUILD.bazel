@@ -12,13 +12,19 @@ py_binary(
 filegroup(
     name = "cc0_authored_domains",
     srcs = glob(["corpus/cc0/authored/domains/*.txt"]),
-    visibility = ["//ko_typo:__pkg__"],
+    visibility = [
+        "//ko_morph:__pkg__",
+        "//ko_typo:__pkg__",
+    ],
 )
 
 filegroup(
     name = "cc0_authored_notice",
     srcs = ["corpus/cc0/authored/NOTICE"],
-    visibility = ["//ko_typo:__pkg__"],
+    visibility = [
+        "//ko_morph:__pkg__",
+        "//ko_typo:__pkg__",
+    ],
 )
 
 filegroup(

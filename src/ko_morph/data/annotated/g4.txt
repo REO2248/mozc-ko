@@ -55,7 +55,7 @@
 16 8 train | 답신! 왔=오:VV+았:EP,어:EF,?:SF
 16 9 train | 아직:MAG 누구:NP,에게:JKB 보낼지=보내:VV+ㄹ지:EC 정!,해=하:XSV+아:EC,지:VX,지:EC 않:VX,았:EP,으니:EC 받:VV,는:ETM 사람 칸,은:JX 비워=비우:VV+어:EC 두:VX,고:EC 본문!,만:JX 임시! 저장!,해=하:XSV+아:EC 주:VX,세요=시:EP+어요:EF,.:SF
 16 10 train | 어젯밤 늦:VA,게:EC 메일,을:JKO 쓰:VV,다가:EC 잠들:VV,었:EP,는데:EC 오늘:MAG 보:VV,니:EC 첫:MM 문장!,만:JX 저장!,돼서=되:XSV+어서:EC 무슨:MM 부탁!,을:JKO 하:VV,려던:ETM 건지=것:NNB+이:VCP+ㄴ지:EC 나:NP,도:JX 모르:VV,겠:EP,어:EF,.:SF
-16 11 train | 첨부! 문서!,에:JKB 달:VV,아:EC 주:VX,신=시:EP+ㄴ:ETM 메모,는:JX 모두:MAG 읽:VV,었:EP,고:EC 답변!,이:JKS 필요!,한=하:XSA+ㄴ:ETM 세:MM 곳,에:JKB,는:JX 초록색!,으로:JKB 짤막:XR,하게=하:XSA+게:EC 설명!,을:JKO 붙였=붙이:VV+었:EP,습니다:EF,.:SF
+16 11 train | 첨부! 문서!,에:JKB 달:VV,아:EC 주:VX,신=시:EP+ㄴ:ETM 메모,는:JX 모두:MAG 읽:VV,었:EP,고:EC 답변!,이:JKS 필요!,한=하:XSA+ㄴ:ETM 세:MM 곳,에:JKB,는:JX 초록색!,으로:JKB 짤막:XR,하:XSA,게:EC 설명!,을:JKO 붙였=붙이:VV+었:EP,습니다:EF,.:SF
 16 12 train | 열람! 권한!,이:JKS 없:VA,다는:ETM 화면!,이:JKS 뜨:VV,면:EC 거기:NP,서:JKB 바로:MAG 권한!,을:JKO 요청!,할=하:XSV+ㄹ:ETM 수:NNB 있:VV,어요:EF,.:SF
 16 13 train | 메일 보냈=보내:VV+었:EP,어:EF,?:SF
 16 14 train | 예전!,에:JKB 쓰:VV,던:ETM 주소!,로:JKB 보낸=보내:VV+ㄴ:ETM 것:NNB 같:VA,아서:EC 새:MM 주소!,로:JKB 다시:MAG 보내:VV,려고:EC 해=하:VX+아:EF,.:SF 혹시:MAG 같:VA,은:ETM 메일,이:JKS 두:MM 통!:NNB 가:VV,도:EC 괜찮:VA,겠:EP,니:EF,?:SF

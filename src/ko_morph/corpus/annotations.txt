@@ -6,17 +6,17 @@
 02 2 train | 호박,이:JKS 도마 위,에서:JKB 구르:VV,지:EC 않:VX,게:EC 먼저:MAG 반!,으로:JKB 자르:VV,고:EC 평평:XR,한=하:XSA+ㄴ:ETM 면!,을:JKO 아래,로:JKB 놓:VV,아:EF,.:SF
 02 3 test | 국물,이:JKS 끓어오르:VV,기:ETN 전!,에:JKB 불,을:JKO 낮추:VV,고:EC 표면!,에:JKB 뜬=뜨:VV+ㄴ:ETM 거품,부터:JX 걷:VV,었:EP,습니다:EF,.:SF
 03 1 train | 계산대!,에:JKB 가:VV 보:VX,니:EC 묶음 상품!,보다:JKB 낱개,로:JKB 세:MM 봉지!,를:JKO 고르:VV,는:ETM 편:NNB,이:JKS 싸:VA,더라고:EF,.:SF
-03 2 train | 딱딱:XR,한=하:XSA+ㄴ:ETM 복숭아,는:JX 주말!,에:JKB 먹:VV,을:ETM 생각,으로:JKB 골랐=고르:VV+았:EP,는데:EC 사:VV 오는=오:VX+는:ETM 사이,에:JKB 멍,이:JKS 들:VV,었:EP,어요:EF,.:SF
-03 3 test | 겉보기,엔=에:JKB+는:JX 같은=같:VA+은:ETM 크기,라서=이:VCP+라서:EC 포장! 옆,에:JKB 적힌=적히:VV+ㄴ:ETM 중량!,을:JKO 비교!,했=하:XSV+였:EP,습니다:EF,.:SF
-04 1 train | 검은=검:VA+은:ETM 바지,에서:JKB 물,이:JKS 빠질까=빠지:VV+ㄹ까:EC 봐=보:VX+아:EC 밝은=밝:VA+은:ETM 셔츠,는:JX 세탁조!,에:JKB 넣:VV,지:EC 않:VX,았:EP,어요:EF,.:SF
+03 2 train | 딱딱:XR,한=하:XSA+ㄴ:ETM 복숭아,는:JX 주말!,에:JKB 먹:VV,을:ETM 생각,으로:JKB 골랐=고르:VV+았:EP,는데:EC 사:VV 오:VX,는:ETM 사이,에:JKB 멍,이:JKS 들:VV,었:EP,어요:EF,.:SF
+03 3 test | 겉보기,엔=에:JKB+는:JX 같:VA,은:ETM 크기,라서=이:VCP+라서:EC 포장! 옆,에:JKB 적힌=적히:VV+ㄴ:ETM 중량!,을:JKO 비교!,했=하:XSV+였:EP,습니다:EF,.:SF
+04 1 train | 검:VA,은:ETM 바지,에서:JKB 물,이:JKS 빠질까=빠지:VV+ㄹ까:EC 봐=보:VX+아:EC 밝:VA,은:ETM 셔츠,는:JX 세탁조!,에:JKB 넣:VV,지:EC 않:VX,았:EP,어요:EF,.:SF
 04 2 train | 보풀 제거기!,를:JKO 쓰:VV,기:ETN 전!,에:JKB 천,을:JKO 빛,에:JKB 비춰=비추:VV+어:EC 봐=보:VX+아:EF,.:SF 속,이:JKS 비칠=비치:VV+ㄹ:ETM 만큼:NNB 닳:VV,은:ETM 곳,은:JX 그대로:MAG 두:VV,는:ETM 게=것:NNB+이:JKS 좋:VA,아:EF,.:SF
 04 3 test | 줄,에:JKB 건=걸:VV+ㄴ:ETM 양말!,이:JKS 바람,에:JKB 날아가:VV,지:EC 않:VX,도록:EC 발목 부분!,을:JKO 집게,로:JKB 물렸=물리:VV+었:EP,습니다:EF,.:SF
-05 1 train | 첫:XPN,차!,를:JKO 놓쳐도=놓치:VV+어도:EC 공원! 뒤쪽 길,로:JKB 걸어=걷:VV+어:EC,가:VX,면:EC 약속! 시간!,에:JKB 맞춰=맞추:VV+어:EC 도착!,할=하:XSV+ㄹ:ETM 거야=거:NNB+이:VCP+야:EF,.:SF
+05 1 train | 첫:XPN,차!,를:JKO 놓쳐도=놓치:VV+어도:EC 공원! 뒤쪽 길,로:JKB 걸어=걷:VV+어:EC,가:VX,면:EC 약속! 시간!,에:JKB 맞춰=맞추:VV+어:EC 도착!,할=하:XSV+ㄹ:ETM 거:NNB,야=이:VCP+야:EF,.:SF
 05 2 train | 승강장! 끝,에:JKB 서=서:VV+어:EC 있:VX,었:EP,는데:EC 가장:MAG 가까운=가깝:VA+은:ETM 출구!,가:JKS 반대편!,에:JKB 있:VV,더라고:EF,.:SF
 05 3 test | 셔틀버스,에서:JKB 내리:VV,시:EP,면:EC 횡단보도!,를:JKO 건너:VV,지:EC 말:VX,고:EC 안내원!,이:JKS 있:VV,는:ETM 쪽,으로:JKB 오:VV,십시오:EF,.:SF
 06 1 train | 물웅덩이,를:JKO 피해=피하:VV+아:EC 길 가장자리,로:JKB 걸=걷:VV,었:EP,더니:EC 등산화!,가:JKS 덜:MAG 젖:VV,었:EP,다:EF,.:SF
-06 2 train | 등산화! 끈,을:JKO 느슨:XR,하게=하:XSA+게:EC 묶:VV,으면:EC 내려갈=내려가:VV+ㄹ:ETM 때 발가락,이:JKS 앞코,에:JKB 닿:VV,아:EF,.:SF
-06 3 test | 산등성이,에:JKB 도착!,해서=하:XSV+아서:EC 보:VX,니:EC 아까:MAG,까지:JX 보였=보이:VV+었:EP,던:ETM 저수지!,가:JKS 구름,에:JKB 가려졌=가리:VV+어:EC+지:VX+었:EP,어요:EF,.:SF
+06 2 train | 등산화! 끈,을:JKO 느슨:XR,하:XSA,게:EC 묶:VV,으면:EC 내려갈=내려가:VV+ㄹ:ETM 때 발가락,이:JKS 앞코,에:JKB 닿:VV,아:EF,.:SF
+06 3 test | 산등성이,에:JKB 도착!,해서=하:XSV+아서:EC 보:VX,니:EC 아까:MAG,까지:JX 보였=보이:VV+었:EP,던:ETM 저수지!,가:JKS 구름,에:JKB 가려=가리:VV+어:EC,졌=지:VX+었:EP,어요:EF,.:SF
 07 1 train | 변속기!,를:JKO 높:VA,은:ETM 단!,에:JKB 둔=두:VV+ㄴ:ETM 채:NNB 멈춰=멈추:VV+어:EC 섰=서:VV+었:EP,더니:EC 다시:MAG 출발!,할=하:XSV+ㄹ:ETM 때 발,에:JKB 힘,이:JKS 많이:MAG 들어갔=들어가:VV+았:EP,어요:EF,.:SF
 07 2 train | 물통 거치대!,가:JKS 덜컹거리:VV,는:ETM 소리,였=이:VCP+었:EP,는데:EC 바퀴,에:JKB 문제!,가:JKS 생긴=생기:VV+ㄴ:ETM 줄:NNB 알:VV,고:EC 길가,에:JKB 멈췄=멈추:VV+었:EP,어:EF,.:SF
 07 3 test | 체인,에:JKB 묻:VV,은:ETM 검:VA,은:ETM 기름,은:JX 마른=마르:VA+ㄴ:ETM 헝겊,으로:JKB 한:MM 번:NNB 닦:VV,는:ETM 것:NNB,만:JX,으로:JKB,는:JX 잘:MAG 지워=지우:VV+어:EC,지:VX,지:EC 않:VX,습니다:EF,.:SF
@@ -36,22 +36,22 @@
 12 2 train | 기구!,를:JKO 접:VV,을:ETM 때 손,이:JKS 경첩 쪽,으로:JKB 가:VV,지:EC 않:VX,도록:EC 손잡이,를:JKO 잡:VV,아:EC 주:VX,십시오:EF,.:SF
 12 3 test | 엘리베이터 대신! 계단!,으로:JKB 올라왔=올라오:VV+았:EP,더니:EC 네:MM 층!:NNB,만:JX 지나:VV,도:EC 숨,이:JKS 찼=차:VV+았:EP,어:EF,.:SF
 13 1 train | 책,을:JKO 빌리:VV,기:ETN 전!,에:JKB 뒤표지,가:JKS 찢어진=찢어지:VV+ㄴ:ETM 걸=것:NNB+을:JKO 발견!,해서=하:XSV+아서:EC 안내대!,에:JKB 말씀,드리:XSV,고:EC 파손! 상태!,를:JKO 기록!,해=하:XSV+아:EC 달:VX,라고:EC 했=하:VV+였:EP,어요:EF,.:SF
-13 2 test | 이:MM 도서관!,의:JKG 서가!,에:JKB,는:JX 높:VA,은:ETM 곳,에:JKB 있:VV,는:ETM 책,을:JKO 꺼낼=꺼내:VV+ㄹ:ETM 수:NNB 있:VV,도록:EC 발판,이:JKS 마련,되어=되:XSV+어:EC 있:VX,습니다:EF,.:SF
+13 2 test | 이:MM 도서관!,의:JKG 서가!,에:JKB,는:JX 높:VA,은:ETM 곳,에:JKB 있:VV,는:ETM 책,을:JKO 꺼낼=꺼내:VV+ㄹ:ETM 수:NNB 있:VV,도록:EC 발판,이:JKS 마련,되:XSV,어:EC 있:VX,습니다:EF,.:SF
 14 1 train | 교과서! 설명!,을:JKO 외울=외우:VV+ㄹ:ETM 때,는:JX 몰랐=모르:VV+았:EP,는데:EC 그림,으로:JKB 그려=그리:VV+어:EC 보:VX,니:EC 두:MM 개념!,의:JKG 관계!,가:JKS 한눈,에:JKB 들어왔=들어오:VV+았:EP,어요:EF,.:SF
 14 2 test | 모둠,별:XSN,로:JKB 역할!,을:JKO 나눠=나누:VV+어:EC 칠판!,에:JKB 적:VV,으세요=으시:EP+어요:EF,.:SF 어떤:MM 일,부터:JX 할지=하:VV+ㄹ지:EC,는:JX 모둠 안,에서:JKB 정!,해도=하:XSV+아도:EC 됩니다=되:VV+ㅂ니다:EF,.:SF
-15 1 train | 10:SN,월!:NNB 16:SN,일!:NNB,에:JKB,는:JX 강의실! 청소!,가:JKS 예정!,되어=되:XSV+어:EC 있:VX,으므로:EC 준비! 시간!,은:JX 정오! 이후!,로:JKB 잡:VV,아야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
+15 1 train | 10:SN,월!:NNB 16:SN,일!:NNB,에:JKB,는:JX 강의실! 청소!,가:JKS 예정!,되:XSV,어:EC 있:VX,으므로:EC 준비! 시간!,은:JX 정오! 이후!,로:JKB 잡:VV,아야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
 15 2 test | 달력,에:JKB 2:SN,월!:NNB 말일!,을:JKO 실제!,보다:JKB 하루 앞서:MAG 표시!,하:XSV,는:ETM 바람,에:JKB 회의! 날짜,도:JX 하루 앞당겨=앞당기:VV+어:EC 적:VV,었:EP,어요:EF,.:SF
 16 1 train | 파일,이:JKS 열리:VV,지:EC 않:VX,으면:EC 압축!,을:JKO 푼=풀:VV+ㄴ:ETM 폴더,에서:JKB 다시:MAG 열:VV,어:EC 주:VX,시:EP,기:ETN 바랍니다=바라:VV+ㅂ니다:EF,.:SF
 16 2 test | 이전! 메일,에:JKB 넣:VV,은:ETM 표!,의:JKG 수치! 일부!,를:JKO 바로잡:VV,아:EC 수정본!,을:JKO 보냅니다=보내:VV+ㅂ니다:EF,.:SF
 17 1 train | 회의!,에서:JKB 처음 나온=나오:VV+ㄴ:ETM 이견!,을:JKO 그대로:MAG 기록!,한=하:XSV+ㄴ:ETM 뒤 마지막,에:JKB 다루:VV,기:ETN,로:JKB 했=하:VV+였:EP,습니다:EF,.:SF
-17 2 test | 두:MM 사람 모두:MAG 화면!,을:JKO 보:VV,기:ETN 편!,하도록=하:XSA+도록:EC 탁자!,를:JKO 창!,과:JC 나란:XR,하게=하:XSA+게:EC 돌리:VV,고:EC 한쪽,에:JKB 나란히:MAG 앉:VV,는:ETM 게=것:NNB+이:JKS 좋:VA,아요:EF,.:SF
+17 2 test | 두:MM 사람 모두:MAG 화면!,을:JKO 보:VV,기:ETN 편:XR,하:XSA,도록:EC 탁자!,를:JKO 창!,과:JC 나란:XR,하:XSA,게:EC 돌리:VV,고:EC 한쪽,에:JKB 나란히:MAG 앉:VV,는:ETM 게=것:NNB+이:JKS 좋:VA,아요:EF,.:SF
 18 1 train | 영수증!,에:JKB 찍힌=찍히:VV+ㄴ:ETM 금액!,과:JC 장부!,에:JKB 입력!,한=하:XSV+ㄴ:ETM 금액!,이:JKS 십:NR 원:NNB 차이! 났=나:VV+았:EP,습니다:EF,.:SF
-18 2 test | 거래!,가:JKS 취소!,된=되:XSV+ㄴ:ETM 날,과:JC 환불!,이:JKS 처리!,된=되:XSV+ㄴ:ETM 날,을:JKO 같은=같:VA+은:ETM 칸,에:JKB 쓰:VV,면:EC 조회!,할=하:XSV+ㄹ:ETM 때 불편!,해요=하:XSA+아요:EF,.:SF
+18 2 test | 거래!,가:JKS 취소!,된=되:XSV+ㄴ:ETM 날,과:JC 환불!,이:JKS 처리!,된=되:XSV+ㄴ:ETM 날,을:JKO 같:VA,은:ETM 칸,에:JKB 쓰:VV,면:EC 조회!,할=하:XSV+ㄹ:ETM 때 불편!,해요=하:XSA+아요:EF,.:SF
 19 1 train | 출고!,하:XSV,는:ETM 순서!,대로:JKB 팰릿,을:JKO 놓:VV,으면:EC 안쪽 통로!,를:JKO 다시:MAG 비울=비우:VV+ㄹ:ETM 일,이:JKS 줄어듭니다=줄어들:VV+ㅂ니다:EF,.:SF
 19 2 test | 밴드,가:JKS 너무:MAG 팽팽:XR,해서=하:XSA+아서:EC 잘린=잘리:VV+ㄴ:ETM 끝,이:JKS 포장지! 밖,으로:JKB 튀어나왔=튀어나오:VV+았:EP,어요:EF,.:SF
 20 1 train | 설명서!,에:JKB 적힌=적히:VV+ㄴ:ETM 순서!,대로:JKB 연결!,해=하:XSV+아:EC 보셨=보:VX+시:EP+었:EP,는데:EC,도:JX 불,이:JKS 들어오:VV,지:EC 않:VX,는다면:EC 교환!,을:JKO 도와=돕:VV+아:EC,드릴게요=드리:VX+ㄹ게요:EF,.:SF
 20 2 test | 문의!,하:XSV,신=시:EP+ㄴ:ETM 색상!,은:JX 다음 출고분!,에:JKB 포함!,될=되:XSV+ㄹ:ETM 예정!,입니다=이:VCP+ㅂ니다:EF,.:SF
-21 1 train | 압축!,을:JKO 풀:VV,면서:EC 같은=같:VA+은:ETM 이름,의:JKG 폴더,가:JKS 겹쳐=겹치:VV+어:EC 최신! 파일,과:JC 이전! 파일,이:JKS 섞였=섞이:VV+었:EP,어요:EF,.:SF
+21 1 train | 압축!,을:JKO 풀:VV,면서:EC 같:VA,은:ETM 이름,의:JKG 폴더,가:JKS 겹쳐=겹치:VV+어:EC 최신! 파일,과:JC 이전! 파일,이:JKS 섞였=섞이:VV+었:EP,어요:EF,.:SF
 21 2 test | 표! 안,에서:JKB 줄,을:JKO 바꾼=바꾸:VV+ㄴ:ETM 흔적!,이:JKS 보이:VV,면:EC 셀,의:JKG 높이,를:JKO 먼저:MAG 늘려=늘리:VV+어:EC 보:VX,세요=시:EP+어요:EF,.:SF
 22 1 train | 로그,에:JKB 남:VV,은:ETM 경고!,는:JX 사라졌=사라지:VV+었:EP,는데:EC 화면!,이:JKS 빈=비:VV+ㄴ:ETM 채:NNB,로:JKB 멈추:VV,는:ETM 현상!,은:JX 그대로:NNG,예요=이:VCP+에요:EF,.:SF
 22 2 test | 목록!,이:JKS 비:VV,면:EC 별도!,의:JKG 배열!,을:JKO 만들:VV,지:EC 않:VX,아도:EC 기본!,값,을:JKO 사용!,할=하:XSV+ㄹ:ETM 수:NNB 있:VV,습니다:EF,.:SF
@@ -62,11 +62,11 @@
 25 1 train | 완충재!,가:JKS 눌리:VV,더라도:EC 거친=거칠:VA+ㄴ:ETM 면!,이:JKS 제품!,에:JKB 직접:MAG 닿:VV,지:EC 않:VX,도록:EC 사이,에:JKB 판지!,를:JKO 끼웠=끼우:VV+었:EP,습니다:EF,.:SF
 25 2 test | 마끈 매듭,을:JKO 바깥쪽,에:JKB 두:VV,면:EC 받:VV,는:ETM 분:NNB,이:JKS 가위 없이:MAG 풀=풀:VV+ㄹ:ETM 수:NNB 있:VV,어요:EF,.:SF
 26 1 train | 소매,의:JKG 솔기,를:JKO 뜯:VV,은:ETM 뒤 단,을:JKO 조금:MAG 내리:VV,니:EC 팔,을:JKO 올릴=올리:VV+ㄹ:ETM 때 덜:MAG 당겼=당기:VV+었:EP,습니다:EF,.:SF
-26 2 test | 느슨:XR,한=하:XSA+ㄴ:ETM 솔기,는:JX 같은=같:VA+은:ETM 자리,를:JKO 한:MM 번:NNB 더:MAG 박음질,해=하:XSV+아:EC 주:VX,면:EC 잘:MAG 풀리:VV,지:EC 않:VX,아요:EF,.:SF
+26 2 test | 느슨:XR,한=하:XSA+ㄴ:ETM 솔기,는:JX 같:VA,은:ETM 자리,를:JKO 한:MM 번:NNB 더:MAG 박음질,해=하:XSV+아:EC 주:VX,면:EC 잘:MAG 풀리:VV,지:EC 않:VX,아요:EF,.:SF
 27 1 train | 잎차,를:JKO 오래:MAG 우렸=우리:VV+었:EP,더니:EC 물빛,은:JX 진:XR,해=하:XSA+아:EC,졌=지:VX+었:EP,는데:EC 떫은맛,도:JX 더:MAG 강:XR,해=하:XSA+아:EC,졌=지:VX+었:EP,어요:EF,.:SF
 27 2 test | 손님,이:JKS 남긴=남기:VV+ㄴ:ETM 빈=비:VV+ㄴ:ETM 잔!,을:JKO 모으:VV,다가:EC 작:VA,은:ETM 받침 접시,가:JKS 다른=다르:VA+ㄴ:ETM 곳,에:JKB 놓인=놓이:VV+ㄴ:ETM 걸=것:NNB+을:JKO 봤=보:VV+았:EP,어:EF,.:SF
 28 1 train | 지붕 끝,에:JKB 고드름,이:JKS 생겼=생기:VV+었:EP,길래:EC 오후!,에:JKB 그:MM 아래,로:JKB 다니:VV,지:EC 않:VX,기:ETN,로:JKB 했=하:VV+였:EP,어요:EF,.:SF
-28 2 test | 안개,가:JKS 걷힐=걷히:VV+ㄹ:ETM 무렵,에:JKB,도:JX 먼=멀:VA+ㄴ:ETM 산!,의:JKG 허리,가:JKS 희끄무레:XR,하게=하:XSA+게:EC 남:VV,아:EC 있:VX,었:EP,다:EF,.:SF
+28 2 test | 안개,가:JKS 걷힐=걷히:VV+ㄹ:ETM 무렵,에:JKB,도:JX 먼=멀:VA+ㄴ:ETM 산!,의:JKG 허리,가:JKS 희끄무레:XR,하:XSA,게:EC 남:VV,아:EC 있:VX,었:EP,다:EF,.:SF
 29 1 train | 숙소!,에:JKB 도착!,하:XSV,기:ETN 전!,에:JKB 편의점!,에:JKB 들르:VV,면:EC 내일! 아침,에:JKB 먹:VV,을:ETM 걸=것:NNB+을:JKO 고를=고르:VV+ㄹ:ETM 수:NNB 있:VV,어요:EF,.:SF
 29 2 test | 공용! 주방!,에:JKB 놓인=놓이:VV+ㄴ:ETM 컵,을:JKO 빌려도=빌리:VV+어도:EC 되:VV,는지:EC 안내문!,을:JKO 먼저:MAG 읽:VV,어:EC 주:VX,십시오:EF,.:SF
 30 1 train | 흐린=흐리:VA+ㄴ:ETM 날,에:JKB 찍:VV,은:ETM 사진!,은:JX 명암!,이:JKS 약:XR,해도=하:XSA+아도:EC 나무껍질,의:JKG 무늬,가:JKS 고르:VA,게:EC 드러났=드러나:VV+았:EP,다:EF,.:SF

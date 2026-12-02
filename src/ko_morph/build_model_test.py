@@ -37,14 +37,21 @@ class BuildModelTest(unittest.TestCase):
       source.write_text('학교에서\n다음\n', encoding='utf-8')
       annotations.write_text('01 1 train | 학교!,에서:JKB\n', encoding='utf-8')
       self.assertEqual(len(read_annotations(annotations, self.pos, path)), 1)
+      self.assertEqual(len(read_annotations(annotations, self.pos, [source])), 1)
       annotations.write_text('01 2 train | 학교!,에서:JKB\n', encoding='utf-8')
       with self.assertRaisesRegex(ValueError, 'surface differs'):
-        read_annotations(annotations, self.pos, path)
+        read_annotations(annotations, self.pos, [source])
       annotations.write_text('01 1 train | 학교!\n', encoding='utf-8')
       second = path / 'second.txt'
       second.write_text('01 2 test | 학교!\n', encoding='utf-8')
       with self.assertRaisesRegex(ValueError, 'duplicate sentence'):
         read_annotations([annotations, second], self.pos)
+
+  def test_minimal_fusion_check(self):
+    with self.assertRaisesRegex(ValueError, 'split unchanged morphemes'):
+      parse_word('이에요=이:VCP+에요:EF', self.pos, check_fusion=True)
+    self.assertEqual(len(parse_word('이:VCP,에요:EF', self.pos, check_fusion=True)), 2)
+    self.assertEqual(len(parse_word('예요=이:VCP+에요:EF', self.pos, check_fusion=True)), 1)
 
   def test_backoff_and_direction(self):
     bigrams = Counter({('NNG', 'JKB'): 7, ('VV', 'EF'): 3})
@@ -78,12 +85,19 @@ class BuildModelTest(unittest.TestCase):
       self.assertEqual(int(text[0]), len(ids))
       self.assertEqual(tuple(map(int, text[1:])), binary)
       dictionary = (path / 'dictionary.tsv').read_text(encoding='utf-8').splitlines()
+      ga_pos = set()
       for row in dictionary:
         key, lid, rid, wc, value = row.split('\t')
         self.assertEqual(key, value)
         self.assertTrue(0 < int(lid) < len(ids))
         self.assertTrue(0 < int(rid) < len(ids))
         self.assertTrue(0 <= int(wc) < 30000)
+        if key == '가':
+          ga_pos.add((ids[int(lid)].split()[1], ids[int(rid)].split()[1]))
+      self.assertEqual(ga_pos, {('JKS', 'JKS'), ('VV', 'VV')})
+      notice = (path / 'NOTICE').read_text(encoding='utf-8')
+      self.assertIn('Korean eojeol annotations for mozc-ko', notice)
+      self.assertIn('Original Korean text for mozc-ko', notice)
 
 
 if __name__ == '__main__':

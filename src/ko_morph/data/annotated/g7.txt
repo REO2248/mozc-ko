@@ -8,14 +8,14 @@
 26 9 train | 수선! 맡길=맡기:VV+ㄹ:ETM 재킷 현관!,에:JKB 걸:VV,어:EC 놨=놓:VX+았:EP,어:EF,.:SF
 26 10 train | 옷 안쪽,에:JKB 달린=달리:VV+ㄴ:ETM 세탁! 표시!,부터:JX 읽:VV,어:EC 주:VX,시:EP,겠:EP,어요:EF,?:SF
 26 11 train | 가봉!,할=하:XSV+ㄹ:ETM 때,는:JX 평소!,에:JKB 즐겨=즐기:VV+어:EC 입:VV,는:ETM 셔츠,를:JKO 받쳐=받치:VV+어:EC 입:VV,고:EC 오:VV,세요=시:EP+어요:EF,.:SF 안,에:JKB 입:VV,는:ETM 옷,에:JKB 따라=따르:VV+아:EC 어깨,나:JC 겨드랑이,가:JKS 끼:VV,는지:EC 봐야=보:VV+아야:EC 하:VX,거든요:EF,.:SF
-26 12 train | 옆,으로:JKB 돌아누워도=돌아눕:VV+어도:EC 잠옷 솔기 때문:NNB,에:JKB 몸,이:JKS 배기:VV,지:EC 않:VX,더라:EF,.:SF 솔기,를:JKO 납작:XR,하게=하:XSA+게:EC 눌러=누르:VV+어:EC 박:VV,아서:EC 그런가=그렇:VA+ㄴ가:EC 봐=보:VX+아:EF,.:SF
-26 13 train | 모직! 조끼,의:JKG 등판,에:JKB,는:JX 굵:VA,은:ETM 골,이:JKS 나=나:VV+아:EC 있:VX,고:EC 앞판,에:JKB,는:JX 잔잔:XR,한=하:XSA+ㄴ:ETM 격자!,가:JKS 들:VV,어:EC 있:VX,어요:EF,.:SF 서로:MAG 다른=다르:VA+ㄴ:ETM 무늬,를:JKO 살리:VV,려면:EC 테두리,를:JKO 무채색! 천,으로:JKB 잡:VV,는:ETM 편!:NNB,이:JKS 낫:VA,겠:EP,어요:EF,.:SF
+26 12 train | 옆,으로:JKB 돌아누워도=돌아눕:VV+어도:EC 잠옷 솔기 때문:NNB,에:JKB 몸,이:JKS 배기:VV,지:EC 않:VX,더라:EF,.:SF 솔기,를:JKO 납작:XR,하:XSA,게:EC 눌러=누르:VV+어:EC 박:VV,아서:EC 그런가=그렇:VA+ㄴ가:EC 봐=보:VX+아:EF,.:SF
+26 13 train | 모직! 조끼,의:JKG 등판,에:JKB,는:JX 굵:VA,은:ETM 골,이:JKS 나=나:VV+아:EC 있:VX,고:EC 앞판,에:JKB,는:JX 잔잔:XR,한=하:XSA+ㄴ:ETM 격자!,가:JKS 들:VV,어:EC 있:VX,어요:EF,.:SF 서로:MAG 다른=다르:VA+ㄴ:ETM 무늬,를:JKO 살리:VV,려면:EC 테두리,를:JKO 무채색! 천,으로:JKB 잡:VV,는:ETM 편:NNB,이:JKS 낫:VA,겠:EP,어요:EF,.:SF
 26 14 train | 가위 어디:NP 뒀=두:VV+었:EP,어:EF,?:SF 재단대! 서랍,에:JKB,는:JX 초크 가루,하고:JC 아무:MM 짝,에:JKB,도:JX 맞:VV,지:EC 않:VX,는:ETM 지퍼 손잡이,만:JX 굴러다니:VV,던데:EF,.:SF
 26 15 train | 옷깃 아래,의:JKG 금속! 장식!,이:JKS 세탁망!,에:JKB 자꾸:MAG 걸렸=걸리:VV+었:EP,습니다:EF,.:SF 고리,를:JKO 달:VV,아서:EC 세탁!,할=하:XSV+ㄹ:ETM 때 장식!,만:JX 뗄=떼:VV+ㄹ:ETM 수:NNB 있:VV,게:EC 해=하:VV+아:EC 주:VX,십시오:EF,.:SF
-26 16 train | 손목,이:JKS 가는=가늘:VA+ㄴ:ETM 편!:NNB,이라=이:VCP+라:EC 단추,를:JKO 안,으로:JKB 옮겼=옮기:VV+었:EP,더니:EC 여밈 끝,이:JKS 너무:MAG 길:VA,게:EC 남:VV,아요:EF,.:SF 튀어나온=튀어나오:VV+ㄴ:ETM 끝,을:JKO 짧:VA,게:EC 줄이:VV,면:EC 손등,을:JKO 긁:VV,는:ETM 일,도:JX 줄어들:VV,까요:EF,?:SF
+26 16 train | 손목,이:JKS 가는=가늘:VA+ㄴ:ETM 편:NNB,이:VCP,라:EC 단추,를:JKO 안,으로:JKB 옮겼=옮기:VV+었:EP,더니:EC 여밈 끝,이:JKS 너무:MAG 길:VA,게:EC 남:VV,아요:EF,.:SF 튀어나온=튀어나오:VV+ㄴ:ETM 끝,을:JKO 짧:VA,게:EC 줄이:VV,면:EC 손등,을:JKO 긁:VV,는:ETM 일,도:JX 줄어들:VV,까요:EF,?:SF
 26 17 train | 원피스,를:JKO 옷걸이,에:JKB 걸:VV,어:EC 놓:VX,고:EC 옆선,을:JKO 잡:VV,았:EP,더니:EC 막상:MAG 입:VV,었:EP,을:ETM 때 밑단 높이,가:JKS 달랐=다르:VA+았:EP,어:EF,.:SF 허리,에서:JKB 천,이:JKS 위,로:JKB 당겨=당기:VV+어:EC,질=지:VX+ㄹ:ETM 줄:NNB,은:JX 몰랐=모르:VV+았:EP,거든:EF,.:SF
 26 18 train | 가죽 가방,에:JKB 바늘구멍,을:JKO 새로:MAG 내:VV,면:EC 주변!,에:JKB 자국,이:JKS 남:VV,습니다:EF,.:SF 연결! 부위!,를:JKO 통째로:MAG 바꾸:VV,기:ETN 전!,에:JKB 기존! 구멍,을:JKO 살릴=살리:VV+ㄹ:ETM 수:NNB 있:VV,는지:EC 살피:VV,겠:EP,습니다:EF,.:SF
-26 19 train | 연:XR,한=하:XSA+ㄴ:ETM 분홍! 실,이:JKS 없:VA,으면:EC 살구색 실,로:JKB 써도=쓰:VV+어도:EC 괜찮:VA,아요:EF,.:SF 치마 안쪽,이라=이:VCP+라:EC 겉,에서:JKB 실,이:JKS 비치:VV,지만:EC 않:VX,으면:EC 돼요=되:VV+어요:EF,.:SF
+26 19 train | 연:XR,한=하:XSA+ㄴ:ETM 분홍! 실,이:JKS 없:VA,으면:EC 살구색 실,로:JKB 써도=쓰:VV+어도:EC 괜찮:VA,아요:EF,.:SF 치마 안쪽,이:VCP,라:EC 겉,에서:JKB 실,이:JKS 비치:VV,지만:EC 않:VX,으면:EC 돼요=되:VV+어요:EF,.:SF
 26 20 train | 접수증! 못:MAG 찾:VV,겠:EP,어:EF,.:SF 맡긴=맡기:VV+ㄴ:ETM 옷 안,에:JKB 내=나:NP+의:JKG 손수건,이:JKS 들:VV,어:EC 있:VX,을:ETM 텐데=터:NNB+이:VCP+ㄴ데:EC 그것:NP,도:JX 같이:MAG 돌려받:VV,을:ETM 수:NNB 있:VV,을까:EF,?:SF
 26 21 train | 올,이:JKS 굵:VA,은:ETM 천,을:JKO 자르:VV,고:EC 나:VX,면:EC 가위 날 사이,에:JKB 보풀,이:JKS 많이:MAG 낍니다=끼:VV+ㅂ니다:EF,.:SF 탁자! 위,에:JKB 있:VV,는:ETM 솔,로:JKB 털:VV,어:EC 낸=내:VX+ㄴ:ETM 뒤 가위,를:JKO 제자리,에:JKB 두:VV,십시오:EF,.:SF
 26 22 train | 아래,를:JKO 내다보:VV,면:EC 후드,가:JKS 기우뚱:MAG 앞,으로:JKB 쏠려서=쏠리:VV+어서:EC 시야!,를:JKO 가려요=가리:VV+어요:EF,.:SF 뒤통수 닿:VV,는:ETM 곳,에:JKB 작:VA,은:ETM 주름,을:JKO 잡:VV,아서:EC 깊이,를:JKO 얕:VA,게:EC 해=하:VV+아:EC 주:VX,세요=시:EP+어요:EF,.:SF
@@ -54,7 +54,7 @@
 28 13 train | 황사!,가:JKS 심:XR,한=하:XSA+ㄴ:ETM 날,에:JKB,는:JX 어제:MAG 닦:VV,은:ETM 유리!,에:JKB,도:JX 누런=누렇:VA+ㄴ:ETM 가루,가:JKS 앉:VV,아요:EF,.:SF 문!,을:JKO 활짝:MAG 열:VV,고:EC 빗자루질,하:XSV,면:EC 실내!,에:JKB,까지:JX 날릴까=날리:VV+ㄹ까:EC 봐=보:VX+아:EC 입구!,에:JKB 물걸레,를:JKO 두:VV,었:EP,어요:EF,.:SF
 28 14 train | 소나기,가:JKS 온다더니=오:VV+ㄴ다더니:EC 대야,에:JKB 떨어진=떨어지:VV+ㄴ:ETM 빗방울,은:JX 열:MM 개!:NNB,도:JX 안:MAG 돼=되:VV+어:EF,.:SF 햇빛,에:JKB 달궈=달구:VV+어:EC,진=지:VX+ㄴ:ETM 돌 위,에:JKB 떨어진=떨어지:VV+ㄴ:ETM 건=것:NNB+은:JX 잠깐 사이,에:JKB 자국,도:JX 없이:MAG 말랐=마르:VV+았:EP,어:EF,.:SF
 28 15 train | 일몰! 직후!,에:JKB,는:JX 바닷바람,의:JKG 방향!,이:JKS 바뀔=바뀌:VV+ㄹ:ETM 수:NNB 있:VV,습니다:EF,.:SF 행사장! 모서리,에:JKB 달:VV,아:EC 놓:VX,은:ETM 깃발,의:JKG 움직임,을:JKO 보:VV,고:EC 천막! 출입구!,를:JKO 어느:MM 쪽,으로:JKB 낼지=내:VV+ㄹ지:EC 결정!,하:XSV,십시오:EF,.:SF
-28 16 train | 날씨 앱,은:JX 구름 그림,인데=이:VCP+ㄴ데:EC 창밖,이:JKS 눈부셔요=눈부시:VA+어요:EF,.:SF 같은=같:VA+은:ETM 지역! 안,에서:JKB,도:JX 낮:VA,은:ETM 언덕 하나:NR,를:JKO 사이,에:JKB 두:VV,고:EC 볕,이:JKS 이렇게:MAG 다른=다르:VA+ㄴ:ETM 줄:NNB,은:JX 몰랐=모르:VV+았:EP,어요:EF,.:SF
+28 16 train | 날씨 앱,은:JX 구름 그림,인데=이:VCP+ㄴ데:EC 창밖,이:JKS 눈부셔요=눈부시:VA+어요:EF,.:SF 같:VA,은:ETM 지역! 안,에서:JKB,도:JX 낮:VA,은:ETM 언덕 하나:NR,를:JKO 사이,에:JKB 두:VV,고:EC 볕,이:JKS 이렇게:MAG 다른=다르:VA+ㄴ:ETM 줄:NNB,은:JX 몰랐=모르:VV+았:EP,어요:EF,.:SF
 28 17 train | 번쩍:MAG,한=하:XSV+ㄴ:ETM 뒤 몇:MM 초!:NNB 있:VV,다가:EC 유리!,가:JKS 울렸=울리:VV+었:EP,어:EF,.:SF 천둥 소리,가:JKS 잦아들=잦아들:VV+ㄹ:ETM 때,까지:JX 복도! 쪽,에:JKB 앉:VV,아서:EC 가방 정리!,나:JX 하:VV,자:EF,.:SF
 28 18 train | 굵:VA,은:ETM 눈,이:JKS 쏟아지:VV,더니:EC 비닐 지붕,이:JKS 한가운데,부터:JX 처집니다=처지:VV+ㅂ니다:EF,.:SF 지붕 밑,으로:JKB 들어가:VV,지:EC 말:VX,고:EC 바깥,에서:JKB 받침 기둥,의:JKG 상태!,를:JKO 확인!,해=하:XSV+아:EC 주:VX,십시오:EF,.:SF
 28 19 train | 새벽,에:JKB 서리,가:JKS 내려=내리:VV+어:EC 젖:VV,은:ETM 낙엽!,이:JKS 살얼음,처럼:JKB 미끄러워요=미끄럽:VA+어요:EF,.:SF 낙엽!,이:JKS 쌓인=쌓이:VV+ㄴ:ETM 길,을:JKO 피해=피하:VV+아:EC 돌아가:VV,면:EC 조금:MAG 늦:VA,을:ETM 수:NNB 있:VV,어요:EF,.:SF

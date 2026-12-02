@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string>
@@ -71,12 +72,13 @@ class Reader {
   std::string_view data_;
 };
 
+bool IsHangulSyllable(char32_t c) { return 0xac00 <= c && c <= 0xd7a3; }
+
 // Only check the unambiguous allomorph pairs. For non-Hangul keys the final
 // sound cannot be inferred from the last codepoint.
 bool AllowsParticle(Pos pos, std::string_view key, char32_t previous) {
   constexpr char32_t kFirstSyllable = 0xac00;
-  constexpr char32_t kLastSyllable = 0xd7a3;
-  if (previous < kFirstSyllable || previous > kLastSyllable) {
+  if (!IsHangulSyllable(previous)) {
     return true;
   }
   const int coda = (previous - kFirstSyllable) % 28;
@@ -185,10 +187,55 @@ uint16_t Segmenter::Connection(Pos rid, Pos lid) const {
   return connections_[Index(rid) * kPosCount + Index(lid)];
 }
 
-std::vector<Morpheme> Segmenter::Analyze(std::string_view word) const {
+Analysis Segmenter::Analyze(std::string_view word) const {
   if (word.size() > 255 || !IsWord(word)) {
     return {};
   }
+  Analysis result = AnalyzeWord(word, 0);
+  if (result.morphemes.front().pos != Pos::UNK) {
+    return result;
+  }
+  const auto unknown = word.substr(0, result.morphemes.front().end);
+  std::vector<size_t> starts{0};
+  const bool first_is_hangul = IsHangulSyllable(Utf8AsChars32(unknown).front());
+  bool in_hangul = first_is_hangul;
+  size_t offset = 0;
+  for (std::string_view character : Utf8AsChars(unknown)) {
+    const bool hangul = IsHangulSyllable(Utf8AsChars32(character).front());
+    if (hangul != in_hangul) {
+      starts.push_back(offset);
+      in_hangul = hangul;
+    }
+    offset += character.size();
+  }
+  if (starts.size() == 1) {
+    return result;
+  }
+  starts.push_back(unknown.size());
+  Analysis split;
+  in_hangul = first_is_hangul;
+  for (size_t i = 1; i < starts.size(); ++i, in_hangul = !in_hangul) {
+    const size_t begin = starts[i - 1];
+    const size_t end = starts[i];
+    const auto run = word.substr(begin, end - begin);
+    if (in_hangul) {
+      Analysis part = AnalyzeWord(run, begin);
+      std::move(part.morphemes.begin(), part.morphemes.end(),
+                std::back_inserter(split.morphemes));
+      std::move(part.ambiguous_hanja.begin(), part.ambiguous_hanja.end(),
+                std::back_inserter(split.ambiguous_hanja));
+    } else {
+      split.morphemes.push_back({std::string(run), Pos::UNK, begin, end, false});
+    }
+  }
+  std::move(result.morphemes.begin() + 1, result.morphemes.end(),
+            std::back_inserter(split.morphemes));
+  std::move(result.ambiguous_hanja.begin(), result.ambiguous_hanja.end(),
+            std::back_inserter(split.ambiguous_hanja));
+  return split;
+}
+
+Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const {
   // Each position in the lattice is a UTF-8 codepoint boundary.
   std::vector<size_t> offsets{0};
   std::vector<char32_t> preceding{0};
@@ -256,25 +303,53 @@ std::vector<Morpheme> Segmenter::Analyze(std::string_view word) const {
       best = cost;
     }
   }
-  std::vector<Morpheme> result;
+  Analysis result;
+  const auto* dictionary_begin = entries_.data();
+  const auto* dictionary_end = dictionary_begin + entries_.size();
   for (size_t end = last; end > 0;) {
     const State& state = lattice[end][Index(pos)];
-    const size_t begin = offsets[state.previous];
+    const size_t begin = byte_offset + offsets[state.previous];
+    const size_t limit = byte_offset + offsets[end];
     if (state.entry != nullptr) {
       const Entry& entry = *state.entry;
+      const Entry* first = &entry;
+      while (first != dictionary_begin && (first - 1)->key == entry.key) {
+        --first;
+      }
+      const Entry* next = first;
+      bool has_hanja = false;
+      bool has_other = false;
+      for (; next != dictionary_end && next->key == entry.key; ++next) {
+        const bool hanja = next->parts.front().hanja_noun;
+        has_hanja |= hanja;
+        has_other |= !hanja;
+      }
+      const bool ambiguous = has_hanja && has_other;
+      if (ambiguous) {
+        AmbiguousHanjaSpan alternatives;
+        for (; first != next; ++first) {
+          auto& reading = alternatives.readings.emplace_back();
+          for (const Part& part : first->parts) {
+            reading.push_back({part.lemma, part.pos, begin, limit, part.hanja_noun});
+          }
+        }
+        result.ambiguous_hanja.push_back(std::move(alternatives));
+      }
       for (auto part = entry.parts.rbegin(); part != entry.parts.rend();
            ++part) {
-        result.push_back(
-            {part->lemma, part->pos, begin, offsets[end], part->hanja_noun});
+        result.morphemes.push_back(
+            {part->lemma, part->pos, begin, limit, part->hanja_noun && !ambiguous});
       }
     } else {
-      result.push_back({std::string(word.substr(begin, offsets[end] - begin)),
-                        Pos::UNK, begin, offsets[end], false});
+      result.morphemes.push_back(
+          {std::string(word.substr(begin - byte_offset, limit - begin)), Pos::UNK,
+           begin, limit, false});
     }
     end = state.previous;
     pos = state.previous_pos;
   }
-  std::reverse(result.begin(), result.end());
+  std::reverse(result.morphemes.begin(), result.morphemes.end());
+  std::reverse(result.ambiguous_hanja.begin(), result.ambiguous_hanja.end());
   return result;
 }
 

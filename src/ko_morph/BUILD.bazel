@@ -4,16 +4,25 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
 
+ANNOTATIONS = ["corpus/annotations.txt"] + glob(["data/annotated/g*.txt"])
+
+NOTICES = [
+    "corpus/NOTICE",
+    "//ko_predict:cc0_authored_notice",
+]
+
 py_binary(
     name = "build_model",
     srcs = ["build_model.py"],
+    data = NOTICES,
 )
 
 mozc_run_build_tool(
     name = "model",
     srcs = {
-        "--annotations": ["corpus/annotations.txt"] + glob(["data/annotated/g*.txt"]),
+        "--annotations": ANNOTATIONS,
         "--pos": ["pos.def"],
+        "--source-files": ["//ko_predict:cc0_authored_domains"],
     },
     outs = {"--output": "morph.bin"},
     tool = ":build_model",
@@ -21,10 +30,7 @@ mozc_run_build_tool(
 
 filegroup(
     name = "data",
-    srcs = [
-        "corpus/NOTICE",
-        ":model",
-    ],
+    srcs = [":model"] + NOTICES,
 )
 
 cc_library(
@@ -51,8 +57,14 @@ cc_test(
     name = "segmenter_test",
     size = "small",
     srcs = ["segmenter_test.cc"],
-    args = ["$(rlocationpath :fixture_model)"],
-    data = [":fixture_model"],
+    args = [
+        "$(rlocationpath :fixture_model)",
+        "$(rlocationpath :model)",
+    ],
+    data = [
+        ":fixture_model",
+        ":model",
+    ],
     deps = [
         ":segmenter",
         "@com_google_googletest//:gtest",
@@ -70,7 +82,19 @@ py_test(
     data = [
         "pos.def",
         "testdata/annotations.txt",
+    ] + NOTICES,
+    imports = ["."],
+)
+
+py_test(
+    name = "evaluate_test",
+    size = "small",
+    srcs = [
+        "build_model.py",
+        "evaluate.py",
+        "evaluate_test.py",
     ],
+    data = ["pos.def"] + ANNOTATIONS,
     imports = ["."],
 )
 

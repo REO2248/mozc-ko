@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
         Clock::now() - start);
     std::cout << elapsed.count();
-    for (const auto& part : analysis) {
+    for (const auto& part : analysis.morphemes) {
       std::cout << '\t' << part.begin << '\t' << part.end << '\t'
                 << mozc::ko_morph::PosName(part.pos) << '\t' << part.hanja_noun
                 << '\t' << part.lemma;

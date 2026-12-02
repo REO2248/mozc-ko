@@ -62,7 +62,7 @@ def unescape(value):
   return re.sub(r'\\u([0-9A-Fa-f]{4})', lambda m: chr(int(m[1], 16)), value)
 
 
-def parse_word(text, pos):
+def parse_word(text, pos, *, check_fusion=False):
   groups = []
   for group in text.split(','):
     surface, equal, expansion = group.partition('=')
@@ -87,6 +87,8 @@ def parse_word(text, pos):
         len(morphs) != 1 or morphs[0].lemma != surface
     ):
       raise ValueError(f'Hanja requires a replaceable noun span: {group!r}')
+    if check_fusion and len(morphs) > 1 and surface == ''.join(m.lemma for m in morphs):
+      raise ValueError(f'split unchanged morphemes into separate groups: {group!r}')
     groups.append(Group(surface, tuple(morphs)))
   return tuple(groups)
 
@@ -95,13 +97,17 @@ def surface(word):
   return ''.join(g.surface for g in word)
 
 
-def read_annotations(paths, pos, corpus=None):
+def read_annotations(paths, pos, corpus=None, *, check_fusion=False):
   if isinstance(paths, Path):
     paths = (paths,)
   originals = {}
-  if corpus:
-    originals = {p.name[:2]: p.read_text(encoding='utf-8').splitlines()
-                 for p in corpus.glob('*.txt')}
+  if corpus is not None:
+    files = sorted(corpus.glob('[0-9][0-9]*.txt')) if isinstance(corpus, Path) else corpus
+    for path in files:
+      domain = path.name[:2]
+      if domain in originals or not re.fullmatch(r'\d{2}', domain):
+        raise ValueError(f'invalid or duplicate source domain: {path}')
+      originals[domain] = path.read_text(encoding='utf-8').splitlines()
   seen_ids = set()
   seen_text = set()
   result = []
@@ -117,7 +123,8 @@ def read_annotations(paths, pos, corpus=None):
         or not re.fullmatch(r'\d{2}', domain) or line < 1):
       raise ValueError(f'invalid or duplicate sentence id {key}')
     try:
-      words = tuple(parse_word(w, pos) for w in annotation.split())
+      words = tuple(parse_word(w, pos, check_fusion=check_fusion)
+                    for w in annotation.split())
       if any(not valid_text(surface(word)) for word in words):
         raise ValueError('word exceeds the model input limit')
     except ValueError as error:
@@ -125,7 +132,7 @@ def read_annotations(paths, pos, corpus=None):
     sentence = ' '.join(map(surface, words))
     if not words or sentence in seen_text:
       raise ValueError(f'empty or duplicate sentence {key}')
-    if corpus:
+    if corpus is not None:
       lines = originals.get(domain, ())
       if line > len(lines) or sentence != ' '.join(lines[line - 1].split()):
         raise ValueError(f'{key.strip()}: surface differs from source: {sentence}')
@@ -218,28 +225,37 @@ def export_mozc(directory, pos, matrix, lexicon):
   (directory / 'connection.def').write_text(
       f'{len(ids)}\n' + ''.join(f'{matrix[r, l]}\n' for r in pos for l in pos),
       encoding='utf-8')
-  # The system dictionary can represent only the best row for each key/value.
-  # KMO1 keeps every competing analysis (and its expansion) for the lattice.
-  by_key = {}
+  # Keep each POS pair. Only analyses with identical TSV fields other than
+  # cost can be combined here. KMO1 also keeps internal parts and Hanja flags.
+  tokens = {}
   for group, lid, rid, wcost in lexicon:
-    variant = (wcost, ids[lid], ids[rid])
-    if group.surface not in by_key or variant < by_key[group.surface]:
-      by_key[group.surface] = variant
+    token = (group.surface, ids[lid], ids[rid])
+    tokens[token] = min(tokens.get(token, wcost), wcost)
   (directory / 'dictionary.tsv').write_text(
       ''.join(f'{key}\t{lid}\t{rid}\t{wcost}\t{key}\n'
-              for key, (wcost, lid, rid) in sorted(by_key.items())), encoding='utf-8')
+              for (key, lid, rid), wcost in sorted(tokens.items())), encoding='utf-8')
+  package = Path(__file__).absolute().parent
+  notices = (package / 'corpus/NOTICE',
+             package.parent / 'ko_predict/corpus/cc0/authored/NOTICE')
+  (directory / 'NOTICE').write_text(
+      '\n\n'.join(path.read_text(encoding='utf-8').rstrip() for path in notices)
+      + '\n', encoding='utf-8')
 
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument('--annotations', type=Path, nargs='+', required=True)
   parser.add_argument('--pos', type=Path, required=True)
-  parser.add_argument('--corpus', type=Path, help='Optional source domains directory')
+  sources = parser.add_mutually_exclusive_group()
+  sources.add_argument('--corpus', type=Path, help='Source domains directory')
+  sources.add_argument('--source-files', type=Path, nargs='+',
+                       help='Individual source domain files')
   parser.add_argument('--output', type=Path, required=True)
   parser.add_argument('--export-mozc', type=Path)
   args = parser.parse_args()
   pos = read_pos(args.pos)
-  sentences = read_annotations(args.annotations, pos, args.corpus)
+  sentences = read_annotations(args.annotations, pos, args.corpus or args.source_files,
+                               check_fusion=True)
   matrix, lexicon = train(sentences, pos)
   write_model(args.output, pos, matrix, lexicon)
   if args.export_mozc:
