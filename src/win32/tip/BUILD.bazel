@@ -495,9 +495,11 @@ mozc_cc_library(
 
 mozc_cc_library(
     name = "tip_hanja_boundary",
+    srcs = ["tip_hanja_boundary.cc"],
     hdrs = ["tip_hanja_boundary.h"],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//bazel/win32:icuuc"],
 )
 
 mozc_cc_test(
@@ -783,7 +785,6 @@ mozc_cc_library(
         ":tip_text_service",
         ":tip_thread_context",
         ":tip_ui_handler",
-        "//base:const",
         "//base:file_util",
         "//base:mmap",
         "//base:system_util",

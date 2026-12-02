@@ -1674,8 +1674,14 @@ class TipTextServiceImpl
     }
     if (auto* private_context = GetPrivateContext(context.get())) {
       auto state = private_context->korean_state();
-      if (wparam != 0 && wparam == state->hanja_visibility_token) {
-        state->hanja_visible_window = reinterpret_cast<HWND>(lparam);
+      const HWND window = reinterpret_cast<HWND>(lparam);
+      if (wparam != 0 && wparam == state->hanja_visibility_token &&
+          ::IsWindowVisible(window) &&
+          ::GetPropW(window, kHanjaVisibleReceiver) ==
+              renderer_callback_window_handle_ &&
+          reinterpret_cast<uintptr_t>(::GetPropW(window, kHanjaVisibleToken)) ==
+              wparam) {
+        state->session.MarkHanjaPresented();
       }
     }
 #else

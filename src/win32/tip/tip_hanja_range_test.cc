@@ -59,8 +59,10 @@ class Range final : public FakeCom<ITfRange> {
                         const TF_HALTCOND*) override {
     return E_NOTIMPL;
   }
-  STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override {
-    return E_NOTIMPL;
+  STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange* other,
+                                 TfAnchor anchor) override {
+    start_ = static_cast<Range*>(other)->Position(anchor);
+    return S_OK;
   }
   STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override {
     return E_NOTIMPL;
@@ -199,15 +201,51 @@ TEST(TipHanjaRangeTest, IdenticalHostReplacementInvalidatesLiveAnchors) {
   EXPECT_TRUE(TipRangeUtil::EditTouchesRange(record.get(), 0, selected.get()));
 }
 
-TEST(TipHanjaRangeTest, AdjacentJamoAndSelectorsCannotBeSplit) {
-  EXPECT_FALSE(IsHanjaBoundary(L"가", L"ᆨ"));
-  EXPECT_FALSE(IsHanjaBoundary(L"ᄀ", L"ᅡ"));
-  EXPECT_FALSE(IsHanjaBoundary(L"ᅡ", L"ᆨ"));
-  EXPECT_TRUE(IsHanjaBoundary(L"ᆨ", L"ᄀ"));
-  EXPECT_FALSE(IsHanjaBoundary(L"가", L"\U000E0100"));
-  EXPECT_FALSE(IsHanjaBoundary(L"\xD83D", L"\xDE00"));
-  EXPECT_TRUE(IsHanjaBoundary(L"\U0001F600", L"학"));
-  EXPECT_TRUE(IsHanjaBoundary(L"교", L"\U00020000\U000E0100"));
+TEST(TipHanjaRangeTest, RewrittenPrefixIsExcludedBeforeCandidateLookup) {
+  auto prefix = MakeComPtr<Range>(5, 6);
+  const auto live = MakeComPtr<Range>(6, 7);
+  const auto caret = MakeComPtr<Range>(7, 7);
+  const auto full_word = MakeComPtr<Range>(5, 7);
+  const auto other_selection = MakeComPtr<Range>(12, 14);
+  const auto distant_prefix = MakeComPtr<Range>(3, 4);
+  EXPECT_TRUE(TipRangeUtil::IsCaretAtRangeEnd(caret.get(), live.get(), 0));
+  EXPECT_FALSE(
+      TipRangeUtil::IsCaretAtRangeEnd(other_selection.get(), live.get(), 0));
+  EXPECT_FALSE(TipRangeUtil::IsCaretAtRangeEnd(full_word.get(), live.get(), 0));
+  EXPECT_FALSE(TipRangeUtil::ExtendToAdjacentPrefix(live.get(),
+                                                    distant_prefix.get(), 0));
+
+  const auto candidate = MakeComPtr<Range>(6, 7);
+  EXPECT_TRUE(
+      TipRangeUtil::ExtendToAdjacentPrefix(candidate.get(), prefix.get(), 0));
+  EXPECT_TRUE(
+      TipRangeUtil::IsRangeCovered(0, full_word.get(), candidate.get()));
+
+  const auto record = MakeComPtr<EditRecord>();
+  const auto rewritten_with_same_text = MakeComPtr<Range>(5, 6);
+  record->text_updates = {rewritten_with_same_text.get()};
+  ASSERT_TRUE(TipRangeUtil::EditTouchesRange(record.get(), 0, prefix.get()));
+  prefix.reset();
+  EXPECT_FALSE(
+      TipRangeUtil::ExtendToAdjacentPrefix(live.get(), prefix.get(), 0));
+  EXPECT_FALSE(TipRangeUtil::IsRangeCovered(0, full_word.get(), live.get()));
+}
+
+TEST(TipHanjaRangeTest, Uax29BoundariesRejectIncompleteClusters) {
+  EXPECT_FALSE(HasGraphemeBoundaries(L"", L"가", L"ᆨ"));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"ᄀ", L"ᅡ", L""));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"ᅡ", L"ᆨ", L""));
+  EXPECT_TRUE(HasGraphemeBoundaries(L"ᆨ", L"ᄀ", L""));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"", L"가", L"\U000E0100"));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"\xD83D", L"\xDE00", L""));
+  EXPECT_TRUE(
+      HasGraphemeBoundaries(L"\U0001F600", L"학교", L"\U00020000\U000E0100"));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"", L"가", L"\u0301"));
+  EXPECT_TRUE(HasGraphemeBoundaries(L"", L"가\u0301", L""));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"", L"가", L"\u0903"));  // SpacingMark.
+  EXPECT_FALSE(HasGraphemeBoundaries(L"\u0600", L"가", L""));  // Prepend.
+  EXPECT_FALSE(HasGraphemeBoundaries(L"\U0001F469\u200D", L"\U0001F4BB", L""));
+  EXPECT_FALSE(HasGraphemeBoundaries(L"\U0001F1F0", L"\U0001F1F7", L""));
 }
 
 TEST(TipHanjaRangeTest, AutoCorrectedWordOrSpaceIsNotTheCommittedText) {

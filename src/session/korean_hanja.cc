@@ -116,9 +116,18 @@ std::string_view KoreanSession::candidate_reading() const {
              : std::string_view(conversion.normalized);
 }
 
-bool KoreanSession::DiscardStaleHanja(bool visible) {
-  if (!conversion_ || (visible && (!conversion_->history ||
-                                   conversion_->history->IsCurrent()))) {
+void KoreanSession::MarkHanjaPresented() {
+  if (conversion_) {
+    conversion_->presented = true;
+  }
+}
+
+bool KoreanSession::DiscardStaleHanja() {
+  // Once the conversion is presented, the session owns candidate keys
+  // through page and syllable changes. The renderer can update asynchronously.
+  if (!conversion_ ||
+      (conversion_->presented &&
+       (!conversion_->history || conversion_->history->IsCurrent()))) {
     return false;
   }
   CancelHanja();

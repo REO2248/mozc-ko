@@ -94,7 +94,8 @@ class KoreanSession {
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
-  bool DiscardStaleHanja(bool visible);
+  void MarkHanjaPresented();
+  bool DiscardStaleHanja();
   void CancelHanja() { conversion_.reset(); }
   std::string Preedit() const { return engine_.Preedit(); }
   bool IsComposing() const { return engine_.IsComposing(); }
@@ -113,6 +114,7 @@ class KoreanSession {
     std::shared_ptr<const std::vector<Candidate>> rows;
     size_t focused = 0;
     size_t offset = 0;
+    bool presented = false;
     bool per_character = false;
     bool learn = false;
     std::string replacement;

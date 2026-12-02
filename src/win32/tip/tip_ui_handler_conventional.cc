@@ -347,7 +347,6 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     return;
   }
   const auto korean = private_context->korean_state();
-  korean->hanja_visible_window = nullptr;
   korean->hanja_visibility_token = 0;
   const auto* rows = korean->session.candidates();
   if (!rows || korean->retired || korean->close.pending) {

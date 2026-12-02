@@ -280,6 +280,26 @@ HRESULT TipRangeUtil::GetUniformInputScopes(
   }
 }
 
+bool TipRangeUtil::IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
+                                     TfEditCookie cookie) {
+  LONG start = 0;
+  LONG end = 0;
+  return selection && range &&
+         SUCCEEDED(
+             selection->CompareStart(cookie, range, TF_ANCHOR_END, &start)) &&
+         SUCCEEDED(selection->CompareEnd(cookie, range, TF_ANCHOR_END, &end)) &&
+         start == 0 && end == 0;
+}
+
+bool TipRangeUtil::ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,
+                                          TfEditCookie cookie) {
+  LONG gap = 0;
+  return range && prefix &&
+         SUCCEEDED(prefix->CompareEnd(cookie, range, TF_ANCHOR_START, &gap)) &&
+         gap == 0 &&
+         SUCCEEDED(range->ShiftStartToRange(cookie, prefix, TF_ANCHOR_START));
+}
+
 // Even a replacement with identical characters invalidates these anchors.
 bool TipRangeUtil::EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
                                     ITfRange* target) {

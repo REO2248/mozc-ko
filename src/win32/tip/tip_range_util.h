@@ -77,6 +77,11 @@ class TipRangeUtil {
                                        ITfRange* range, TfEditCookie cookie,
                                        std::vector<InputScope>* input_scopes);
 
+  static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
+                                TfEditCookie cookie);
+  static bool ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,
+                                     TfEditCookie cookie);
+
   // A failed enumeration must also invalidate a target.
   static bool EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
                                ITfRange* target);

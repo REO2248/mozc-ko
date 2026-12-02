@@ -51,6 +51,7 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
 再変換の起動は `한자` と右 Ctrl に対応しています。アプリの再変換メニュー
 （TSF の `ITfFnReconversion`）との連携は今後の対応です。
 語の注釈が辞書にない場合は、辞書に収録された構成字の訓音を表示します。
+選択範囲の両端は Windows の ICU が判定する書記素境界に合わせる必要があります。
 
 漢字の確定結果は、同じ読みに対して次回の候補の先頭に表示されます。履歴の消去は、
 タスクバーの入力モードメニューで「Clear Hanja history」を選びます。

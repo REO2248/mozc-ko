@@ -471,7 +471,7 @@ TEST_F(KoreanHanjaTest, LayoutPendingEnterAndSpaceCommitOriginalHangul) {
     TypeHak();
     Open("학");
     ASSERT_NE(session.candidates(), nullptr);
-    ASSERT_TRUE(session.DiscardStaleHanja(false));
+    ASSERT_TRUE(session.DiscardStaleHanja());
     const auto result = session.SendKey(key, true);
     EXPECT_FALSE(result.hanja_commit);
     EXPECT_EQ(result.commit, key.kind == Kind::kEnter ? "학" : "학 ");
@@ -481,10 +481,34 @@ TEST_F(KoreanHanjaTest, LayoutPendingEnterAndSpaceCommitOriginalHangul) {
 TEST_F(KoreanHanjaTest, LayoutReappearingEnablesCandidatesAfterNewRequest) {
   TypeHak();
   Open("학");
-  ASSERT_TRUE(session.DiscardStaleHanja(false));
+  ASSERT_TRUE(session.DiscardStaleHanja());
   Open("학");
-  ASSERT_FALSE(session.DiscardStaleHanja(true));
+  session.MarkHanjaPresented();
+  ASSERT_FALSE(session.DiscardStaleHanja());
   EXPECT_TRUE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+}
+
+TEST_F(KoreanHanjaTest, EnterAndNumberSelectNewPageBeforeRendererReply) {
+  for (const auto select : {Key{Kind::kEnter}, Number(1)}) {
+    Open("ㄱ");
+    ASSERT_NE(session.candidates(), nullptr);
+    session.MarkHanjaPresented();
+    ASSERT_FALSE(session.DiscardStaleHanja());
+    EXPECT_TRUE(session
+                    .SendKey({.kind = Kind::kBoundary,
+                              .candidate_action = CandidateAction::kNextPage},
+                             true)
+                    .hanja_ui_only);
+    ASSERT_EQ(session.candidate_index(), KoreanSession::kHanjaPageSize);
+    const size_t index = session.candidate_index() + select.candidate_number;
+    const auto expected = (*session.candidates())[index].text;
+
+    // The renderer hasn't acknowledged page two.
+    ASSERT_FALSE(session.DiscardStaleHanja());
+    const auto result = session.SendKey(select, true);
+    ASSERT_TRUE(result.hanja_commit);
+    EXPECT_EQ(result.commit, expected);
+  }
 }
 
 TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
@@ -498,8 +522,9 @@ TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
   EXPECT_TRUE(session.SendKey(Number(0), true).hanja_ui_only);
   EXPECT_EQ(session.candidate_reading(), "교");
 
+  session.MarkHanjaPresented();
   ASSERT_TRUE(hanja::History::Clear());
-  EXPECT_TRUE(session.DiscardStaleHanja(true));
+  EXPECT_TRUE(session.DiscardStaleHanja());
   EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
   EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
 }
