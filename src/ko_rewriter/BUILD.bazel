@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+
+exports_files(["data/LICENSE.unicode"])
+
+cc_library(
+    name = "decimal",
+    hdrs = ["decimal.h"],
+)
+
+cc_library(
+    name = "number",
+    srcs = ["number.cc"],
+    hdrs = ["number.h"],
+    visibility = ["//visibility:public"],
+    deps = [":decimal"],
+)
+
+cc_library(
+    name = "date_time",
+    srcs = ["date_time.cc"],
+    hdrs = ["date_time.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":decimal",
+        ":number",
+    ],
+)
+
+cc_library(
+    name = "unit",
+    srcs = ["unit.cc"],
+    hdrs = ["unit.h"],
+    visibility = ["//visibility:public"],
+    deps = [":decimal"],
+)
+
+cc_library(
+    name = "mode_repair",
+    srcs = ["mode_repair.cc"],
+    hdrs = ["mode_repair.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//base/strings:unicode"],
+)
+
+py_binary(
+    name = "generate_emoji",
+    srcs = ["generate_emoji.py"],
+)
+
+mozc_run_build_tool(
+    name = "emoji_index",
+    args = ["build"],
+    outs = {"--output": "emoji_index.inc"},
+    srcs = {"--input": ["data/emoji-ko-48.tsv"]},
+    tool = ":generate_emoji",
+)
+
+cc_library(
+    name = "emoji",
+    srcs = ["emoji.cc"],
+    hdrs = ["emoji.h"],
+    data = ["data/LICENSE.unicode"],
+    textual_hdrs = [":emoji_index"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "number_test",
+    size = "small",
+    srcs = ["number_test.cc"],
+    deps = [
+        ":number",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "date_time_test",
+    size = "small",
+    srcs = ["date_time_test.cc"],
+    deps = [
+        ":date_time",
+        "@com_google_googletest//:gtest",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "unit_test",
+    size = "small",
+    srcs = ["unit_test.cc"],
+    deps = [
+        ":unit",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "mode_repair_test",
+    size = "small",
+    srcs = ["mode_repair_test.cc"],
+    deps = [
+        ":mode_repair",
+        "//base/strings:unicode",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "emoji_test",
+    size = "small",
+    srcs = ["emoji_test.cc"],
+    data = ["data/emoji-ko-48.tsv"],
+    deps = [
+        ":emoji",
+        "@com_google_googletest//:gtest_main",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+test_suite(
+    name = "tests",
+    tests = [
+        ":date_time_test",
+        ":emoji_test",
+        ":mode_repair_test",
+        ":number_test",
+        ":unit_test",
+    ],
+)
