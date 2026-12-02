@@ -45,6 +45,29 @@ load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
 package(default_visibility = ["//visibility:private"])
 
 mozc_cc_library(
+    name = "korean_session",
+    srcs = ["korean_session.cc"],
+    hdrs = ["korean_session.h"],
+    visibility = ["//win32/tip:__pkg__"],
+    deps = [
+        "//hangul:engine",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
+mozc_cc_test(
+    name = "korean_session_test",
+    size = "small",
+    srcs = ["korean_session_test.cc"],
+    deps = [
+        ":korean_session",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_library(
     name = "session",
     srcs = ["session.cc"],
     hdrs = ["session.h"],
