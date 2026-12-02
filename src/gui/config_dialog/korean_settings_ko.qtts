@@ -252,5 +252,17 @@
         <source>Could not restore the keyboard shortcut setting.</source>
         <translation>키보드 단축키 설정을 되돌리지 못했습니다.</translation>
     </message>
+    <message>
+        <source>Administration</source>
+        <translation>관리</translation>
+    </message>
+    <message>
+        <source>Cache service and UAC settings</source>
+        <translation>캐시 서비스 및 사용자 계정 컨트롤 설정</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>설정…</translation>
+    </message>
 </context>
 </TS>

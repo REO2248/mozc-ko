@@ -864,7 +864,10 @@ void ConfigDialog::SetupKoreanSettings() {
   checkDefaultCheckBox->setText(Page::tr("Check the default IME at startup"));
   IMEHotKeyDisabledCheckBox->setText(
       Page::tr("Disable the keyboard layout shortcut (Ctrl+Shift)"));
-  miscAdministrationWidget->hide();
+  administrationLabel->setText(Page::tr("Administration"));
+  dictionaryPreloadingAndUACLabel->setText(
+      Page::tr("Cache service and UAC settings"));
+  launchAdministrationDialogButton->setText(Page::tr("Settings…"));
   miscLoggingWidget->hide();
   setWindowTitle(Page::tr("mozc-ko Settings"));
   resetToDefaultsButton->setText(Page::tr("Restore defaults"));

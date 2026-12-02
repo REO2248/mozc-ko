@@ -41,10 +41,38 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
   COPY_IF_EDITED(learning)
   COPY_IF_EDITED(hanja_learning)
 #undef COPY_IF_EDITED
-  if (initial.engine_options().SerializeAsString() !=
-      edited.engine_options().SerializeAsString()) {
-    *settings->mutable_engine_options() = edited.engine_options();
+  const auto& before = initial.engine_options();
+  const auto& after = edited.engine_options();
+  // The enum controls display absent and explicitly unspecified alike.
+#define COPY_ENGINE_OPTION_IF_EDITED(field, changed)                  \
+  if (changed) {                                                      \
+    if (after.has_##field()) {                                        \
+      settings->mutable_engine_options()->set_##field(after.field()); \
+    } else if (settings->has_engine_options()) {                      \
+      settings->mutable_engine_options()->clear_##field();            \
+    }                                                                 \
   }
+  COPY_ENGINE_OPTION_IF_EDITED(order, before.order() != after.order())
+  COPY_ENGINE_OPTION_IF_EDITED(isolated_jamo,
+                               before.isolated_jamo() != after.isolated_jamo())
+  COPY_ENGINE_OPTION_IF_EDITED(
+      commit_isolated_jamo,
+      before.commit_isolated_jamo() != after.commit_isolated_jamo())
+
+  // The boolean controls distinguish the layout default from on and off.
+#define COPY_ENGINE_SWITCH_IF_EDITED(field)                                   \
+  COPY_ENGINE_OPTION_IF_EDITED(field,                                         \
+                               before.has_##field() != after.has_##field() || \
+                                   before.field() != after.field())
+  COPY_ENGINE_SWITCH_IF_EDITED(move_final)
+  COPY_ENGINE_SWITCH_IF_EDITED(tense_by_double_stroke)
+  COPY_ENGINE_SWITCH_IF_EDITED(non_choseong_combine)
+  COPY_ENGINE_SWITCH_IF_EDITED(lone_vowel_takes_final)
+  COPY_ENGINE_SWITCH_IF_EDITED(backspace_by_syllable)
+  COPY_ENGINE_SWITCH_IF_EDITED(compound_final_by_strokes)
+  COPY_ENGINE_SWITCH_IF_EDITED(compound_vowel_by_strokes)
+#undef COPY_ENGINE_SWITCH_IF_EDITED
+#undef COPY_ENGINE_OPTION_IF_EDITED
 }
 
 KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,

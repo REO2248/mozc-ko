@@ -164,6 +164,52 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
   EXPECT_TRUE(effective.completion());
 }
 
+TEST(KoreanConfigTest, CompositionEditsPreserveChangesMadeAfterOpening) {
+  KoreanConfig initial;
+  initial.mutable_engine_options()->set_move_final(true);
+  KoreanConfig edited;
+  edited.mutable_engine_options()->set_order(hangul::Options::FILL);
+  edited.mutable_engine_options()->set_compound_vowel_by_strokes(true);
+  KoreanConfig stored = initial;
+  ASSERT_TRUE(stored.mutable_engine_options()->ParseFromString("\xA0\x06\x07"));
+  stored.mutable_engine_options()->set_move_final(true);
+  stored.mutable_engine_options()->set_backspace_by_syllable(true);
+
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+
+  EXPECT_EQ(stored.engine_options().order(), hangul::Options::FILL);
+  EXPECT_TRUE(stored.engine_options().backspace_by_syllable());
+  EXPECT_FALSE(stored.engine_options().has_move_final());
+  EXPECT_TRUE(stored.engine_options().has_compound_vowel_by_strokes());
+  auto unknown_options = stored.engine_options();
+  unknown_options.clear_order();
+  unknown_options.clear_backspace_by_syllable();
+  unknown_options.clear_compound_vowel_by_strokes();
+  EXPECT_EQ(unknown_options.SerializeAsString(), "\xA0\x06\x07");
+}
+
+TEST(KoreanConfigTest, HistoryPolicyOnlyEditPreservesUnknownCompositionData) {
+  // A varint from a future version at field number 100.
+  constexpr char kUnknownOption[] = "\xA0\x06\x07";
+  Config initial;
+  ASSERT_TRUE(initial.mutable_korean_config()->mutable_engine_options()
+                  ->ParseFromString(kUnknownOption));
+  initial.mutable_korean_config()->mutable_engine_options()->set_order(
+      hangul::Options::ORDER_UNSPECIFIED);
+  Config stored = initial;
+  stored.set_history_learning_level(Config::NO_HISTORY);
+  const std::string before =
+      stored.korean_config().engine_options().SerializeAsString();
+
+  // The page rebuilds its options from the controls and omits the unknown
+  // field and the unspecified enum value.
+  KoreanConfig edited;
+  stored.set_history_learning_level(Config::DEFAULT_HISTORY);
+  ApplyKoreanSettingsEdits(initial.korean_config(), edited,
+                          stored.mutable_korean_config());
+  EXPECT_EQ(stored.korean_config().engine_options().SerializeAsString(), before);
+}
+
 TEST(KoreanConfigTest, HistoryPolicyKeepsTheLegacyPrivacyChoice) {
   Config settings;
   settings.set_history_learning_level(Config::NO_HISTORY);

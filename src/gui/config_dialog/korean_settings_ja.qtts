@@ -252,5 +252,17 @@
         <source>Could not restore the keyboard shortcut setting.</source>
         <translation>キーボードショートカット設定を元に戻せませんでした。</translation>
     </message>
+    <message>
+        <source>Administration</source>
+        <translation>管理</translation>
+    </message>
+    <message>
+        <source>Cache service and UAC settings</source>
+        <translation>キャッシュサービスと UAC の設定</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>設定…</translation>
+    </message>
 </context>
 </TS>

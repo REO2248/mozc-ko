@@ -47,6 +47,14 @@ using internal::Edit;
 
 constexpr CorrectorOptions kNoMargin{.original_margin_bits = 0};
 
+std::vector<Candidate> SuggestWithFixedClock(const Corrector& corrector,
+                                             std::span<const KeyStroke> keys,
+                                             size_t limit = 3) {
+  return CorrectorTestPeer::Search(
+             corrector, keys, [] { return Clock::time_point{}; }, limit)
+      .candidates;
+}
+
 std::vector<KeyStroke> Keys(std::string_view us) {
   std::vector<KeyStroke> keys;
   for (unsigned char c : us) keys.push_back(hangul::FromUsChar(c).value());
@@ -124,10 +132,11 @@ TEST(CorrectorTest, ReplaysFinalMigration390RolesAndOptions) {
   ASSERT_NE(vocab, nullptr);
   const Corrector default_corrector(dubeolsik, vocab);
   const Corrector different_options(dubeolsik, vocab, options);
-  EXPECT_TRUE(default_corrector.Suggest(Keys("rksk")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(default_corrector, Keys("rksk")).empty());
   two.SetOptions(options);
   EXPECT_EQ(internal::Replay(two, Keys("rksk")), "간ㅏ");
-  const auto with_options = different_options.Suggest(Keys("rksk"));
+  const auto with_options =
+      SuggestWithFixedClock(different_options, Keys("rksk"));
   ASSERT_EQ(with_options.size(), 1);
   EXPECT_EQ(with_options.front().word, "간");
 
@@ -135,7 +144,8 @@ TEST(CorrectorTest, ReplaysFinalMigration390RolesAndOptions) {
   hangul::Engine three(sebeolsik);
   EXPECT_EQ(internal::Replay(three, Keys("mfsjea")), "한영");
   const Corrector three_corrector(sebeolsik, Vocabulary::FromTsv("한글\t8\n"));
-  const auto candidates = three_corrector.Suggest(Keys("mfskgw7"));
+  const auto candidates =
+      SuggestWithFixedClock(three_corrector, Keys("mfskgw7"));
   ASSERT_FALSE(candidates.empty());
   EXPECT_EQ(candidates.front().word, "한글");
 }
@@ -145,49 +155,51 @@ TEST(CorrectorTest, RanksByFrequencyAndEditCostAndLimitsOutput) {
   const auto vocabulary = Vocabulary::FromTsv("가\t8\n까\t8\n다\t2\n각\t32\n");
   ASSERT_NE(vocabulary, nullptr);
   const Corrector corrector(layout, vocabulary);
-  const auto ranked = corrector.Suggest(Keys("zrk"), 10);  // ㅋ가
+  const auto ranked =
+      SuggestWithFixedClock(corrector, Keys("zrk"), 10);  // ㅋ가
   ASSERT_FALSE(ranked.empty());
   EXPECT_EQ(ranked.front().word, "가");
   EXPECT_EQ(ranked.front().frequency, 8);
   EXPECT_EQ(ranked.front().edit_cost, internal::Cost(Edit::kDelete));
 
   const Corrector compare(layout, Vocabulary::FromTsv("까\t8\n차\t8\n"));
-  const auto tied = compare.Suggest(Keys("wk"));
+  const auto tied = SuggestWithFixedClock(compare, Keys("wk"));
   // Substitution preserves Shift, and never substitutes a distant key.
   EXPECT_TRUE(tied.empty());
   const Corrector by_cost(layout, Vocabulary::FromTsv("까\t8\n다\t8\n각\t32\n"),
                           hangul::Options(), kNoMargin);
-  const auto candidates = by_cost.Suggest(Keys("rk"), 10);
+  const auto candidates = SuggestWithFixedClock(by_cost, Keys("rk"), 10);
   ASSERT_EQ(candidates.size(), 3);
   EXPECT_EQ(candidates[0].word, "각");
   EXPECT_EQ(candidates[1].word, "까");
   EXPECT_EQ(candidates[2].word, "다");
   EXPECT_GT(candidates[0].score, candidates[1].score);
   EXPECT_GT(candidates[1].score, candidates[2].score);
-  EXPECT_EQ(by_cost.Suggest(Keys("rk"), 1).size(), 1);
-  EXPECT_TRUE(by_cost.Suggest(Keys("rk"), 0).empty());
+  EXPECT_EQ(SuggestWithFixedClock(by_cost, Keys("rk"), 1).size(), 1);
+  EXPECT_TRUE(SuggestWithFixedClock(by_cost, Keys("rk"), 0).empty());
 }
 
 TEST(CorrectorTest, FrequentInputNeverProducesSuggestions) {
   const auto layout = hangul::LoadBuiltinLayout("dubeolsik").value();
   const Corrector frequent(layout, Vocabulary::FromTsv("가\t5\n까\t100\n"));
-  EXPECT_TRUE(frequent.Suggest(Keys("rk")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(frequent, Keys("rk")).empty());
   const Corrector uncommon(layout, Vocabulary::FromTsv("가\t1\n까\t100\n"));
-  const auto candidates = uncommon.Suggest(Keys("rk"));
+  const auto candidates = SuggestWithFixedClock(uncommon, Keys("rk"));
   ASSERT_EQ(candidates.size(), 1);
   EXPECT_EQ(candidates.front().word, "까");
   const Corrector weak_evidence(layout, Vocabulary::FromTsv("가\t3\n까\t4\n"));
-  EXPECT_TRUE(weak_evidence.Suggest(Keys("rk")).empty());
-  EXPECT_TRUE(uncommon.Suggest(Keys("r k")).empty());
-  EXPECT_TRUE(uncommon.Suggest({}).empty());
-  EXPECT_TRUE(uncommon.Suggest(Keys(std::string(33, 'r'))).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(weak_evidence, Keys("rk")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(uncommon, Keys("r k")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(uncommon, {}).empty());
+  EXPECT_TRUE(
+      SuggestWithFixedClock(uncommon, Keys(std::string(33, 'r'))).empty());
 }
 
 TEST(CorrectorTest, BreaksScoreTiesByWord) {
   const auto layout = hangul::LoadBuiltinLayout("dubeolsik").value();
   const Corrector corrector(layout, Vocabulary::FromTsv("다\t4\n라\t4\n"),
                             hangul::Options(), kNoMargin);
-  const auto candidates = corrector.Suggest(Keys("rk"));
+  const auto candidates = SuggestWithFixedClock(corrector, Keys("rk"));
   ASSERT_EQ(candidates.size(), 2);
   EXPECT_EQ(candidates[0].score, candidates[1].score);
   EXPECT_EQ(candidates[0].word, "다");
@@ -197,7 +209,7 @@ TEST(CorrectorTest, BreaksScoreTiesByWord) {
 TEST(CorrectorTest, RecoversASymbolShiftSlip) {
   const auto layout = hangul::LoadBuiltinLayout("sebeolsik-390").value();
   const Corrector corrector(layout, Vocabulary::FromTsv("허\t8\n"));
-  const auto candidates = corrector.Suggest(Keys("mT"));
+  const auto candidates = SuggestWithFixedClock(corrector, Keys("mT"));
   ASSERT_EQ(candidates.size(), 1);
   EXPECT_EQ(candidates.front().word, "허");
   EXPECT_EQ(candidates.front().edit_cost, internal::Cost(Edit::kShift));
@@ -210,7 +222,7 @@ TEST(CorrectorTest, RecoversAllFiveEditsThroughComposition) {
   for (const std::string_view typo :
        {"hksrmf", "ksrmf", "ggksrmf", "kgsrmf", "gksRmf"}) {
     SCOPED_TRACE(typo);
-    const auto candidates = corrector.Suggest(Keys(typo));
+    const auto candidates = SuggestWithFixedClock(corrector, Keys(typo));
     ASSERT_EQ(candidates.size(), 1);
     EXPECT_EQ(candidates.front().word, "한글");
   }
@@ -223,11 +235,11 @@ TEST(CorrectorTest, JisBackslashCanBeAQuoteMistype) {
     SCOPED_TRACE(id);
     const auto layout = hangul::LoadBuiltinLayout(id).value();
     const Corrector ansi(layout, vocabulary);
-    EXPECT_TRUE(ansi.Suggest(keys).empty());
+    EXPECT_TRUE(SuggestWithFixedClock(ansi, keys).empty());
 
     const Corrector jis(layout, vocabulary, hangul::Options(),
                         {.keyboard = KeyboardGeometry::kJis});
-    const auto candidates = jis.Suggest(keys);
+    const auto candidates = SuggestWithFixedClock(jis, keys);
     ASSERT_EQ(candidates.size(), 1);
     EXPECT_EQ(candidates.front().word, "타");
     EXPECT_EQ(candidates.front().edit_cost, internal::Cost(Edit::kSubstitute));
@@ -246,9 +258,9 @@ TEST(CorrectorTest, UnmappedInternationalWritingKeysCanBeRemoved) {
                                 "Convert", "KanaMode", "Backspace"}) {
     SCOPED_TRACE(code);
     const std::array<KeyStroke, 3> keys{{{"KeyD"}, {"KeyK"}, {code}}};
-    EXPECT_TRUE(ansi.Suggest(keys).empty());
-    const auto jis_candidates = jis.Suggest(keys);
-    const auto iso_candidates = iso.Suggest(keys);
+    EXPECT_TRUE(SuggestWithFixedClock(ansi, keys).empty());
+    const auto jis_candidates = SuggestWithFixedClock(jis, keys);
+    const auto iso_candidates = SuggestWithFixedClock(iso, keys);
     if (code == "IntlRo" || code == "IntlYen") {
       ASSERT_EQ(jis_candidates.size(), 1);
       EXPECT_EQ(jis_candidates.front().word, "아");
@@ -270,9 +282,9 @@ TEST(CorrectorTest, AdjustableMarginProtectsWinterByDefault) {
   hangul::Engine engine(layout);
   EXPECT_EQ(internal::Replay(engine, Keys("rudnf")), "겨울");
   const Corrector conservative(layout, vocabulary);
-  EXPECT_TRUE(conservative.Suggest(Keys("rudnf")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(conservative, Keys("rudnf")).empty());
   const Corrector permissive(layout, vocabulary, hangul::Options(), kNoMargin);
-  const auto candidates = permissive.Suggest(Keys("rudnf"));
+  const auto candidates = SuggestWithFixedClock(permissive, Keys("rudnf"));
   ASSERT_EQ(candidates.size(), 1);
   EXPECT_EQ(candidates.front().word, "겨우");
 }
@@ -287,8 +299,8 @@ TEST(CorrectorTest, MixedTextStaysOutOfCorrection) {
   hangul::Engine engine(layout);
   EXPECT_EQ(internal::Replay(engine, Keys("rk1")), "가1");
   EXPECT_EQ(internal::Replay(engine, Keys("rk-")), "가abc");
-  EXPECT_TRUE(corrector.Suggest(Keys("rk1")).empty());
-  EXPECT_TRUE(corrector.Suggest(Keys("rk-")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(corrector, Keys("rk1")).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(corrector, Keys("rk-")).empty());
 }
 
 TEST(CorrectorTest, CapsCandidateStorageAndKeepsBestResults) {
@@ -322,7 +334,7 @@ TEST(CorrectorTest, CapsReplayAndRejectsOversizedTextBindingsBeforeReplay) {
   EXPECT_FALSE(internal::Replay(engine, keys).has_value());
   EXPECT_TRUE(internal::Replay(engine, std::span(keys).first(1)).has_value());
   const Corrector bounded(layout, vocabulary);
-  EXPECT_TRUE(bounded.Suggest(keys).empty());
+  EXPECT_TRUE(SuggestWithFixedClock(bounded, keys).empty());
 
   auto oversized_layout = std::make_shared<hangul::CompiledLayout>(*layout);
   oversized_layout->keys[key_r].front().text.assign(1024 * 1024, 'x');
