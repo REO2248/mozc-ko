@@ -133,10 +133,10 @@ JIS（106/109）配列の追加キーと、US 配列と刻印が違うキーは�
 | `order` | `STRICT`: L→V→T の順でしか組まない。`FILL`: 空いている役割に入れる順序補正（모아치기）。두벌식 では V だけの音節に子音が初声として入る（ㅏ ㄱ → 가） | STRICT | STRICT | libhangul `AUTO_REORDER`、ibus/fcitx5 の auto-reorder、날개셋 모아치기 |
 | `move_final` | 도깨비불。母音が来たら直前の終声の最後の成分を次音節の初声にする。初声形を持たない固定終声は移らない | true | false | 두벌식 の基本動作 |
 | `isolated_jamo` | 単独の現代字母を `COMPAT`（互換字母）で出すか `CONJOINING`（結合字母＋フィラー）で出すか | COMPAT | COMPAT | libhangul の出力モード（音節／字母） |
-| `tense_by_double_stroke` | 連打で濃音（ㄱ ㄱ → ㄲ、終声 ㄱ ㄱ → ㄲ、ㅅ ㅅ → ㅆ）。結合規則の `group: TENSE_BY_DOUBLE_STROKE` を有効にする | false | true | libhangul `COMBI_ON_DOUBLE_STROKE`、MS IME |
+| `tense_by_double_stroke` | 連打で濃音（ㄱ ㄱ → ㄲ、終声 ㄱ ㄱ → ㄲ、ㅅ ㅅ → ㅆ）。結合規則の `group: TENSE_BY_DOUBLE_STROKE` を有効にする。**세벌식 では初声の連打（ㄲ ㄸ ㅃ ㅆ ㅉ）は常に有効で、このスイッチは終声の ㄲ ㅆ だけに効く**（390・최종 には初声の濃音を打つ方法が連打しかないため） | false | true | libhangul `COMBI_ON_DOUBLE_STROKE`、MS IME |
 | `compound_final_by_strokes` | 二打で겹받침（ㄹ ㄱ → ㄺ）。off なら一打の複合終声キー（최종 の Shift キー）だけ | true | true | 날개셋 の結合表の設定 |
 | `compound_vowel_by_strokes` | 二打で복모음（ㅗ ㅏ → ㅘ）。off なら ㅘ などは直接キーのある配列でしか打てない | true | true | 同上 |
-| `non_choseong_combine` | 初声にならない子音の組を終声だけの音節にする（ㄱ ㅅ → ㄳ）。共用子音（`C`）キーだけが対象で、固定役割のキーは役割を変えない | false | false（効果なし） | libhangul `NON_CHOSEONG_COMBI` |
+| `non_choseong_combine` | 初声にならない子音の組を終声だけの音節にする（ㄱ ㅅ → ㄳ）。共用子音（`C`）キーだけが対象で、固定役割のキーは役割を変えない | true | false（効果なし） | libhangul `NON_CHOSEONG_COMBI`（libhangul・ibus-hangul・fcitx5-hangul とも既定 true） |
 | `lone_vowel_takes_final` | 母音だけの音節の後の共用子音を終声にする（ㅏ ㄴ → {Vㅏ,Tㄴ}）。off なら母音を確定して新しい音節 | false | false（세벌식 は固定終声なので常に付く） | 날개셋 の初声・終声優先 |
 | `backspace_by_syllable` | Backspace で音節全体を消す（Gulja）。off なら1打鍵ずつ戻す（Jaso） | false | false | macOS の Delete by、날개셋 の Backspace 単位 |
 
@@ -155,9 +155,9 @@ backspace_by_syllable: true
 
 | 出典 | 設定 | 扱い |
 |---|---|---|
-| libhangul | `AUTO_REORDER`（既定 false） | `order: FILL` |
+| libhangul | `AUTO_REORDER`（既定 false。ibus-hangul・fcitx5-hangul は true） | `order: FILL`。既定は STRICT（libhangul 本体に合わせる） |
 | libhangul | `COMBI_ON_DOUBLE_STROKE`（既定 false） | `tense_by_double_stroke` |
-| libhangul | `NON_CHOSEONG_COMBI`（既定 **true**） | `non_choseong_combine`。既定値は false のまま（下の確認事項） |
+| libhangul | `NON_CHOSEONG_COMBI`（既定 true） | `non_choseong_combine`。두벌식 の既定値も true |
 | libhangul | 出力モード SYLLABLE / JAMO | `isolated_jamo` は単独字母だけ。音節全体を常に結合字母で出すモードは未実装 |
 | libhangul | キーボード種別 jamo / jaso / romaja | jamo＝`C` キー、jaso＝固定役割キーとしてデータで表現。ローマ字入力は未実装 |
 | ibus-hangul / fcitx5-hangul | 単語単位の確定（word-commit）、preedit モード | 未実装（単語バッファが必要。Mozc の session 側で扱う予定） |
@@ -300,8 +300,8 @@ JAMO    := 互換字母（ㅗ）、結合字母、U+XXXX。役割は左辺のス
 | キーマップ | `dubeolsik` | `data/keymap_dubeolsik.textproto` | 두벌식 KS X 5002。26字＋Shift 7字（ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ）。数字・記号は素通し |
 | キーマップ | `sebeolsik-390` | `data/keymap_sebeolsik_390.textproto` | 세벌식 390。全キー（記号含む） |
 | キーマップ | `sebeolsik-final` | `data/keymap_sebeolsik_final.textproto` | 세벌식 최종（3-91）。27終声すべて直接入力可。記号配置も含む |
-| オートマトン | `dubeolsik` | `data/automaton_dubeolsik.textproto` | 共用子音、도깨비불、복모음・겹받침の二打、連打濃音（既定 off） |
-| オートマトン | `sebeolsik` | `data/automaton_sebeolsik.textproto` | 固定役割、厳格な順序、連打濃音（既定 on）、복모음・겹받침の二打 |
+| オートマトン | `dubeolsik` | `data/automaton_dubeolsik.textproto` | 共用子音、도깨비불、복모음・겹받침の二打、連打濃音（既定 off）、ㄱ ㅅ → ㄳ（既定 on） |
+| オートマトン | `sebeolsik` | `data/automaton_sebeolsik.textproto` | 固定役割、厳格な順序、初声の連打濃音（常に有効）、終声の連打 ㄲ ㅆ（既定 on）、복모음・겹받침の二打 |
 
 テスト用（`testdata/`）: `old-hangul-demo`（아래아 で旧字母スロットを確認するキーマップとオートマトン）、`condition-demo`（条件言語の例）。
 

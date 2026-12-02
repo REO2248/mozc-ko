@@ -3,7 +3,7 @@
 #
 # Automaton for 두벌식 keymaps: shared consonants ("C" keys), finals move
 # to the next syllable before a medial (도깨비불). Defaults match libhangul's
-# "2" keyboard except non_choseong_combine (see docs).
+# "2" keyboard (non_choseong_combine on, auto reorder off).
 
 id: "dubeolsik"
 name: "두벌식"
@@ -15,7 +15,7 @@ options {
   tense_by_double_stroke: false
   compound_final_by_strokes: true
   compound_vowel_by_strokes: true
-  non_choseong_combine: false
+  non_choseong_combine: true
   lone_vowel_takes_final: false
   backspace_by_syllable: false
 }
@@ -108,12 +108,12 @@ test { name: "compound_vowel_by_strokes off"
        keymap: "dubeolsik" options { compound_vowel_by_strokes: false }
        keys: "r h k"
        expect: "–｜ㄱ → –｜고 → 고｜ㅏ" }
-test { name: "non_choseong_combine off (default)"
-       keymap: "dubeolsik"
+test { name: "non_choseong_combine off"
+       keymap: "dubeolsik" options { non_choseong_combine: false }
        keys: "r t"
        expect: "–｜ㄱ → ㄱ｜ㅅ" }
-test { name: "non_choseong_combine on"
-       keymap: "dubeolsik" options { non_choseong_combine: true }
+test { name: "non_choseong_combine on (default)"
+       keymap: "dubeolsik"
        keys: "r t k"
        expect: "–｜ㄱ → –｜ㄳ → ㄱ｜사" }
 test { name: "non_choseong_combine on: backspace"

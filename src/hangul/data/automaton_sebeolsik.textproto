@@ -21,12 +21,14 @@ options {
   backspace_by_syllable: false
 }
 
-# --- 연타: tense initials (the only way to type them on 390/최종), ㄲ ㅆ finals
-combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" group: TENSE_BY_DOUBLE_STROKE }
-combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" group: TENSE_BY_DOUBLE_STROKE }
-combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" group: TENSE_BY_DOUBLE_STROKE }
-combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" group: TENSE_BY_DOUBLE_STROKE }
-combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" group: TENSE_BY_DOUBLE_STROKE }
+# --- 연타 tense initials: always on (390/최종 have no other way to type
+# ㄲ ㄸ ㅃ ㅆ ㅉ as initials), so not tied to tense_by_double_stroke.
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" }
+# --- 연타 tense finals: tense_by_double_stroke --------------------------------
 combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" group: TENSE_BY_DOUBLE_STROKE }
 combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" group: TENSE_BY_DOUBLE_STROKE }
 
@@ -108,9 +110,9 @@ test { name: "최종 isolated_jamo CONJOINING"
 test { name: "390 tense_by_double_stroke on (default)"
        keymap: "sebeolsik-390"
        keys: "k k f x x" expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜깍 → –｜깎" }
-test { name: "390 tense_by_double_stroke off"
+test { name: "390 tense_by_double_stroke off: initials still double, finals not"
        keymap: "sebeolsik-390" options { tense_by_double_stroke: false }
-       keys: "k k f x x" expect: "–｜ㄱ → ㄱ｜ㄱ → –｜가 → –｜각 → 각｜ㄱ" }
+       keys: "k k f x x" expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜깍 → 깍｜ㄱ" }
 test { name: "최종 tense_by_double_stroke off: one-key ㄲ still works"
        keymap: "sebeolsik-final" options { tense_by_double_stroke: false }
        keys: "k f x x Space k f !"
