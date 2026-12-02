@@ -1,0 +1,389 @@
+// Copyright 2026, mozc-ko contributors.
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of the copyright holders nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+#include "hangul/engine.h"
+
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/random/random.h"
+#include "absl/strings/str_cat.h"
+#include "hangul/jamo.h"
+#include "hangul/layout.h"
+#include "hangul/test_case_runner.h"
+#include "testing/gunit.h"
+
+namespace mozc::hangul {
+namespace {
+
+#include "hangul/testdata/condition_demo.inc"
+#include "hangul/testdata/dubeolsik_yeonta.inc"
+#include "hangul/testdata/old_hangul_demo.inc"
+#include "hangul/testdata/sebeolsik_390_moa.inc"
+
+std::shared_ptr<const CompiledLayout> Builtin(std::string_view id) {
+  auto layout = LoadBuiltinLayout(id);
+  EXPECT_TRUE(layout.ok()) << layout.status();
+  return *layout;
+}
+
+std::vector<std::shared_ptr<const CompiledLayout>> AllLayouts() {
+  std::vector<std::shared_ptr<const CompiledLayout>> all;
+  for (const std::string& id : BuiltinLayoutIds()) all.push_back(Builtin(id));
+  for (std::string_view text : {kYeontaLayout, kMoaLayout, kOldHangulLayout,
+                                kConditionLayout}) {
+    auto layout = LoadLayout(text);
+    EXPECT_TRUE(layout.ok()) << layout.status();
+    if (layout.ok()) all.push_back(*layout);
+  }
+  return all;
+}
+
+std::string U8(char32_t c) { return ToUtf8(std::u32string(1, c)); }
+
+// Types `keys` and returns the final preedit.
+std::string Type(Engine& e, std::u32string_view keys, std::string* commit) {
+  std::string preedit;
+  for (char32_t k : keys) {
+    const Result r = e.ProcessKey(k);
+    *commit += r.commit;
+    preedit = r.preedit;
+  }
+  return preedit;
+}
+
+// ---------------------------------------------------------------------------
+// Data-driven cases carried by the layout files.
+
+TEST(EngineTest, LayoutFileCases) {
+  int cases = 0;
+  for (const auto& layout : AllLayouts()) {
+    for (const std::string& failure : RunLayoutTests(layout)) {
+      ADD_FAILURE() << failure;
+    }
+    cases += layout->tests.size();
+  }
+  EXPECT_GE(cases, 50);
+}
+
+TEST(EngineTest, RunnerReportsMismatch) {
+  TestCase t;
+  t.set_name("wrong on purpose");
+  t.set_keys("r k");
+  t.set_expect("–｜ㄱ → –｜거");
+  const std::string f = RunTestCase(Builtin("dubeolsik"), t);
+  EXPECT_NE(f.find("actual:   –｜ㄱ → –｜가"), std::string::npos) << f;
+  t.set_keys("r");
+  EXPECT_NE(RunTestCase(Builtin("dubeolsik"), t).find("2 expected steps"),
+            std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// Key tables, cross-checked against the tables in the research notes rather
+// than against the layout files themselves.
+
+void ExpectLoneJamo(const std::shared_ptr<const CompiledLayout>& layout,
+                    std::u32string_view keys, std::u32string_view jamo) {
+  ASSERT_EQ(keys.size(), jamo.size());
+  for (size_t i = 0; i < keys.size(); ++i) {
+    Engine e(layout);
+    const Result r = e.ProcessKey(keys[i]);
+    EXPECT_EQ(r.preedit, U8(jamo[i]))
+        << layout->id << " key " << U8(keys[i]);
+  }
+}
+
+TEST(EngineTest, DubeolsikKeyTable) {
+  const auto l = Builtin("dubeolsik");
+  ExpectLoneJamo(l, U"qwertyuiopasdfghjklzxcvbnm",
+                 U"ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ");
+  ExpectLoneJamo(l, U"QWERTYUIOPASDFGHJKLZXCVBNM",
+                 U"ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ");
+}
+
+// Checks role and jamo of each key: L alone, V after ㅇ, T after 아.
+void ExpectRoles(const std::shared_ptr<const CompiledLayout>& layout,
+                 std::u32string_view keys, std::u32string_view jamo,
+                 Role role) {
+  ASSERT_EQ(keys.size(), jamo.size());
+  for (size_t i = 0; i < keys.size(); ++i) {
+    Engine e(layout);
+    std::string commit;
+    const char32_t j = CompatToRole(jamo[i], role);
+    ASSERT_NE(j, 0);
+    std::string preedit, want;
+    switch (role) {
+      case Role::kL:
+        preedit = Type(e, std::u32string(1, keys[i]), &commit);
+        want = U8(jamo[i]);
+        break;
+      case Role::kV:
+        e.ProcessKey(U'j');  // Lㅇ on 390 and 최종
+        preedit = Type(e, std::u32string(1, keys[i]), &commit);
+        want = U8(*ComposeSyllable(0x110B, j, 0));
+        break;
+      default:
+        e.ProcessKey(U'j');
+        e.ProcessKey(U'f');  // 아
+        preedit = Type(e, std::u32string(1, keys[i]), &commit);
+        want = U8(*ComposeSyllable(0x110B, 0x1161, j));
+        break;
+    }
+    EXPECT_EQ(commit, "") << layout->id << " key " << U8(keys[i]);
+    EXPECT_EQ(preedit, want) << layout->id << " key " << U8(keys[i]);
+  }
+}
+
+TEST(EngineTest, SebeolsikKeyTables) {
+  for (const char* id : {"sebeolsik-390", "sebeolsik-final"}) {
+    const auto l = Builtin(id);
+    ExpectRoles(l, U"khuyi;njlo0'pm", U"ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ", Role::kL);
+    ExpectRoles(l, U"fr6tce7v4b5g8d/9", U"ㅏㅐㅑㅓㅔㅕㅖㅗㅛㅜㅠㅡㅢㅣㅗㅜ",
+                Role::kV);
+    ExpectRoles(l, U"xswz3q2a1", U"ㄱㄴㄹㅁㅂㅅㅆㅇㅎ", Role::kT);
+  }
+  ExpectRoles(Builtin("sebeolsik-390"), U"R", U"ㅒ", Role::kV);
+  ExpectRoles(Builtin("sebeolsik-390"), U"A!ZEWQFSDCVX",
+              U"ㄷㅈㅊㅋㅌㅍㄲㄶㄺㄻㅀㅄ", Role::kT);
+  ExpectRoles(Builtin("sebeolsik-final"), U"G", U"ㅒ", Role::kV);
+  ExpectRoles(Builtin("sebeolsik-final"), U"A#ZCWQ!VES@FDT%$RX",
+              U"ㄷㅈㅊㅋㅌㅍㄲㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ", Role::kT);
+}
+
+// ---------------------------------------------------------------------------
+// 두벌식 re-syllabification, exhaustively.
+
+TEST(EngineTest, DubeolsikMovesEverySimpleFinal) {
+  const auto l = Builtin("dubeolsik");
+  // 14 simple finals plus one-key ㄲ ㅆ: the whole final moves.
+  const std::u32string keys = U"rseafqtdwczxvgRT";
+  const std::u32string jamo = U"ㄱㄴㄷㅁㄹㅂㅅㅇㅈㅊㅋㅌㅍㅎㄲㅆ";
+  for (size_t i = 0; i < keys.size(); ++i) {
+    Engine e(l);
+    std::string commit;
+    const std::string preedit =
+        Type(e, std::u32string(U"rk") + keys[i] + U"k", &commit);
+    EXPECT_EQ(commit, "가") << U8(keys[i]);
+    EXPECT_EQ(preedit,
+              U8(*ComposeSyllable(CompatToRole(jamo[i], Role::kL), 0x1161, 0)))
+        << U8(keys[i]);
+  }
+}
+
+TEST(EngineTest, DubeolsikDoubleFinalKeepsFirstPart) {
+  const auto l = Builtin("dubeolsik");
+  // first key, second key, compound final
+  const std::vector<std::u32string> cases = {
+      U"rtㄳ", U"swㄵ", U"sgㄶ", U"frㄺ", U"faㄻ", U"fqㄼ",
+      U"ftㄽ", U"fxㄾ", U"fvㄿ", U"fgㅀ", U"qtㅄ"};
+  const std::u32string first_jamo = U"ㄱㄴㄴㄹㄹㄹㄹㄹㄹㄹㅂ";
+  const std::u32string second_jamo = U"ㅅㅈㅎㄱㅁㅂㅅㅌㅍㅎㅅ";
+  for (size_t i = 0; i < cases.size(); ++i) {
+    Engine e(l);
+    std::string commit;
+    const std::u32string& c = cases[i];
+    const std::string full = Type(e, std::u32string(U"rk") + c[0] + c[1], &commit);
+    EXPECT_EQ(full, U8(*ComposeSyllable(0x1100, 0x1161,
+                                        CompatToRole(c[2], Role::kT))));
+    const std::string preedit = Type(e, U"k", &commit);
+    EXPECT_EQ(commit, U8(*ComposeSyllable(
+                          0x1100, 0x1161, CompatToRole(first_jamo[i], Role::kT))));
+    EXPECT_EQ(preedit, U8(*ComposeSyllable(
+                           CompatToRole(second_jamo[i], Role::kL), 0x1161, 0)));
+  }
+}
+
+TEST(EngineTest, SplitRuleMovesPartOfOneKeyFinal) {
+  // 최종 with 도깨비불 and a split rule for its one-key ㄺ.
+  const auto l = LoadLayout(R"(
+    base: "sebeolsik-final"
+    options { move_final: true }
+    split { jamo: "Tㄺ" keep: "Tㄹ" move: "Lㄱ" })");
+  ASSERT_TRUE(l.ok()) << l.status();
+  Engine e(*l);
+  std::string commit;
+  EXPECT_EQ(Type(e, U"uf@f", &commit), "가");
+  EXPECT_EQ(commit, "달");
+  // Without a split rule (or an L form) a fixed final does not move.
+  Engine e2(Builtin("sebeolsik-final"));
+  commit.clear();
+  EXPECT_EQ(Type(e2, U"uf@f", &commit), "ㅏ");
+  EXPECT_EQ(commit, "닭");
+}
+
+TEST(EngineTest, ConjoiningIsolatedJamoOption) {
+  const auto l = LoadLayout(R"(
+    base: "dubeolsik" options { isolated_jamo: CONJOINING })");
+  ASSERT_TRUE(l.ok());
+  Engine e(*l);
+  EXPECT_EQ(e.ProcessKey(U'r').preedit, "ᄀᅠ");
+  EXPECT_EQ(e.ProcessKey(U'k').preedit, "가");
+  e.Reset();
+  EXPECT_EQ(e.ProcessKey(U'k').preedit, "ᅟᅡ");
+}
+
+// ---------------------------------------------------------------------------
+// Every modern syllable can be typed on every built-in layout, gives exactly
+// that syllable, and backspaces to empty one keystroke at a time.
+
+using KeySeq = std::u32string;
+
+// Shortest key sequence (1 or 2 keys) for each jamo of each role, using
+// unconditional single-output keys and unconditional combinations.
+std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
+    const CompiledLayout& layout) {
+  std::map<std::pair<Role, char32_t>, KeySeq> out;
+  auto add = [&](Role r, char32_t j, KeySeq k) {
+    auto [it, inserted] = out.emplace(std::make_pair(r, j), k);
+    if (!inserted && k.size() < it->second.size()) it->second = k;
+  };
+  for (const auto& [key, outputs] : layout.keys) {
+    if (outputs.size() != 1 || outputs[0].is_text) continue;
+    const JamoSpec& s = outputs[0].jamo;
+    if (s.either) {
+      if (s.initial) add(Role::kL, s.initial, KeySeq(1, key));
+      if (s.final) add(Role::kT, s.final, KeySeq(1, key));
+    } else {
+      add(s.role, s.jamo, KeySeq(1, key));
+    }
+  }
+  const auto singles = out;
+  for (const auto& [pair, rules] : layout.combine) {
+    const Role r = RoleOf(pair.first);
+    const auto a = singles.find({r, pair.first});
+    const auto b = singles.find({r, pair.second});
+    if (a == singles.end() || b == singles.end()) continue;
+    add(r, rules[0].result, a->second + b->second);
+  }
+  return out;
+}
+
+TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
+  for (const std::string& id : BuiltinLayoutIds()) {
+    const auto layout = Builtin(id);
+    const auto keys = JamoKeys(*layout);
+    Engine e(layout);
+    int typed = 0;
+    for (char32_t s = kSBase; s < kSBase + kSCount; ++s) {
+      const Decomposed d = *DecomposeSyllable(s);
+      const auto l = keys.find({Role::kL, d.l});
+      const auto v = keys.find({Role::kV, d.v});
+      const auto t = keys.find({Role::kT, d.t});
+      ASSERT_NE(l, keys.end()) << id << " cannot type L " << std::hex << static_cast<uint32_t>(d.l);
+      ASSERT_NE(v, keys.end()) << id << " cannot type V " << std::hex << static_cast<uint32_t>(d.v);
+      ASSERT_TRUE(d.t == 0 || t != keys.end())
+          << id << " cannot type T " << std::hex << static_cast<uint32_t>(d.t);
+      const KeySeq seq = l->second + v->second + (d.t ? t->second : KeySeq());
+      std::string commit;
+      const std::string preedit = Type(e, seq, &commit);
+      ASSERT_EQ(commit, "") << id << " " << U8(s);
+      ASSERT_EQ(preedit, U8(s)) << id;
+      // Backspace walks back one keystroke at a time to empty.
+      for (size_t i = 0; i < seq.size(); ++i) {
+        const Result r = e.Backspace();
+        ASSERT_TRUE(r.consumed);
+        ASSERT_EQ(r.preedit.empty(), i + 1 == seq.size()) << id << " " << U8(s);
+      }
+      ASSERT_FALSE(e.Backspace().consumed);
+      // And typing it again then flushing commits exactly the syllable.
+      Type(e, seq, &commit);
+      ASSERT_EQ(e.Flush().commit, U8(s));
+      ++typed;
+    }
+    EXPECT_EQ(typed, 11172) << id;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Random key sequences: no crash, valid UTF-8 / Unicode, bounded preedit, and
+// Backspace always gets back to empty.
+
+TEST(EngineTest, RandomSequences) {
+  absl::BitGen gen;
+  for (const auto& layout : AllLayouts()) {
+    std::vector<char32_t> pool;
+    for (const auto& [key, unused] : layout->keys) pool.push_back(key);
+    for (char32_t c = 0x20; c < 0x7F; ++c) pool.push_back(c);  // incl. unmapped
+    for (int run = 0; run < 3000; ++run) {
+      Engine e(layout);
+      const int len = absl::Uniform(gen, 1, 40);
+      std::string trace;
+      for (int i = 0; i < len; ++i) {
+        Result r;
+        const int what = absl::Uniform(gen, 0, 20);
+        if (what == 0) {
+          r = e.Backspace();
+          trace += "<BS>";
+        } else if (what == 1) {
+          r = e.Flush();
+          trace += "<F>";
+        } else if (what == 2) {
+          r = e.DeleteSyllable();
+          trace += "<D>";
+        } else {
+          const char32_t k = pool[absl::Uniform<size_t>(gen, 0, pool.size())];
+          r = e.ProcessKey(k);
+          trace += U8(k);
+        }
+        const auto commit = DecodeUtf8(r.commit);
+        const auto preedit = DecodeUtf8(r.preedit);
+        ASSERT_TRUE(commit.has_value()) << layout->id << " " << trace;
+        ASSERT_TRUE(preedit.has_value()) << layout->id << " " << trace;
+        ASSERT_LE(preedit->size(), 3u) << layout->id << " " << trace;
+        ASSERT_EQ(r.preedit, e.Preedit()) << layout->id << " " << trace;
+        for (char32_t c : *preedit) {
+          ASSERT_TRUE(RoleOf(c) != Role::kNone || c == kLFiller ||
+                      c == kVFiller || (c >= kSBase && c < kSBase + kSCount) ||
+                      ToCompat(CompatToRole(c, Role::kL)) == c ||
+                      ToCompat(CompatToRole(c, Role::kV)) == c ||
+                      ToCompat(CompatToRole(c, Role::kT)) == c)
+              << layout->id << " " << trace;
+        }
+      }
+      // Backspacing everything returns to empty, never touching commits.
+      for (int i = 0; i <= len + 1 && e.IsComposing(); ++i) {
+        const Result r = e.Backspace();
+        ASSERT_TRUE(r.consumed);
+        ASSERT_EQ(r.commit, "");
+      }
+      ASSERT_FALSE(e.IsComposing()) << layout->id << " " << trace;
+      ASSERT_EQ(e.Preedit(), "");
+      ASSERT_FALSE(e.Backspace().consumed);
+    }
+  }
+}
+
+}  // namespace
+}  // namespace mozc::hangul

@@ -1,0 +1,168 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Layout
+#
+# 세벌식 최종 (공병우 3-91). Like 390 but every one of the 27 modern finals
+# has its own key, and symbols are rearranged. Keys whose output equals the
+# US QWERTY character are not listed and pass through.
+
+id: "sebeolsik-final"
+name: "세벌식 최종"
+
+options {
+  order: STRICT
+  move_final: false
+  isolated_jamo: COMPAT
+}
+
+# --- Number row ------------------------------------------------------------
+key { key: "`" text: "*" }
+key { key: "1" jamo: "Tㅎ" }
+key { key: "2" jamo: "Tㅆ" }
+key { key: "3" jamo: "Tㅂ" }
+key { key: "4" jamo: "Vㅛ" }
+key { key: "5" jamo: "Vㅠ" }
+key { key: "6" jamo: "Vㅑ" }
+key { key: "7" jamo: "Vㅖ" }
+key { key: "8" jamo: "Vㅢ" }
+key { key: "9" jamo: "Vㅜ" }  # right-hand ㅜ for ㅝ ㅞ ㅟ
+key { key: "0" jamo: "Lㅋ" }
+key { key: "-" text: ")" }
+key { key: "=" text: ">" }
+key { key: "~" text: "※" }
+key { key: "!" jamo: "Tㄲ" }
+key { key: "@" jamo: "Tㄺ" }
+key { key: "#" jamo: "Tㅈ" }
+key { key: "$" jamo: "Tㄿ" }
+key { key: "%" jamo: "Tㄾ" }
+key { key: "^" text: "=" }
+key { key: "&" text: "“" }
+key { key: "*" text: "”" }
+key { key: "(" text: "'" }
+key { key: ")" text: "~" }
+key { key: "_" text: ";" }
+
+# --- Top row ---------------------------------------------------------------
+key { key: "q" jamo: "Tㅅ" }
+key { key: "w" jamo: "Tㄹ" }
+key { key: "e" jamo: "Vㅕ" }
+key { key: "r" jamo: "Vㅐ" }
+key { key: "t" jamo: "Vㅓ" }
+key { key: "y" jamo: "Lㄹ" }
+key { key: "u" jamo: "Lㄷ" }
+key { key: "i" jamo: "Lㅁ" }
+key { key: "o" jamo: "Lㅊ" }
+key { key: "p" jamo: "Lㅍ" }
+key { key: "[" text: "(" }
+key { key: "]" text: "<" }
+key { key: "\\" text: ":" }
+key { key: "Q" jamo: "Tㅍ" }
+key { key: "W" jamo: "Tㅌ" }
+key { key: "E" jamo: "Tㄵ" }
+key { key: "R" jamo: "Tㅀ" }
+key { key: "T" jamo: "Tㄽ" }
+key { key: "Y" text: "5" }
+key { key: "U" text: "6" }
+key { key: "I" text: "7" }
+key { key: "O" text: "8" }
+key { key: "P" text: "9" }
+key { key: "{" text: "%" }
+key { key: "}" text: "/" }
+key { key: "|" text: "\\" }
+
+# --- Home row --------------------------------------------------------------
+key { key: "a" jamo: "Tㅇ" }
+key { key: "s" jamo: "Tㄴ" }
+key { key: "d" jamo: "Vㅣ" }
+key { key: "f" jamo: "Vㅏ" }
+key { key: "g" jamo: "Vㅡ" }
+key { key: "h" jamo: "Lㄴ" }
+key { key: "j" jamo: "Lㅇ" }
+key { key: "k" jamo: "Lㄱ" }
+key { key: "l" jamo: "Lㅈ" }
+key { key: ";" jamo: "Lㅂ" }
+key { key: "'" jamo: "Lㅌ" }
+key { key: "A" jamo: "Tㄷ" }
+key { key: "S" jamo: "Tㄶ" }
+key { key: "D" jamo: "Tㄼ" }
+key { key: "F" jamo: "Tㄻ" }
+key { key: "G" jamo: "Vㅒ" }
+key { key: "H" text: "0" }
+key { key: "J" text: "1" }
+key { key: "K" text: "2" }
+key { key: "L" text: "3" }
+key { key: ":" text: "4" }
+key { key: "\"" text: "·" }
+
+# --- Bottom row ------------------------------------------------------------
+key { key: "z" jamo: "Tㅁ" }
+key { key: "x" jamo: "Tㄱ" }
+key { key: "c" jamo: "Vㅔ" }
+key { key: "v" jamo: "Vㅗ" }
+key { key: "b" jamo: "Vㅜ" }
+key { key: "n" jamo: "Lㅅ" }
+key { key: "m" jamo: "Lㅎ" }
+key { key: "/" jamo: "Vㅗ" }  # right-hand ㅗ for ㅘ ㅙ ㅚ
+key { key: "Z" jamo: "Tㅊ" }
+key { key: "X" jamo: "Tㅄ" }
+key { key: "C" jamo: "Tㅋ" }
+key { key: "V" jamo: "Tㄳ" }
+key { key: "B" text: "?" }
+key { key: "N" text: "-" }
+key { key: "M" text: "\"" }
+key { key: "<" text: "," }
+key { key: ">" text: "." }
+key { key: "?" text: "!" }
+
+# --- Tense initials by double tap -----------------------------------------
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" }
+
+# --- Two-key medials -------------------------------------------------------
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
+combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" }
+combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" }
+combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" }
+combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" }
+combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" }
+
+# --- Two-key finals (alternative to the one-key finals) --------------------
+combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" }
+combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄳ" }
+combine { a: "Tㄴ" b: "Tㅈ" result: "Tㄵ" }
+combine { a: "Tㄴ" b: "Tㅎ" result: "Tㄶ" }
+combine { a: "Tㄹ" b: "Tㄱ" result: "Tㄺ" }
+combine { a: "Tㄹ" b: "Tㅁ" result: "Tㄻ" }
+combine { a: "Tㄹ" b: "Tㅂ" result: "Tㄼ" }
+combine { a: "Tㄹ" b: "Tㅅ" result: "Tㄽ" }
+combine { a: "Tㄹ" b: "Tㅌ" result: "Tㄾ" }
+combine { a: "Tㄹ" b: "Tㅍ" result: "Tㄿ" }
+combine { a: "Tㄹ" b: "Tㅎ" result: "Tㅀ" }
+combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" }
+combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" }
+
+# --- Cases -----------------------------------------------------------------
+test { name: "one-key ㄺ: backspace removes the whole final"
+       keys: "u f @ BS"
+       expect: "–｜ㄷ → –｜다 → –｜닭 → –｜다" }
+test { name: "two-key ㄺ: backspace removes the last part"
+       keys: "u f w x BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달" }
+test { name: "strict order: no migration before a medial"
+       keys: "k f x f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
+test { name: "two initials never become a final"
+       keys: "k n f"
+       expect: "–｜ㄱ → ㄱ｜ㅅ → –｜사" }
+test { name: "shift medial ㅒ"
+       keys: "k G"
+       expect: "–｜ㄱ → –｜걔" }
+test { name: "all one-key compound finals"
+       keys: "k f ! Flush k f V Flush k f E Flush k f S Flush k f @ Flush k f F Flush k f D Flush k f T Flush k f % Flush k f $ Flush k f R Flush k f X Flush"
+       expect: "–｜ㄱ → –｜가 → –｜갂 → 갂｜– → –｜ㄱ → –｜가 → –｜갃 → 갃｜– → –｜ㄱ → –｜가 → –｜갅 → 갅｜– → –｜ㄱ → –｜가 → –｜갆 → 갆｜– → –｜ㄱ → –｜가 → –｜갉 → 갉｜– → –｜ㄱ → –｜가 → –｜갊 → 갊｜– → –｜ㄱ → –｜가 → –｜갋 → 갋｜– → –｜ㄱ → –｜가 → –｜갌 → 갌｜– → –｜ㄱ → –｜가 → –｜갍 → 갍｜– → –｜ㄱ → –｜가 → –｜갎 → 갎｜– → –｜ㄱ → –｜가 → –｜갏 → 갏｜– → –｜ㄱ → –｜가 → –｜값 → 값｜–" }
+test { name: "symbols"
+       keys: "k f ~ ` \""
+       expect: "–｜ㄱ → –｜가 → 가※｜– → *｜– → ·｜–" }

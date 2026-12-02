@@ -1,0 +1,211 @@
+# Copyright 2026, mozc-ko contributors.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are
+# met:
+#
+#     * Redistributions of source code must retain the above copyright
+# notice, this list of conditions and the following disclaimer.
+#     * Redistributions in binary form must reproduce the above
+# copyright notice, this list of conditions and the following disclaimer
+# in the documentation and/or other materials provided with the
+# distribution.
+#     * Neither the name of the copyright holders nor the names of its
+# contributors may be used to endorse or promote products derived from
+# this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+# "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+# LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+# A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+# OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+# SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+# LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+# DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+# THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+# (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+# Hangul composition engine for mozc-ko. Standalone: depends only on absl,
+# protobuf and (for tests) gtest, not on Mozc's Japanese engine.
+# See docs/hangul-engine.md.
+
+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("//:build_defs.bzl", "mozc_cc_library", "mozc_cc_test")
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "layout_proto",
+    srcs = ["layout.proto"],
+)
+
+cc_proto_library(
+    name = "layout_cc_proto",
+    deps = [":layout_proto"],
+)
+
+exports_files(glob([
+    "layouts/*.textproto",
+    "testdata/*.textproto",
+]))
+
+[
+    mozc_embed_file(
+        name = "gen_" + name,
+        srcs = ["layouts/" + name + ".textproto"],
+        out = "layouts/" + name + ".inc",
+        as_string_view = True,
+        var_name = var,
+    )
+    for name, var in [
+        ("dubeolsik", "kDubeolsikLayout"),
+        ("sebeolsik_390", "kSebeolsik390Layout"),
+        ("sebeolsik_final", "kSebeolsikFinalLayout"),
+    ]
+]
+
+[
+    mozc_embed_file(
+        name = "gen_" + name,
+        testonly = True,
+        srcs = ["testdata/" + name + ".textproto"],
+        out = "testdata/" + name + ".inc",
+        as_string_view = True,
+        var_name = var,
+    )
+    for name, var in [
+        ("dubeolsik_yeonta", "kYeontaLayout"),
+        ("sebeolsik_390_moa", "kMoaLayout"),
+        ("old_hangul_demo", "kOldHangulLayout"),
+        ("condition_demo", "kConditionLayout"),
+    ]
+]
+
+mozc_cc_library(
+    name = "jamo",
+    srcs = ["jamo.cc"],
+    hdrs = ["jamo.h"],
+    deps = [
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
+    name = "condition",
+    srcs = ["condition.cc"],
+    hdrs = ["condition.h"],
+    deps = [
+        ":jamo",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
+    name = "layout",
+    srcs = [
+        "layout.cc",
+        ":gen_dubeolsik",
+        ":gen_sebeolsik_390",
+        ":gen_sebeolsik_final",
+    ],
+    hdrs = ["layout.h"],
+    deps = [
+        ":condition",
+        ":jamo",
+        ":layout_cc_proto",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_protobuf//:protobuf",
+    ],
+)
+
+mozc_cc_library(
+    name = "engine",
+    srcs = ["engine.cc"],
+    hdrs = ["engine.h"],
+    deps = [
+        ":condition",
+        ":jamo",
+        ":layout",
+    ],
+)
+
+mozc_cc_library(
+    name = "test_case_runner",
+    srcs = ["test_case_runner.cc"],
+    hdrs = ["test_case_runner.h"],
+    deps = [
+        ":engine",
+        ":jamo",
+        ":layout",
+        ":layout_cc_proto",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "jamo_test",
+    size = "small",
+    srcs = ["jamo_test.cc"],
+    deps = [
+        ":jamo",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_test(
+    name = "condition_test",
+    size = "small",
+    srcs = ["condition_test.cc"],
+    deps = [
+        ":condition",
+        ":jamo",
+        "//testing:gunit_main",
+    ],
+)
+
+mozc_cc_test(
+    name = "layout_test",
+    size = "small",
+    srcs = ["layout_test.cc"],
+    deps = [
+        ":layout",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "engine_test",
+    size = "small",
+    srcs = [
+        "engine_test.cc",
+        ":gen_condition_demo",
+        ":gen_dubeolsik_yeonta",
+        ":gen_old_hangul_demo",
+        ":gen_sebeolsik_390_moa",
+    ],
+    deps = [
+        ":engine",
+        ":jamo",
+        ":layout",
+        ":test_case_runner",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/random",
+        "@com_google_absl//absl/strings",
+    ],
+)

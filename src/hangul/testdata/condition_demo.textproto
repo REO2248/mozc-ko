@@ -1,0 +1,50 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Layout
+#
+# Not a real layout: a few keys that change role with the syllable state
+# (갈마들이), written with the condition language. Modelled on the behaviour
+# described for 신세벌식 P2 (`k / f` -> 과, `k f c j f` -> 각아).
+
+id: "condition-demo"
+
+options { order: STRICT move_final: false }
+
+key { key: "k" jamo: "Lㄱ" }
+key { key: "j" jamo: "Lㅇ" }
+key { key: "/"
+      case { when: "L && !V" jamo: "Vㅗ" }   # combining ㅗ right after an initial
+      case { jamo: "Lㅋ" } }
+key { key: "f"
+      case { when: "L && !V" jamo: "Vㅏ" }
+      case { when: "last == V && V == ㅗ" jamo: "Vㅏ" }  # 과
+      case { when: "V && !T" jamo: "Tㅍ" } }
+key { key: "c"
+      case { when: "L && V && !T" jamo: "Tㄱ" }
+      case { jamo: "Vㅔ" } }
+key { key: "g" jamo: "Vㅡ" }
+key { key: "d" jamo: "Vㅣ" }
+
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "L == ㅇ" }
+
+test { name: "right ㅗ then ㅏ"
+       keys: "k / f"
+       expect: "–｜ㄱ → –｜고 → –｜과" }
+test { name: "same key as medial and final"
+       keys: "k f c j f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅇ → –｜아" }
+test { name: "f as final"
+       keys: "k f f"
+       expect: "–｜ㄱ → –｜가 → –｜갚" }
+test { name: "/ on an empty state is an initial"
+       keys: "/ f"
+       expect: "–｜ㅋ → –｜카" }
+test { name: "no case matches: key passes through"
+       keys: "k f c f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각f｜–" }
+test { name: "conditional combine applies"
+       keys: "j g d"
+       expect: "–｜ㅇ → –｜으 → –｜의" }
+test { name: "conditional combine does not apply"
+       keys: "k g d"
+       expect: "–｜ㄱ → –｜그 → 그｜ㅣ" }

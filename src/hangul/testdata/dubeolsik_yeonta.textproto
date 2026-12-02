@@ -1,0 +1,33 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Layout
+#
+# 두벌식 with double-tap tense consonants (연타): ㄱ ㄱ -> ㄲ etc. Shows
+# inheritance: only the extra rules are written here.
+
+id: "dubeolsik-yeonta"
+name: "두벌식 (연타)"
+base: "dubeolsik"
+
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" }
+combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" }
+combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" }
+
+test { name: "double tap initial"
+       keys: "r r k"
+       expect: "–｜ㄱ → –｜ㄲ → –｜까" }
+test { name: "double-tap ㄲ final: first tap stays"
+       keys: "r k r r k"
+       expect: "–｜ㄱ → –｜가 → –｜각 → –｜갂 → 각｜가" }
+test { name: "double-tap ㅆ final: first tap stays"
+       keys: "r k t t k"
+       expect: "–｜ㄱ → –｜가 → –｜갓 → –｜갔 → 갓｜사" }
+test { name: "one-key ㄲ still moves whole"
+       keys: "r k R k"
+       expect: "–｜ㄱ → –｜가 → –｜갂 → 가｜까" }
+test { name: "ㄸ by double tap is still not a final"
+       keys: "r k e e k"
+       expect: "–｜ㄱ → –｜가 → –｜갇 → 갇｜ㄷ → –｜다" }
