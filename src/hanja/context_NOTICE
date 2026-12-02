@@ -1,0 +1,12 @@
+Original sense-labelled Korean examples and held-out evaluation sentences
+for mozc-ko, dedicated under CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent contributors hold rights in these examples, they dedicate
+them to the public domain under CC0 1.0 Universal. The examples were written
+for mozc-ko with AI assistance.
+
+The embedded Korean morphology data is derived from the mozc-ko authored
+Korean corpus and its eojeol annotations, also dedicated to the public
+domain under CC0 1.0 Universal. Source notices are in
+src/ko_morph/corpus/NOTICE and src/ko_predict/corpus/cc0/authored/NOTICE.

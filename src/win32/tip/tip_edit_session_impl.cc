@@ -47,15 +47,11 @@
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
-#include "base/file_util.h"
-#include "base/mmap.h"
-#include "base/system_util.h"
 #include "base/util.h"
 #include "base/win32/com.h"
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
 #include "config/config_handler.h"
-#include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
@@ -127,27 +123,6 @@ bool PlaceKoreanCaret(ITfContext* context, TfEditCookie cookie,
 }
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-struct HanjaData {
-  HanjaData() {
-    const std::string folder = SystemUtil::GetServerDirectory();
-    if (auto file = Mmap::Map(FileUtil::JoinPath(folder, "hanja.bin"));
-        file.ok()) {
-      dictionary_file = std::move(*file);
-      dictionary = hanja::Dictionary::Open(dictionary_file.string_view());
-    }
-    if (auto file = Mmap::Map(FileUtil::JoinPath(folder, "symbols.bin"));
-        file.ok()) {
-      symbol_file = std::move(*file);
-      symbols = hanja::SymbolTable::Open(symbol_file.string_view());
-    }
-  }
-
-  Mmap dictionary_file;
-  Mmap symbol_file;
-  std::optional<hanja::Dictionary> dictionary;
-  std::optional<hanja::SymbolTable> symbols;
-};
-
 bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
   std::vector<InputScope> scopes;
   return range &&
@@ -238,6 +213,54 @@ bool ReadHanjaNeighbor(ITfRange* range, TfEditCookie cookie, TfAnchor anchor,
                        ? context->GetStart(cookie, &edge)
                        : context->GetEnd(cookie, &edge)) &&
          SameRange(adjacent.get(), edge.get(), cookie);
+}
+
+std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
+                             TfAnchor anchor) {
+  constexpr LONG kContextUnits = 40;
+  wil::com_ptr_nothrow<ITfRange> range;
+  if (FAILED(target->Clone(&range)) ||
+      FAILED(range->Collapse(cookie, anchor))) {
+    return {};
+  }
+  const bool left = anchor == TF_ANCHOR_START;
+  LONG shifted = 0;
+  const HRESULT moved =
+      left ? range->ShiftStart(cookie, -kContextUnits, &shifted, nullptr)
+           : range->ShiftEnd(cookie, kContextUnits, &shifted, nullptr);
+  if (FAILED(moved) || shifted == 0 || !AllowsHanjaAt(range.get(), cookie)) {
+    return {};
+  }
+  std::wstring text;
+  if (!ReadHanjaRange(range.get(), cookie, &text)) return {};
+
+  // If the shift ended at a region boundary or at the read cap, the outer
+  // token may be incomplete. Keep only tokens that have an observed boundary.
+  wil::com_ptr_nothrow<ITfContext> context;
+  wil::com_ptr_nothrow<ITfRange> edge;
+  LONG comparison = 1;
+  if (SUCCEEDED(target->GetContext(&context)) && context &&
+      SUCCEEDED(left ? context->GetStart(cookie, &edge)
+                     : context->GetEnd(cookie, &edge)) &&
+      edge) {
+    const HRESULT compared =
+        left
+            ? range->CompareStart(cookie, edge.get(), TF_ANCHOR_START,
+                                  &comparison)
+            : range->CompareEnd(cookie, edge.get(), TF_ANCHOR_END, &comparison);
+    if (FAILED(compared)) comparison = 1;
+  }
+  if (comparison != 0) {
+    const auto boundary = left ? text.find_first_of(L" \t\r\n\u3000")
+                               : text.find_last_of(L" \t\r\n\u3000");
+    if (boundary == text.npos) return {};
+    if (left) {
+      text.erase(0, boundary);
+    } else {
+      text.resize(boundary + 1);
+    }
+  }
+  return WideToUtf8(text);
 }
 
 bool HasHanjaBoundaries(ITfRange* range, TfEditCookie cookie,
@@ -1522,6 +1545,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
 
     std::optional<KoreanSession::HanjaRequest> request;
     std::string reading;
+    std::string left_context;
+    std::string right_context;
     if (active && key.kind == Kind::kHanja && !key.repeat &&
         !state->session.HasHanja() &&
         TipEditSession::IsFocusedContext(service, context) &&
@@ -1531,25 +1556,38 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       std::wstring original;
       if (FindHanjaRange(*state, selection.get(), cookie, &range, &original) &&
           SUCCEEDED(selection->Clone(&source_selection)) && is_current()) {
-        state->hanja_range = std::move(range);
+        state->hanja_range = range;
         state->hanja_selection = std::move(source_selection);
         state->hanja_original = std::move(original);
         state->hanja_focus_revision = work.focus_revision;
         reading = WideToUtf8(state->hanja_original);
-        static const HanjaData data;
+        const auto tables = service->GetKoreanHanjaTables();
+        TF_STATUS status{};
+        const bool allow_personalization =
+            SUCCEEDED(context->GetStatus(&status)) &&
+            (status.dwDynamicFlags & TF_SD_READONLY) == 0 &&
+            !IsCompatibilityConsonant(state->hanja_original.front());
         const auto level =
-            IsCompatibilityConsonant(state->hanja_original.front())
-                ? config::Config::NO_HISTORY
-                : HanjaHistoryLevel();
+            allow_personalization ? HanjaHistoryLevel()
+                                  : config::Config::NO_HISTORY;
+        if (level != config::Config::NO_HISTORY) {
+          left_context = ReadHanjaContext(range.get(), cookie, TF_ANCHOR_START);
+          if (is_current()) {
+            right_context =
+                ReadHanjaContext(range.get(), cookie, TF_ANCHOR_END);
+          }
+        }
         request.emplace(KoreanSession::HanjaRequest{
             .reading = reading,
-            .dictionary = data.dictionary ? &*data.dictionary : nullptr,
-            .symbols = data.symbols ? &*data.symbols : nullptr,
+            .dictionary = tables.dictionary,
+            .symbols = tables.symbols,
             .history = level == config::Config::NO_HISTORY
                            ? nullptr
                            : std::make_shared<const hanja::History>(
                                  hanja::History::Load()),
-            .learn = level == config::Config::DEFAULT_HISTORY});
+            .learn = level == config::Config::DEFAULT_HISTORY,
+            .left_context = left_context,
+            .right_context = right_context});
       }
     }
     if (!is_current()) {

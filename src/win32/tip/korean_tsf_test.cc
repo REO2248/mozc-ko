@@ -23,13 +23,17 @@
 
 #include "base/const.h"
 #include "base/file_util.h"
+#include "base/mmap.h"
 #include "base/system_util.h"
 #include "base/win32/com_implements.h"
 #include "config/config_handler.h"
+#include "hanja/dictionary.h"
+#include "hanja/history.h"
 #include "protocol/config.pb.h"
 #include "protocol/renderer_command.pb.h"
 #include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
+#include "rules_cc/cc/runfiles/runfiles.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "win32/tip/tip_edit_session.h"
@@ -157,7 +161,10 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     const ULONG count =
         capacity ? std::min<ULONG>(end - start, capacity) : end - start;
-    if (capacity && count) std::wmemcpy(buffer, text.data() + start, count);
+    if (capacity && count) {
+      max_text_read = std::max(max_text_read, count);
+      std::wmemcpy(buffer, text.data() + start, count);
+    }
     *chars = capacity ? count : 0;
     *n_runs = run_capacity && count ? 1 : 0;
     if (*n_runs) *runs = {count, TS_RT_PLAIN};
@@ -286,6 +293,10 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
     selection.acpStart = selection.acpEnd = position;
     sink_->OnSelectionChange();
   }
+  void Select(LONG start, LONG end) {
+    selection = {start, end, {TF_AE_END, FALSE}};
+    sink_->OnSelectionChange();
+  }
   void SetScope(InputScope next) {
     scope = next;
     sink_->OnAttrsChange(0, End(), 1, &kInputScope);
@@ -307,6 +318,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   InputScope scope = IS_DEFAULT;
   int locks = 0;
   int refused = 0;
+  ULONG max_text_read = 0;
 
  private:
   wil::com_ptr_nothrow<ITextStoreACPSink> sink_;
@@ -397,6 +409,17 @@ class TestService final : public TipTextService, public ITfTextEditSink {
     return TipEditSessionImpl::OnEndEdit(this, context, cookie, record);
   }
   TfClientId GetClientID() const override { return client_id; }
+  KoreanHanjaTables GetKoreanHanjaTables() const override {
+    namespace runfiles = rules_cc::cc::runfiles;
+    static const std::unique_ptr<runfiles::Runfiles> files(
+        runfiles::Runfiles::CreateForTest());
+    if (!files) return {};
+    static const auto data =
+        Mmap::Map(files->Rlocation("_main/hanja/hanja.bin"));
+    static const auto dictionary =
+        data.ok() ? hanja::Dictionary::Open(data->string_view()) : std::nullopt;
+    return {.dictionary = dictionary ? &*dictionary : nullptr};
+  }
   ITfThreadMgr* GetThreadManager() const override { return manager.get(); }
   TipPrivateContext* GetPrivateContext(ITfContext* other) override {
     return other == context ? &private_context : nullptr;
@@ -909,6 +932,109 @@ TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
   ASSERT_NE(store_->text, L"학");
   EXPECT_EQ(State().recent_hangul, store_->text);
   EXPECT_TRUE(State().recent_hangul_range);
+}
+
+TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  const std::wstring left = L"어제 열렸던 경기를 보고 ";
+  store_->text = left + L"사기 혐의를 묻는 사람이 왔다";
+  const LONG start = static_cast<LONG>(left.size());
+  store_->Select(start, start + 2);
+
+  store_->max_text_read = 0;
+  Key(VK_HANJA);
+  EXPECT_GT(store_->max_text_read, 2);
+  ASSERT_NE(State().session.candidates(), nullptr);
+  EXPECT_EQ(State().session.candidates()->front().text, "詐欺");
+  Key(VK_ESCAPE);
+
+  settings.set_incognito_mode(true);
+  config::ConfigHandler::SetConfig(settings);
+  store_->max_text_read = 0;
+  Key(VK_HANJA);
+  // Retain the existing target and short grapheme-boundary validation.
+  EXPECT_LE(store_->max_text_read, 2);
+  ASSERT_NE(State().session.candidates(), nullptr);
+  EXPECT_EQ(State().session.candidates()->front().text, "士氣");
+  Key(VK_RETURN);
+  EXPECT_TRUE(store_->text.ends_with(L"士氣 혐의를 묻는 사람이 왔다"));
+  EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+
+  settings.set_incognito_mode(false);
+  config::ConfigHandler::SetConfig(settings);
+  store_->SetScope(IS_PRIVATE);
+  store_->max_text_read = 0;
+  Key(VK_HANJA);
+  EXPECT_EQ(store_->max_text_read, 0);
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+}
+
+TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::NO_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+
+  Type("gkrrydptj");
+  ASSERT_EQ(store_->text, L"학교에서");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  ASSERT_EQ(store_->text, L"學校에서");
+
+  store_->TypeNative(L' ');
+  Type("gkrrydptj");
+  Key(VK_SPACE);
+  ASSERT_EQ(store_->text, L"學校에서 학교에서 ");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  ASSERT_EQ(store_->text, L"學校에서 學校에서 ");
+
+  Type("gkrrydptj");
+  Key(VK_RETURN);
+  store_->Select(store_->End() - 4, store_->End());
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"學校에서 學校에서 學校에서");
+}
+
+TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  service_.defer_render = true;
+  constexpr int kSamples = 200;
+  std::vector<double> samples;
+  for (int i = 0; i <= kSamples; ++i) {
+    store_->text = L"이것이 진짜 사기라면 혐의를 확인하자";
+    store_->Select(7, 11);
+    const auto begin = Clock::now();
+    Key(VK_HANJA, 0, false);
+    FinishQueuedKeys();
+    const double elapsed =
+        std::chrono::duration<double, std::micro>(Clock::now() - begin).count();
+    ASSERT_NE(State().session.candidates(), nullptr);
+    EXPECT_EQ(State().session.candidates()->front().text, "詐欺");
+    if (i == 0) {
+      std::cout << "TSF first Hanja press: " << elapsed << " us\n";
+    } else {
+      samples.push_back(elapsed);
+    }
+    State().CancelHanja();
+    service_.Pump();
+  }
+  std::ranges::sort(samples);
+  const double p95 = samples[(samples.size() * 95 + 99) / 100 - 1];
+  std::cout << "TSF Hanja press p95: " << p95 << " us across " << kSamples
+            << " warm presses, through TSF edit and renderer dispatch\n";
+  EXPECT_LT(p95, 5000.0);
 }
 
 struct CpuTimes {

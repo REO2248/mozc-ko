@@ -97,6 +97,7 @@ genrule(
         "@wix//:wix.exe",
     ] + ([
         "//data/libhangul:NOTICE",
+        "//hanja:context_NOTICE",
         "//hanja:hanja_data",
         "//hanja:symbol_data",
     ] if BRANDING == "Mozc" else []) + select({
@@ -130,6 +131,7 @@ genrule(
         "--hanja_data=$(location //hanja:hanja_data)",
         "--symbol_data=$(location //hanja:symbol_data)",
         "--hanja_notice=$(location //data/libhangul:NOTICE)",
+        "--context_notice=$(location //hanja:context_NOTICE)",
     ]) if BRANDING == "Mozc" else "") + select({
         ":build_arm64_binaries": " " + " ".join([
             "--mozc_tip64arm=$(location //win32/tip:mozc_tip64arm)",

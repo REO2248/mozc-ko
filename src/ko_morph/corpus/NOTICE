@@ -8,3 +8,5 @@ mozc-ko authored corpus under CC0 1.0 Universal. See
 src/ko_predict/corpus/cc0/authored/NOTICE for the source dedication.
 The generated Korean morphology data derives solely from these annotations.
 The original examples in testdata/annotations.txt are also dedicated under CC0.
+The authored Hanja noun list and sense-labelled readings used for the
+Hanja conversion model are dedicated under CC0. See src/hanja/context_NOTICE.

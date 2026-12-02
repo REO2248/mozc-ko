@@ -235,6 +235,58 @@ Analysis Segmenter::Analyze(std::string_view word) const {
   return split;
 }
 
+std::vector<Morpheme> Segmenter::AnalyzeHanjaCompound(
+    std::string_view unknown) const {
+  constexpr size_t kSyllableBytes = 3;
+  const Utf8AsChars32 characters(unknown);
+  if (unknown.size() > 255 || unknown.size() < 4 * kSyllableBytes ||
+      !IsWord(unknown) ||
+      !std::all_of(characters.begin(), characters.end(), IsHangulSyllable)) {
+    return {};
+  }
+  struct Split {
+    size_t count = 0;
+    size_t next = 0;
+    Pos pos = Pos::UNK;
+  };
+  std::vector<Split> splits(unknown.size() + 1);
+  splits.back().count = 1;
+  for (size_t begin = unknown.size(); begin != 0;) {
+    begin -= kSyllableBytes;
+    for (size_t end = begin + 2 * kSyllableBytes; end <= unknown.size();
+         end += kSyllableBytes) {
+      if (splits[end].count == 0 || end - begin == unknown.size()) continue;
+      const auto key = unknown.substr(begin, end - begin);
+      const auto first = entries_.begin() + length_index_[key.size()];
+      const auto last = entries_.begin() + length_index_[key.size() + 1];
+      auto entry = std::lower_bound(
+          first, last, key, [](const Entry& entry, std::string_view key) {
+            return entry.key < key;
+          });
+      if (entry == last || entry->key != key) continue;
+      const Pos pos = entry->lid();
+      bool all_hanja = true;
+      for (; entry != last && entry->key == key; ++entry) {
+        all_hanja &= entry->parts.front().hanja_noun && entry->lid() == pos;
+      }
+      if (!all_hanja) continue;
+      splits[begin].count += splits[end].count;
+      splits[begin].next = end;
+      splits[begin].pos = pos;
+      if (splits[begin].count > 1) break;
+    }
+  }
+  if (splits.front().count != 1) return {};
+  std::vector<Morpheme> parts;
+  for (size_t begin = 0; begin < unknown.size();) {
+    const size_t end = splits[begin].next;
+    parts.push_back({std::string(unknown.substr(begin, end - begin)),
+                     splits[begin].pos, begin, end, true});
+    begin = end;
+  }
+  return parts;
+}
+
 Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const {
   // Each position in the lattice is a UTF-8 codepoint boundary.
   std::vector<size_t> offsets{0};

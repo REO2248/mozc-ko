@@ -3,13 +3,19 @@
 
 #include "session/korean_session.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -342,6 +348,211 @@ TEST_F(KoreanHanjaTest, WholeWordPrecedesIndividualCharacterChoices) {
   auto result = session.SendKey(Number(0), true);
   ASSERT_TRUE(result.hanja_commit);
   EXPECT_EQ(result.commit, "學校");
+}
+
+TEST_F(KoreanHanjaTest,
+       NounSpanPreservesOriginalUnconvertedBytesAndLearnsNoun) {
+  // NFD suffix must survive unchanged when the target is normalized for lookup.
+  const std::string original = "학교에서";
+  ASSERT_TRUE(Open(original).hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidate_reading(), "학교");
+  EXPECT_EQ(session.candidates()->front().text, "學校");
+  const auto result = session.SendKey(Number(0), true);
+  ASSERT_TRUE(result.hanja_commit);
+  EXPECT_EQ(result.commit, "學校에서");
+  EXPECT_EQ(result.hanja_commit->original, original);
+  ASSERT_EQ(result.hanja_commit->choices.size(), 1);
+  EXPECT_EQ(result.hanja_commit->choices.front().reading, "학교");
+  EXPECT_EQ(result.hanja_commit->choices.front().text, "學校");
+}
+
+TEST_F(KoreanHanjaTest, HanjaCyclesCompoundSpansAndPerCharacterMode) {
+  ASSERT_TRUE(Open("학교생활").hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "학교");
+  Open({});
+  EXPECT_EQ(session.candidate_reading(), "생활");
+  Open({});
+  EXPECT_EQ(session.candidate_reading(), "학교생활");
+  EXPECT_EQ(session.SendKey(Number(0), true).commit, "學校生活");
+
+  ASSERT_TRUE(Open("학교생활에서").hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "학교");
+  Open({});
+  EXPECT_EQ(session.candidate_reading(), "생활");
+  Open({});
+  EXPECT_EQ(session.candidate_reading(), "학");
+  Open({});
+  EXPECT_EQ(session.candidate_reading(), "학교");
+  Open({});
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidate_reading(), "생활");
+  EXPECT_EQ(session.SendKey(Number(0), true).commit, "학교生活에서");
+}
+
+TEST_F(KoreanHanjaTest, ContextRanksWithHistoryAndFallsBackOnUncertainty) {
+  auto history = std::make_shared<hanja::History>();
+  history->Remember({"사기", "士氣"});
+  request.history = history;
+  request.right_context = " 혐의를 조사했다";
+  ASSERT_TRUE(Open("사기를").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "詐欺");
+  session.CancelHanja();
+  request.left_context = "부대 ";
+  ASSERT_TRUE(Open("사기를").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "士氣");
+  session.CancelHanja();
+  request.left_context = "부대\n";
+  request.right_context = {};
+  request.history.reset();
+  ASSERT_TRUE(Open("사기를").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text,
+            request.dictionary->LookupExact("사기").front().text);
+}
+
+TEST_F(KoreanHanjaTest, NoHistoryRequestMakesNoLearningChoices) {
+  request.learn = false;
+  ASSERT_TRUE(Open("학교에서").hanja_ui_only);
+  const auto output = session.SendKey(Number(0), true);
+  ASSERT_TRUE(output.hanja_commit);
+  EXPECT_EQ(output.commit, "學校에서");
+  EXPECT_TRUE(output.hanja_commit->choices.empty());
+  EXPECT_EQ(output.hanja_commit->history, nullptr);
+}
+
+TEST_F(KoreanHanjaTest, AuthoredContextHasAtLeast200DictionaryHomophones) {
+  std::unordered_map<std::string, std::unordered_set<std::string>> senses;
+  std::istringstream input(Read("_main/hanja/context_examples.tsv"));
+  for (std::string line; std::getline(input, line);) {
+    if (line.empty() || line.starts_with('#')) continue;
+    SCOPED_TRACE(line);
+    std::istringstream fields(line);
+    std::string reading;
+    std::string spelling;
+    std::string sentence;
+    ASSERT_TRUE(std::getline(fields, reading, '\t'));
+    ASSERT_TRUE(std::getline(fields, spelling, '\t'));
+    ASSERT_TRUE(std::getline(fields, sentence));
+    ASSERT_TRUE(senses[reading].insert(spelling).second);
+    const auto items = request.dictionary->LookupExact(reading);
+    EXPECT_NE(std::ranges::find(items, spelling, &hanja::Candidate::text),
+              items.end());
+    const auto open = sentence.find('[');
+    ASSERT_NE(open, std::string::npos);
+    const auto close = sentence.find(']', open + 1);
+    ASSERT_NE(close, std::string::npos);
+    ASSERT_GT(close, open + 1);
+    const std::string context =
+        " " + sentence.substr(open + 1, close - open - 1);
+    request.right_context = context;
+    Open(reading);
+    request.right_context = {};
+    if (session.candidate_reading() != reading) Open({});
+    ASSERT_EQ(session.candidate_reading(), reading);
+    ASSERT_NE(session.candidates(), nullptr);
+    EXPECT_EQ(session.candidates()->front().text, spelling);
+    session.CancelHanja();
+  }
+  EXPECT_GE(std::ranges::count_if(
+                senses,
+                [](const auto& reading) { return reading.second.size() >= 2; }),
+            200);
+}
+
+TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
+  struct Example {
+    std::string eojeol;
+    std::string span;
+    std::string spelling;
+    std::string left;
+    std::string right;
+  };
+  std::vector<Example> examples;
+  std::istringstream input(Read("_main/session/testdata/hanja_holdout.tsv"));
+  for (std::string line; std::getline(input, line);) {
+    if (line.empty() || line.starts_with('#')) continue;
+    std::istringstream fields(line);
+    Example example;
+    std::string sentence;
+    ASSERT_TRUE(std::getline(fields, example.eojeol, '\t'));
+    ASSERT_TRUE(std::getline(fields, example.span, '\t'));
+    ASSERT_TRUE(std::getline(fields, example.spelling, '\t'));
+    ASSERT_TRUE(std::getline(fields, sentence));
+    const auto marked = sentence.find("{" + example.eojeol + "}");
+    ASSERT_NE(marked, std::string::npos);
+    example.left = sentence.substr(0, marked);
+    example.right = sentence.substr(marked + example.eojeol.size() + 2);
+    if (!example.spelling.empty()) {
+      const auto candidates = request.dictionary->LookupExact(example.span);
+      EXPECT_NE(std::ranges::find(candidates, example.spelling,
+                                  &hanja::Candidate::text),
+                candidates.end())
+          << line;
+    }
+    examples.push_back(std::move(example));
+  }
+  ASSERT_GE(examples.size(), 50);
+  size_t span_hits = 0;
+  size_t senses = 0;
+  size_t top1[2] = {};
+  size_t top3[2] = {};
+  std::vector<double> latency_us;
+  using Clock = std::chrono::steady_clock;
+  double cold_us = 0.0;
+  for (int iteration = 0; iteration < 40; ++iteration) {
+    for (const auto& example : examples) {
+      for (int context = 0; context <= 1; ++context) {
+        request.left_context = context ? example.left : std::string_view();
+        request.right_context = context ? example.right : std::string_view();
+        const auto start = Clock::now();
+        Open(example.eojeol);
+        const double elapsed =
+            std::chrono::duration<double, std::micro>(Clock::now() - start)
+                .count();
+        if (iteration == 0) {
+          const auto reading = session.candidate_reading();
+          if (context) {
+            const auto span = session.HanjaNounSpan();
+            span_hits +=
+                example.span == "-"
+                    ? !span
+                    : span == KoreanSession::HanjaSpan{0,
+                                                       example.span.size()} &&
+                          reading == example.span;
+            senses += !example.spelling.empty();
+          }
+          if (!example.spelling.empty() && reading == example.span) {
+            const auto& rows = *session.candidates();
+            top1[context] += rows.front().text == example.spelling;
+            const auto end = rows.begin() + std::min<size_t>(3, rows.size());
+            top3[context] +=
+                std::find_if(rows.begin(), end, [&](const auto& row) {
+                  return row.text == example.spelling;
+                }) != end;
+          }
+          cold_us = std::max(cold_us, elapsed);
+        } else if (context) {
+          latency_us.push_back(elapsed);
+        }
+        session.CancelHanja();
+      }
+    }
+  }
+  std::ranges::sort(latency_us);
+  const double p95 = latency_us[(latency_us.size() * 95 + 99) / 100 - 1];
+  std::cout << "Held-out span first target " << span_hits << '/'
+            << examples.size() << "; homophones baseline top-1 " << top1[0]
+            << '/' << senses << ", top-3 " << top3[0] << '/' << senses
+            << "; context top-1 " << top1[1] << '/' << senses << ", top-3 "
+            << top3[1] << '/' << senses << "; Hanja session p95 " << p95
+            << " us across " << latency_us.size()
+            << " warm presses; first-pass max " << cold_us << " us\n";
+  EXPECT_GT(top1[1], top1[0]);
+  EXPECT_GT(top3[1], top3[0]);
+  EXPECT_LT(p95, 5000.0);
 }
 
 TEST_F(KoreanHanjaTest, UnknownWordFallsBackOneSyllableAtATime) {

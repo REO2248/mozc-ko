@@ -52,6 +52,8 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
 #include "base/const.h"
+#include "base/file_util.h"
+#include "base/mmap.h"
 #include "base/process.h"
 #include "base/system_util.h"
 #include "base/update_util.h"
@@ -62,6 +64,7 @@
 #include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
 #include "config/config_handler.h"
+#include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
@@ -1054,6 +1057,25 @@ class TipTextServiceImpl
 
   // TipTextService
   TfClientId GetClientID() const override { return client_id_; }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  KoreanHanjaTables GetKoreanHanjaTables() const override {
+    static const std::string folder = SystemUtil::GetServerDirectory();
+    static const auto dictionary_file =
+        Mmap::Map(FileUtil::JoinPath(folder, "hanja.bin"));
+    static const auto symbols_file =
+        Mmap::Map(FileUtil::JoinPath(folder, "symbols.bin"));
+    static const auto dictionary =
+        dictionary_file.ok()
+            ? hanja::Dictionary::Open(dictionary_file->string_view())
+            : std::nullopt;
+    static const auto symbols =
+        symbols_file.ok()
+            ? hanja::SymbolTable::Open(symbols_file->string_view())
+            : std::nullopt;
+    return {dictionary ? &*dictionary : nullptr, symbols ? &*symbols : nullptr};
+  }
+#endif
   ITfThreadMgr* GetThreadManager() const override { return thread_mgr_.get(); }
   TfGuidAtom input_attribute() const override { return input_attribute_; }
   TfGuidAtom converted_attribute() const override {

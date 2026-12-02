@@ -66,6 +66,10 @@ class KoreanSession {
     const hanja::SymbolTable* symbols = nullptr;
     std::shared_ptr<const hanja::History> history;
     bool learn = false;
+    // Text outside the target, in document order. Hosts supply this only
+    // when reading the surrounding ranges is permitted.
+    std::string_view left_context;
+    std::string_view right_context;
   };
 
   using Candidate = KoreanSuggestion;
@@ -74,6 +78,12 @@ class KoreanSession {
     std::string original;
     std::vector<hanja::Choice> choices;
     std::shared_ptr<const hanja::History> history;
+  };
+
+  struct HanjaSpan {
+    size_t begin;
+    size_t end;
+    bool operator==(const HanjaSpan&) const = default;
   };
 
   struct Output : hangul::Result {
@@ -108,6 +118,8 @@ class KoreanSession {
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
+  // Half-open byte offsets into the original eojeol for a noun conversion.
+  std::optional<HanjaSpan> HanjaNounSpan() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   void CancelHanja() { conversion_.reset(); }
@@ -145,11 +157,18 @@ class KoreanSession {
     bool presented = false;
     bool per_character = false;
     bool learn = false;
+    std::vector<HanjaSpan> spans;
+    // A value equal to spans.size() identifies whole-word conversion.
+    size_t span_index = 0;
+    std::vector<std::string> context_words;
     std::string replacement;
     std::vector<hanja::Choice> choices;
   };
 
   bool StartHanja(const HanjaRequest& request);
+  void FindHanjaSpans();
+  bool ShowHanjaWord();
+  void RankHanja(std::string_view reading, std::vector<Candidate>& rows) const;
   std::vector<Candidate> LookupHanja(std::string_view reading) const;
   std::string_view OriginalSyllable() const;
   bool AdvanceHanja();

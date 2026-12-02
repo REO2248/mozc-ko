@@ -61,6 +61,11 @@ class Segmenter {
   // separate choice of reading in context.
   Analysis Analyze(std::string_view eojeol) const;
 
+  // Recover a compound inside an unknown span of Analyze(). Require a single
+  // complete segmentation into two or more unambiguous multi-syllable Hanja
+  // nouns, and return byte offsets relative to that span.
+  std::vector<Morpheme> AnalyzeHanjaCompound(std::string_view unknown) const;
+
  private:
   static constexpr size_t kPosCount = static_cast<size_t>(Pos::kCount);
 

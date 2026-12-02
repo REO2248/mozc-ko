@@ -167,7 +167,7 @@ def connection_costs(bigrams, pos):
   return matrix
 
 
-def train(sentences, pos):
+def train(sentences, pos, hanja_nouns=()):
   bigrams = Counter()
   counts = Counter()
   for sentence in sentences:
@@ -179,6 +179,10 @@ def train(sentences, pos):
       bigrams.update(zip(tags, tags[1:]))
   if not counts:
     raise ValueError('training data is empty')
+  for noun in hanja_nouns:
+    if not valid_text(noun) or not re.fullmatch('[가-힣]+', noun):
+      raise ValueError(f'invalid Hanja noun: {noun!r}')
+    counts.setdefault(Group(noun, (Morph(noun, 'NNG', True),)), 1)
   matrix = connection_costs(bigrams, pos)
   totals = Counter()
   vocabulary = Counter()
@@ -251,12 +255,21 @@ def main():
   sources.add_argument('--source-files', type=Path, nargs='+',
                        help='Individual source domain files')
   parser.add_argument('--output', type=Path, required=True)
+  parser.add_argument('--hanja-nouns', type=Path)
+  parser.add_argument('--hanja-examples', type=Path)
   parser.add_argument('--export-mozc', type=Path)
   args = parser.parse_args()
   pos = read_pos(args.pos)
   sentences = read_annotations(args.annotations, pos, args.corpus or args.source_files,
                                check_fusion=True)
-  matrix, lexicon = train(sentences, pos)
+  nouns = set()
+  if args.hanja_nouns:
+    nouns.update(args.hanja_nouns.read_text(encoding='utf-8').split())
+  if args.hanja_examples:
+    nouns.update(line.split('\t')[0]
+                 for line in args.hanja_examples.read_text(encoding='utf-8').splitlines()
+                 if line and not line.startswith('#'))
+  matrix, lexicon = train(sentences, pos, nouns)
   write_model(args.output, pos, matrix, lexicon)
   if args.export_mozc:
     export_mozc(args.export_mozc, pos, matrix, lexicon)

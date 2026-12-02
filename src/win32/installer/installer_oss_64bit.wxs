@@ -356,6 +356,7 @@
         <Directory Id="DocumentsDir" Name="documents">
           <Component Id="MozcHanjaNotice">
             <File Id="hanja_notice.txt" Name="hanja_notice.txt" Source="$(var.HanjaNoticePath)" Vital="yes" />
+            <File Id="hanja_context_notice.txt" Name="hanja_context_notice.txt" Source="$(var.ContextNoticePath)" Vital="yes" />
           </Component>
           <Component Id="CreditsEn">
             <File Id="credits_en.html" Name="credits_en.html" DiskId="1" Checksum="yes" Vital="yes" Source="$(var.DocumentsDir)/credits_en.html" />

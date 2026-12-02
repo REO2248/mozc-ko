@@ -59,14 +59,32 @@ mozc_embed_file(
     var_name = "kTypoVocabulary",
 )
 
+mozc_embed_file(
+    name = "korean_morphology_model",
+    srcs = ["//ko_morph:model"],
+    out = "korean_morphology_model.inc",
+    var_name = "kMorphologyModel",
+)
+
+mozc_embed_file(
+    name = "korean_hanja_examples",
+    srcs = ["//hanja:context_examples"],
+    out = "korean_hanja_examples.inc",
+    var_name = "kHanjaExamples",
+)
+
 mozc_cc_library(
     name = "korean_session",
     srcs = [
         "korean_hanja.cc",
+        "korean_hanja_rank.cc",
+        "korean_hanja_rank.h",
         "korean_session.cc",
         "korean_suggestions.cc",
         ":korean_prediction_model",
         ":korean_typo_vocabulary",
+        ":korean_morphology_model",
+        ":korean_hanja_examples",
     ],
     hdrs = [
         "korean_edit.h",
@@ -83,6 +101,7 @@ mozc_cc_library(
         "//hangul:layout",
         "//hanja:dictionary",
         "//hanja:history",
+        "//ko_morph:segmenter",
         "//ko_predict:predictor",
         "//ko_rewriter:date_time",
         "//ko_rewriter:emoji",
@@ -100,6 +119,8 @@ mozc_cc_test(
     size = "small",
     srcs = ["korean_session_test.cc"],
     data = [
+        "testdata/hanja_holdout.tsv",
+        "//hanja:context_examples",
         "//hanja:hanja_data",
         "//hanja:symbol_data",
     ],

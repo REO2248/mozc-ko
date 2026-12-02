@@ -41,6 +41,11 @@ namespace mozc::commands {
 class RendererCommand;
 }
 
+namespace mozc::hanja {
+class Dictionary;
+class SymbolTable;
+}  // namespace mozc::hanja
+
 namespace mozc {
 namespace win32 {
 namespace tsf {
@@ -48,6 +53,11 @@ namespace tsf {
 class TipPrivateContext;
 struct KoreanNativeKey;
 class TipThreadContext;
+
+struct KoreanHanjaTables {
+  const hanja::Dictionary* dictionary = nullptr;
+  const hanja::SymbolTable* symbols = nullptr;
+};
 
 class TipTextService : public IUnknown {
  public:
@@ -67,6 +77,7 @@ class TipTextService : public IUnknown {
   virtual void PostUIUpdateMessage() = 0;
   virtual bool PostKoreanWork() { return false; }
   virtual bool KoreanSuggestionPolicyCurrent() const { return true; }
+  virtual KoreanHanjaTables GetKoreanHanjaTables() const { return {}; }
   static bool IsKoreanConfigWatchCurrent(HANDLE watch) {
     return watch && watch != INVALID_HANDLE_VALUE &&
            ::WaitForSingleObject(watch, 0) == WAIT_TIMEOUT;
