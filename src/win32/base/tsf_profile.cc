@@ -54,24 +54,21 @@ static const GUID kGoogleJapaneseInputProfile = {
 
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
 
-// {10A67BC8-22FA-4A59-90DC-2546652C56BF}
-static const GUID kMozcTextService = {
-    0x10a67bc8,
-    0x22fa,
-    0x4a59,
-    {0x90, 0xdc, 0x25, 0x46, 0x65, 0x2c, 0x56, 0xbf}};
+// {2FEFDFA6-F167-4B88-8231-C65CE59FE8D4}
+static const GUID kMozcKoTextService = {
+    0x2fefdfa6,
+    0xf167,
+    0x4b88,
+    {0x82, 0x31, 0xc6, 0x5c, 0xe5, 0x9f, 0xe8, 0xd4}};
 
-// {186F700C-71CF-43FE-A00E-AACB1D9E6D3D}
-static const GUID kMozcProfile = {
-    0x186f700c,
-    0x71cf,
-    0x43fe,
-    {0xa0, 0x0e, 0xaa, 0xcb, 0x1d, 0x9e, 0x6d, 0x3d}};
+// {24DA7BD3-F1C2-42E4-9F3B-EE347446E8FC}
+static const GUID kMozcKoProfile = {
+    0x24da7bd3,
+    0xf1c2,
+    0x42e4,
+    {0x9f, 0x3b, 0xee, 0x34, 0x74, 0x46, 0xe8, 0xfc}};
 
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
-
-// Represents the language ID of this text service.
-const LANGID kTextServiceLanguage = MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT);
 
 }  // namespace
 
@@ -79,7 +76,7 @@ const GUID& TsfProfile::GetTextServiceGuid() {
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
   return kGoogleJapaneseInputTextService;
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
-  return kMozcTextService;
+  return kMozcKoTextService;
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 }
 
@@ -87,11 +84,17 @@ const GUID& TsfProfile::GetProfileGuid() {
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
   return kGoogleJapaneseInputProfile;
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
-  return kMozcProfile;
+  return kMozcKoProfile;
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 }
 
-LANGID TsfProfile::GetLangId() { return kTextServiceLanguage; }
+LANGID TsfProfile::GetLangId() {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+  return MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT);
+#else
+  return MAKELANGID(LANG_KOREAN, SUBLANG_KOREAN);
+#endif
+}
 
 int TsfProfile::GetIconIndex() { return 0; }
 

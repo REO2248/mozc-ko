@@ -34,6 +34,9 @@ namespace mozc {
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 inline constexpr char kProductNameInEnglish[] = "Google Japanese Input";
 #define kProductPrefix "GoogleJapaneseInput"
+#elif defined(_WIN32)
+inline constexpr char kProductNameInEnglish[] = "mozc-ko";
+#define kProductPrefix "MozcKo"
 #else  // GOOGLE_JAPANESE_INPUT_BUILD
 inline constexpr char kProductNameInEnglish[] = "Mozc";
 #define kProductPrefix "Mozc"
@@ -50,9 +53,8 @@ inline constexpr int kSafeIMENameLengthForNTInTchars = 64;
 // 16 TCHARs.
 inline constexpr int kIMEUIwndClassNameLimitInTchars = 16;
 
-inline constexpr wchar_t kDefaultKeyboardLayout[] = L"00000411";
-
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
+inline constexpr wchar_t kDefaultKeyboardLayout[] = L"00000411";
 inline constexpr char kCompanyNameInEnglish[] = "Google";
 // Use Local prefix so that modules running under AppContainer can access.
 inline constexpr char kEventPathPrefix[] = "Local\\GoogleJapaneseInput.event.";
@@ -98,10 +100,11 @@ inline constexpr wchar_t kMozcRegKey[] =
 inline constexpr wchar_t kElevatedProcessDisabledKey[] =
     L"Software\\Policies\\Google\\Google Japanese Input\\Preferences";
 #else   // !GOOGLE_JAPANESE_INPUT_BUILD
-inline constexpr char kCompanyNameInEnglish[] = "Mozc Project";
+inline constexpr wchar_t kDefaultKeyboardLayout[] = L"00000412";
+inline constexpr char kCompanyNameInEnglish[] = "mozc-ko contributors";
 // Use Local prefix so that modules running under AppContainer can access.
-inline constexpr char kEventPathPrefix[] = "Local\\Mozc.event.";
-inline constexpr char kMutexPathPrefix[] = "Local\\Mozc.mutex.";
+inline constexpr char kEventPathPrefix[] = "Local\\MozcKo.event.";
+inline constexpr char kMutexPathPrefix[] = "Local\\MozcKo.mutex.";
 inline constexpr char kMozcServerName[] = "mozc_server.exe";
 inline constexpr char kIMEFile[] = "mozc_ja.ime";
 inline constexpr char kMozcTIP32[] = "mozc_tip32.dll";
@@ -111,22 +114,23 @@ inline constexpr char kMozcBroker[] = "mozc_broker.exe";
 inline constexpr char kMozcTool[] = "mozc_tool.exe";
 inline constexpr char kMozcRenderer[] = "mozc_renderer.exe";
 inline constexpr char kMozcCacheServiceExeName[] = "mozc_cache_service.exe";
-inline constexpr wchar_t kMozcCacheServiceName[] = L"MozcCacheService";
+inline constexpr wchar_t kMozcCacheServiceName[] = L"MozcKoCacheService";
 inline constexpr wchar_t kMessageReceiverMessageName[] =
-    L"mozc.renderer.message";
-inline constexpr wchar_t kMessageReceiverClassName[] = L"mozc.renderer.window";
-inline constexpr wchar_t kCandidateWindowClassName[] = L"MozcCandidateWindow";
+    L"mozc-ko.renderer.message";
+inline constexpr wchar_t kMessageReceiverClassName[] =
+    L"MozcKo.renderer.window";
+inline constexpr wchar_t kCandidateWindowClassName[] = L"MozcKoCandidateWindow";
 inline constexpr wchar_t kCompositionWindowClassName[] =
-    L"MozcCompositionWindow";
-inline constexpr wchar_t kIndicatorWindowClassName[] = L"MozcIndicatorWindow";
-inline constexpr wchar_t kInfolistWindowClassName[] = L"MozcInfolistWindow";
-inline constexpr wchar_t kIMEUIWndClassName[] = L"MozcUIWindow";
-inline constexpr char kIPCPrefix[] = "\\\\.\\pipe\\mozc.";
-inline constexpr wchar_t kCandidateUIDescription[] = L"MozcCandidateUI";
-inline constexpr wchar_t kConfigurationDisplayname[] = L"Mozc Configuration";
-inline constexpr wchar_t kMozcRegKey[] = L"Software\\Mozc Project\\Mozc";
+    L"MozcKoCompositionWindow";
+inline constexpr wchar_t kIndicatorWindowClassName[] = L"MozcKoIndicatorWindow";
+inline constexpr wchar_t kInfolistWindowClassName[] = L"MozcKoInfolistWindow";
+inline constexpr wchar_t kIMEUIWndClassName[] = L"MozcKoUIWindow";
+inline constexpr char kIPCPrefix[] = "\\\\.\\pipe\\mozc-ko.";
+inline constexpr wchar_t kCandidateUIDescription[] = L"MozcKoCandidateUI";
+inline constexpr wchar_t kConfigurationDisplayname[] = L"mozc-ko Configuration";
+inline constexpr wchar_t kMozcRegKey[] = L"Software\\mozc-ko";
 inline constexpr wchar_t kElevatedProcessDisabledKey[] =
-    L"Software\\Policies\\Mozc Project\\Mozc\\Preferences";
+    L"Software\\Policies\\mozc-ko\\Preferences";
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 #elif defined(__APPLE__)
 inline constexpr char kMozcServerName[] = kProductPrefix "Converter.app";

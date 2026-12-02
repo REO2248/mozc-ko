@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/log/log.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/const.h"
@@ -265,9 +266,51 @@ UINT __stdcall ShutdownServer(MSIHANDLE msi_handle) {
 // [Return='ignore']
 UINT __stdcall RestoreUserIMEEnvironment(MSIHANDLE msi_handle) {
   DEBUG_BREAK_FOR_DEBUGGER();
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   const bool result =
       mozc::win32::UninstallHelper::RestoreUserIMEEnvironmentMain();
+#else
+  const auto data = GetProperty(msi_handle, L"CustomActionData");
+  const bool result = data == L"absent" ||
+                      mozc::win32::UninstallHelper::FinishKoreanUninstall(data);
+  if (!result) {
+    PMSIHANDLE record = MsiCreateRecord(1);
+    if (record) {
+      MsiRecordSetStringW(record, 0, L"[1]");
+      MsiRecordSetStringW(
+          record, 1, L"mozc-ko could not update this user's input methods.");
+      MsiProcessMessage(msi_handle, INSTALLMESSAGE_ERROR, record);
+    }
+  }
+#endif
   return result ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+}
+
+UINT __stdcall PrepareUserIMEEnvironment(MSIHANDLE msi_handle) {
+  const auto state = mozc::win32::UninstallHelper::GetKoreanUserProfile();
+  const auto rollback = !state.enabled      ? L"absent"
+                        : state.was_default ? L"default"
+                                            : L"enabled";
+  if (!SetProperty(msi_handle, L"RestoreUserIMEEnvironment",
+                   state.enabled ? state.fallback : L"absent") ||
+      !SetProperty(msi_handle, L"RestoreUserIMEEnvironmentRollback",
+                   rollback)) {
+    return ERROR_INSTALL_FAILURE;
+  }
+  return ERROR_SUCCESS;
+}
+
+UINT __stdcall RestoreUserIMEEnvironmentRollback(MSIHANDLE msi_handle) {
+  const auto rollback = GetProperty(msi_handle, L"CustomActionData");
+  if (rollback != L"default" && rollback != L"enabled") {
+    return ERROR_SUCCESS;
+  }
+  if (!mozc::win32::UninstallHelper::RestoreKoreanUserProfile(rollback ==
+                                                              L"default")) {
+    LOG(ERROR) << "Unable to restore the mozc-ko user input method";
+    return ERROR_INSTALL_FAILURE;
+  }
+  return ERROR_SUCCESS;
 }
 
 // [Return='ignore']
@@ -315,21 +358,23 @@ UINT __stdcall EnableTipProfile(MSIHANDLE msi_handle) {
   wchar_t clsid[64] = {};
   if (!::StringFromGUID2(::mozc::win32::TsfProfile::GetTextServiceGuid(), clsid,
                          std::size(clsid))) {
-    // Do not care about errors.
-    return ERROR_SUCCESS;
+    return ERROR_INSTALL_FAILURE;
   }
   wchar_t profile_id[64] = {};
   if (!::StringFromGUID2(::mozc::win32::TsfProfile::GetProfileGuid(),
                          profile_id, std::size(profile_id))) {
-    // Do not care about errors.
-    return ERROR_SUCCESS;
+    return ERROR_INSTALL_FAILURE;
   }
 
-  // 0x0411 == MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN)
-  const auto desc = ::mozc::win32::StrCatW(L"0x0411:", clsid, profile_id);
+  wchar_t language[8];
+  swprintf_s(language, L"0x%04X:",
+             static_cast<unsigned int>(::mozc::win32::TsfProfile::GetLangId()));
+  const auto desc = ::mozc::win32::StrCatW(language, clsid, profile_id);
 
-  // Do not care about errors.
-  ::InstallLayoutOrTip(desc.c_str(), 0);
+  if (!::InstallLayoutOrTip(desc.c_str(), 0)) {
+    LOG(ERROR) << "Unable to enable the TIP for the invoking user";
+    return ERROR_INSTALL_FAILURE;
+  }
   return ERROR_SUCCESS;
 }
 
@@ -515,13 +560,20 @@ UINT __stdcall UnregisterTIP(MSIHANDLE msi_handle) {
   DEBUG_BREAK_FOR_DEBUGGER();
   mozc::ScopedCOMInitializer com_initializer;
 
-  mozc::win32::TsfRegistrar::UnregisterCategories();
-  mozc::win32::TsfRegistrar::UnregisterProfiles();
-  mozc::win32::TsfRegistrar::UnregisterCOMServer(
-      mozc::win32::COMServerBitness::k64bit);
-  mozc::win32::TsfRegistrar::UnregisterCOMServer(
-      mozc::win32::COMServerBitness::k32bit);
-
+  using mozc::win32::COMServerBitness;
+  using mozc::win32::TsfRegistrar;
+  const HRESULT results[] = {
+      TsfRegistrar::UnregisterCategories(),
+      TsfRegistrar::UnregisterProfiles(),
+      TsfRegistrar::UnregisterCOMServer(COMServerBitness::k64bit),
+      TsfRegistrar::UnregisterCOMServer(COMServerBitness::k32bit),
+  };
+  for (HRESULT result : results) {
+    if (FAILED(result)) {
+      LOG(ERROR) << "Failed to unregister the TIP: " << result;
+      return ERROR_INSTALL_FAILURE;
+    }
+  }
   return ERROR_SUCCESS;
 }
 

@@ -98,11 +98,15 @@ bool UpdateInternal(TipTextService* text_service, ITfContext* context,
 }  // namespace
 
 void TipUiHandler::OnActivate(TipTextService* text_service) {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   TipUiHandlerConventional::OnActivate(text_service);
+#endif
 }
 
 void TipUiHandler::OnDeactivate(TipTextService* text_service) {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   TipUiHandlerConventional::OnDeactivate();
+#endif
 }
 
 void TipUiHandler::OnDocumentMgrChanged(TipTextService* text_service,
@@ -112,8 +116,10 @@ void TipUiHandler::OnDocumentMgrChanged(TipTextService* text_service,
 
 void TipUiHandler::OnFocusChange(TipTextService* text_service,
                                  ITfDocumentMgr* focused_document_manager) {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   TipUiHandlerConventional::OnFocusChange(text_service,
                                           focused_document_manager);
+#endif
   UpdateLanguageBarOnFocusChange(text_service, focused_document_manager);
 }
 
@@ -124,7 +130,11 @@ bool TipUiHandler::Update(TipTextService* text_service, ITfContext* context,
   const bool open = input_mode_manager->GetEffectiveOpenClose();
   const CompositionMode mozc_mode =
       input_mode_manager->GetEffectiveConversionMode();
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   const bool result = UpdateInternal(text_service, context, read_cookie);
+#else
+  const bool result = true;
+#endif
   if (open) {
     text_service->UpdateLangbar(true, mozc_mode);
   } else {

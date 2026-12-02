@@ -42,6 +42,7 @@ namespace win32 {
 namespace tsf {
 
 class TipPrivateContext;
+struct KoreanNativeKey;
 class TipThreadContext;
 
 class TipTextService : public IUnknown {
@@ -60,6 +61,11 @@ class TipTextService : public IUnknown {
 
   // Sends UI update message to the renderer.
   virtual void PostUIUpdateMessage() = 0;
+  virtual bool PostKoreanWork() { return false; }
+  virtual bool CanDeferKoreanInput(HWND) { return false; }
+  virtual bool PostKoreanReplay(ITfContext*, const KoreanNativeKey&) {
+    return false;
+  }
 
   // Returns the GUID atom for the display attributes.
   virtual TfGuidAtom input_attribute() const = 0;

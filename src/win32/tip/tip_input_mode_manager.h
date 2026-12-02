@@ -110,6 +110,8 @@ class TipInputModeManager : public TipInputModeManagerImpl {
   Action OnSetFocus(bool system_open_close_mode, DWORD system_conversion_mode,
                     absl::Span<const InputScope> input_scopes);
   Action OnChangeOpenClose(bool new_open_close_mode);
+  static bool AllowsKoreanInput(absl::Span<const InputScope> input_scopes);
+  Action OnChangeKoreanOpenClose(bool open);
   Action OnChangeConversionMode(DWORD new_conversion_mode);
   Action OnChangeInputScope(absl::Span<const InputScope> input_scopes);
 

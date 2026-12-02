@@ -159,6 +159,7 @@ mozc_win32_resource_from_template(
     name = "mozc_tip_resource",
     src = "tip_resource.rc",
     resources = [
+        "hangul_mode.ico",
         "tip_resource.h",
         "//data/images/win:icons",
         "//win32/base:display_name_resource_h_for_rc",
@@ -205,6 +206,7 @@ mozc_cc_library(
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        ":korean_replay_keyboard",
         ":tip_display_attributes",
         ":tip_dll_module",
         ":tip_edit_session",
@@ -237,6 +239,25 @@ mozc_cc_library(
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/log",
         "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_library(
+    name = "korean_replay_keyboard",
+    hdrs = ["korean_replay_keyboard.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+mozc_cc_test(
+    name = "korean_replay_keyboard_test",
+    size = "small",
+    srcs = ["korean_replay_keyboard_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":korean_replay_keyboard",
+        "//testing:gunit_main",
     ],
 )
 
@@ -360,6 +381,7 @@ mozc_cc_library(
         "//base/win32:wide_char",
         "//client:client_interface",
         "//protocol:commands_cc_proto",
+        "//session:korean_session",
         "//win32/base:conversion_mode_util",
         "//win32/base:deleter",
         "//win32/base:input_state",
@@ -582,11 +604,13 @@ mozc_cc_library(
     deps = [
         "//client:client_interface",
         "//protocol:commands_cc_proto",
+        "//session:korean_session",
         "//win32/base:config_snapshot",
         "//win32/base:deleter",
         "//win32/base:input_state",
         "//win32/base:keyboard",
         "//win32/base:surrogate_pair_observer",
+        "@com_microsoft_wil//:wil",
     ],
 )
 
@@ -599,14 +623,18 @@ mozc_cc_library(
         ":tip_private_context_h",
         ":tip_text_service",
         ":tip_ui_element_manager",
+        "//base:const",
+        "//base/win32:com",
         "//client",
         "//client:client_interface",
         "//protocol:commands_cc_proto",
+        "//session:korean_session",
         "//win32/base:config_snapshot",
         "//win32/base:deleter",
         "//win32/base:input_state",
         "//win32/base:keyboard",
         "//win32/base:surrogate_pair_observer",
+        "@com_microsoft_wil//:wil",
     ],
 )
 
@@ -735,10 +763,12 @@ mozc_cc_library(
         "//client:client_interface",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
+        "//session:korean_session",
         "//win32/base:conversion_mode_util",
         "//win32/base:deleter",
         "//win32/base:input_state",
         "//win32/base:string_util",
+        "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_microsoft_wil//:wil",
     ],

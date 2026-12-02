@@ -30,7 +30,11 @@ LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
 // remains consistent on all systems.
 IDI_IMM32                 ICON       "data/images/win/product_icon_langbar.ico"
 IDI_DIRECT                ICON       "data/images/win/ms_direct_input_a.ico"
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
 IDI_HIRAGANA              ICON       "data/images/win/ms_hiragana_a.ico"
+#else
+IDI_HIRAGANA              ICON       "win32/tip/hangul_mode.ico"
+#endif
 IDI_FULL_KATAKANA         ICON       "data/images/win/ms_katakana_a.ico"
 IDI_HALF_ALPHANUMERIC     ICON       "data/images/win/ms_alpha_half_a.ico"
 IDI_FULL_ALPHANUMERIC     ICON       "data/images/win/ms_alpha_a.ico"
@@ -116,7 +120,7 @@ END
   #if defined(GOOGLE_JAPANESE_INPUT_BUILD)
     #define MOZC_RES_FILE_DESCRIPTION "Google 日本語入力 TIP モジュール"
   #elif defined(MOZC_BUILD)
-    #define MOZC_RES_FILE_DESCRIPTION "Mozc TIP Module"
+    #define MOZC_RES_FILE_DESCRIPTION "mozc-ko TSF Text Service"
   #endif
 #endif
 #ifndef MOZC_RES_FILETYPE
@@ -138,12 +142,17 @@ BEGIN
     IDS_IME_DISPLAYNAME     "Google 日本語入力"
     IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "Google 日本語入力"
 #else
-    IDS_IME_DISPLAYNAME     "Mozc"
-    IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "Mozc"
+    IDS_IME_DISPLAYNAME     "mozc-ko"
+    IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "mozc-ko"
 #endif
     IDS_WIN8_TRAY_ITEM      "右クリックで IME のオプションを表示します"
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     IDS_DIRECT              "直接入力"
     IDS_HIRAGANA            "ひらがな"
+#else
+    IDS_DIRECT              "英字入力"
+    IDS_HIRAGANA            "韓国語入力"
+#endif
     IDS_PROPERTY            "プロパティ"
     IDS_DICTIONARY          "辞書ツール"
     IDS_WORD_REGISTER       "単語登録"
@@ -151,7 +160,7 @@ BEGIN
 #if defined(GOOGLE_JAPANESE_INPUT_BUILD)
     IDS_ABOUT               "Google 日本語入力について"
 #else
-    IDS_ABOUT               "Mozc について"
+    IDS_ABOUT               "mozc-ko について"
 #endif
     IDS_FULL_KATAKANA       "全角カタカナ"
     IDS_HALF_ALPHANUMERIC   "半角英数"
@@ -165,10 +174,10 @@ BEGIN
     IDS_CANDIDATE_WINDOW             "Google 日本語入力 候補ウィンドウ"
     IDS_INDICATOR_WINDOW             "Google 日本語入力 インジケータ ウィンドウ"
 #else
-    IDS_UNOBSERVABLE_SUGGEST_WINDOW  "Mozc サジェストウィンドウ"
-    IDS_OBSERVABLE_SUGGEST_WINDOW    "Mozc サジェスト候補ウィンドウ"
-    IDS_CANDIDATE_WINDOW             "Mozc 候補ウィンドウ"
-    IDS_INDICATOR_WINDOW             "Mozc インジケータ ウィンドウ"
+    IDS_UNOBSERVABLE_SUGGEST_WINDOW  "mozc-ko サジェストウィンドウ"
+    IDS_OBSERVABLE_SUGGEST_WINDOW    "mozc-ko サジェスト候補ウィンドウ"
+    IDS_CANDIDATE_WINDOW             "mozc-ko 候補ウィンドウ"
+    IDS_INDICATOR_WINDOW             "mozc-ko インジケータ ウィンドウ"
 #endif
 END
 
@@ -178,12 +187,17 @@ BEGIN
     IDS_IME_DISPLAYNAME     "Google Japanese Input"
     IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "Google Japanese Input"
 #else
-    IDS_IME_DISPLAYNAME     "Mozc"
-    IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "Mozc"
+    IDS_IME_DISPLAYNAME     "mozc-ko"
+    IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM  "mozc-ko"
 #endif
     IDS_WIN8_TRAY_ITEM      "Right click to show IME options"
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     IDS_DIRECT              "Direct Input"
     IDS_HIRAGANA            "Hiragana"
+#else
+    IDS_DIRECT              "English"
+    IDS_HIRAGANA            "Korean"
+#endif
     IDS_PROPERTY            "Properties"
     IDS_DICTIONARY          "Dictionary Tool"
     IDS_WORD_REGISTER       "Add Word"
@@ -191,7 +205,7 @@ BEGIN
 #if defined(GOOGLE_JAPANESE_INPUT_BUILD)
     IDS_ABOUT               "About Google Japanese Input"
 #else
-    IDS_ABOUT               "About Mozc"
+    IDS_ABOUT               "About mozc-ko"
 #endif
     IDS_FULL_KATAKANA       "Full-width Katakana"
     IDS_HALF_ALPHANUMERIC   "Half-width Alphanumeric"
@@ -204,9 +218,9 @@ BEGIN
     IDS_OBSERVABLE_SUGGEST_WINDOW    "Google Japanese Input Suggestion Candidate Window"
     IDS_CANDIDATE_WINDOW             "Google Japanese Input Candidate Window"
 #else
-    IDS_UNOBSERVABLE_SUGGEST_WINDOW  "Mozc Suggestion Window"
-    IDS_OBSERVABLE_SUGGEST_WINDOW    "Mozc Suggestion Candidate Window"
-    IDS_CANDIDATE_WINDOW             "Mozc Candidate Window"
+    IDS_UNOBSERVABLE_SUGGEST_WINDOW  "mozc-ko Suggestion Window"
+    IDS_OBSERVABLE_SUGGEST_WINDOW    "mozc-ko Suggestion Candidate Window"
+    IDS_CANDIDATE_WINDOW             "mozc-ko Candidate Window"
 #endif
 END
 

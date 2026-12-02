@@ -228,6 +228,50 @@ TipInputModeManager::Action TipInputModeManager::OnSetFocus(
   return kDoNothing;
 }
 
+bool TipInputModeManager::AllowsKoreanInput(
+    absl::Span<const InputScope> input_scopes) {
+  for (InputScope scope : input_scopes) {
+    switch (scope) {
+      case IS_URL:
+      case IS_EMAIL_USERNAME:
+      case IS_EMAIL_SMTPEMAILADDRESS:
+      case IS_DIGITS:
+      case IS_NUMBER:
+      case IS_NUMBER_FULLWIDTH:
+      case IS_PASSWORD:
+      case IS_NUMERIC_PASSWORD:
+      case IS_NUMERIC_PIN:
+      case IS_ALPHANUMERIC_PIN:
+      case IS_ALPHANUMERIC_PIN_SET:
+      case IS_TELEPHONE_FULLTELEPHONENUMBER:
+      case IS_TELEPHONE_COUNTRYCODE:
+      case IS_TELEPHONE_AREACODE:
+      case IS_TELEPHONE_LOCALNUMBER:
+      case IS_TIME_FULLTIME:
+      case IS_TIME_HOUR:
+      case IS_TIME_MINORSEC:
+      case IS_ALPHANUMERIC_HALFWIDTH:
+      case IS_ALPHANUMERIC_FULLWIDTH:
+        return false;
+      default:
+        break;
+    }
+  }
+  return true;
+}
+
+TipInputModeManager::Action TipInputModeManager::OnChangeKoreanOpenClose(
+    bool open) {
+  tsf_state_.open_close = open;
+  const bool effective = open && AllowsKoreanInput(input_scope_);
+  if (mozc_state_.open_close == effective) {
+    return kDoNothing;
+  }
+  mozc_state_.open_close = effective;
+  indicator_visibility_tracker_.OnChangeInputMode();
+  return kUpdateUI;
+}
+
 TipInputModeManager::Action TipInputModeManager::OnChangeOpenClose(
     bool new_open_close_mode) {
   const bool prev_open = mozc_state_.open_close;  // effective on/off

@@ -57,8 +57,8 @@
     http://msdn.microsoft.com/en-us/library/aa367850.aspx.
     So we change the product ID for every new version.
   -->
-  <Package Name="Mozc" Language="1041" Codepage="932" Version="$(var.MozcVersion)" Manufacturer="Google LLC" UpgradeCode="$(var.UpgradeCode)" InstallerVersion="500">
-    <SummaryInformation Keywords="Installer" Description="Mozc インストーラー" Manufacturer="Google LLC" Codepage="932" />
+  <Package Name="mozc-ko" Language="1041" Codepage="932" Version="$(var.MozcVersion)" Manufacturer="mozc-ko contributors" UpgradeCode="$(var.UpgradeCode)" InstallerVersion="500">
+    <SummaryInformation Keywords="Installer" Description="mozc-ko インストーラー" Manufacturer="mozc-ko contributors" Codepage="932" />
 
     <!--
        While obtaining the OS build number from the registry does not seem to be officially
@@ -101,11 +101,11 @@
     <Property Id="OS_BUILD_NUMBER" Secure="yes">
       <RegistrySearch Id="CurrentBuildNumberValue" Type="raw" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" />
     </Property>
-    <Launch Condition="(OS_BUILD_NUMBER AND (OS_BUILD_NUMBER &gt;= 17763)) OR (REMOVE=&quot;ALL&quot;)" Message="Mozc をインストールするには Windows 10 1809 以降にアップグレードする必要があります。" />
+    <Launch Condition="(OS_BUILD_NUMBER AND (OS_BUILD_NUMBER &gt;= 17763)) OR (REMOVE=&quot;ALL&quot;)" Message="mozc-ko をインストールするには Windows 10 1809 以降にアップグレードする必要があります。" />
 
     <!-- Check if the user have the administrative privileges. -->
-    <Launch Condition="Privileged" Message="Mozc をインストールするには管理者権限が必要です。" />
-    <Media Id="1" Cabinet="Mozc.cab" EmbedCab="yes" CompressionLevel="high" />
+    <Launch Condition="Privileged" Message="mozc-ko をインストールするには管理者権限が必要です。" />
+    <Media Id="1" Cabinet="mozc-ko.cab" EmbedCab="yes" CompressionLevel="high" />
 
     <?if $(var.MozcTIP64ArmPath) == "" and $(var.MozcTIP64XPath) == "" and $(var.MozcUniversalInstaller) == "" ?>
       <!--
@@ -136,10 +136,10 @@
     </Upgrade>
 
     <UI>
-      <Error Id="4000" Message="新しいバージョンの Mozc が既にインストールされています。" />
+      <Error Id="4000" Message="新しいバージョンの mozc-ko が既にインストールされています。" />
     </UI>
 
-    <Feature Id="MozcInstall" Title="Mozc" Level="1">
+    <Feature Id="MozcInstall" Title="mozc-ko" Level="1">
       <ComponentRef Id="MozcTIP32" />
       <ComponentRef Id="MozcTIP64" />
       <?if $(var.MozcTIP64ArmPath) != "" and $(var.MozcTIP64XPath) != "" ?>
@@ -167,8 +167,6 @@
         <ComponentRef Id="QtWidgetsdDll" />
         <ComponentRef Id="QWindowsdDll" />
       <?endif?>
-      <ComponentRef Id="SysProcs" />
-      <ComponentRef Id="PrelaunchProcesses" />
       <ComponentRef Id="CreditsEn" />
     </Feature>
 
@@ -176,11 +174,13 @@
 
     <CustomAction Id="RegisterTIP64" DllEntry="RegisterTIP" Execute="deferred" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="RegisterTIPRollback64" DllEntry="RegisterTIPRollback" Execute="rollback" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
-    <CustomAction Id="UnregisterTIP64" DllEntry="UnregisterTIP" Execute="deferred" Impersonate="no" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="UnregisterTIP64" DllEntry="UnregisterTIP" Execute="deferred" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="UnregisterTIPRollback64" DllEntry="UnregisterTIPRollback" Execute="rollback" Impersonate="no" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="EnsureAllApplicationPackagesPermisssions" DllEntry="EnsureAllApplicationPackagesPermisssions" Execute="deferred" Impersonate="no" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="ShutdownServer" DllEntry="ShutdownServer" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
-    <CustomAction Id="RestoreUserIMEEnvironment" DllEntry="RestoreUserIMEEnvironment" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="RestoreUserIMEEnvironment" DllEntry="RestoreUserIMEEnvironment" Execute="commit" Impersonate="yes" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="RestoreUserIMEEnvironmentRollback" DllEntry="RestoreUserIMEEnvironmentRollback" Execute="rollback" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="PrepareUserIMEEnvironment" DllEntry="PrepareUserIMEEnvironment" Impersonate="yes" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="InitialInstallation" DllEntry="InitialInstallation" Execute="deferred" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="InitialInstallationCommit" DllEntry="InitialInstallationCommit" Execute="commit" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="EnableTipProfile" DllEntry="EnableTipProfile" Execute="commit" Impersonate="yes" BinaryRef="mozc_installer_helper.dll" />
@@ -197,10 +197,13 @@
       <Custom Action="SaveCustomActionData" Before="StopServices" Condition="(NOT (REMOVE=&quot;ALL&quot;))" />
       <StopServices />
       <DeleteServices />
-      <Custom Action="RestoreUserIMEEnvironment" After="DeleteServices" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
-      <!-- This action invoked only when removal of the old product failed. -->
-      <Custom Action="UnregisterTIPRollback64" After="RestoreUserIMEEnvironment" Condition="(REMOVE=&quot;ALL&quot;) AND UPGRADINGPRODUCTCODE AND (VersionNT64)" />
-      <Custom Action="UnregisterTIP64" After="UnregisterTIPRollback64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <!-- In reverse order, restore removed files before registering the TIP. -->
+      <Custom Action="PrepareUserIMEEnvironment" Before="RestoreUserIMEEnvironmentRollback" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <Custom Action="RestoreUserIMEEnvironmentRollback" Before="UnregisterTIPRollback64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <Custom Action="UnregisterTIPRollback64" Before="UnregisterTIP64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <Custom Action="UnregisterTIP64" Before="RemoveFiles" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <!-- Change the invoking user's input list only when removal commits. -->
+      <Custom Action="RestoreUserIMEEnvironment" Before="InstallFinalize" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
       <!--
         The InstallValidate action notifies the user
         if mozc_server.exe and mozc_renderer.exe
@@ -241,7 +244,7 @@
     </InstallExecuteSequence>
 
     <StandardDirectory Id="ProgramFilesFolder">
-      <Directory Id="MozcDir" Name="Mozc">
+      <Directory Id="MozcDir" Name="mozc-ko">
         <Component Id="MozcConverter">
           <File Id="mozc_server.exe" Name="mozc_server.exe" DiskId="1" Checksum="yes" Source="$(var.MozcServer64Path)" Vital="yes" />
         </Component>
@@ -260,7 +263,7 @@
             |mozc::kMozcCacheServiceName| defined in base/const.h.
             TODO(yukawa): Share these parameters. http://b/2357270
           -->
-          <ServiceInstall Id="MozcCacheService" Name="MozcCacheService" DisplayName="@[#mozc_cache_service.exe],-100" Description="@[#mozc_cache_service.exe],-101" Type="ownProcess" Start="auto" ErrorControl="normal" />
+          <ServiceInstall Id="MozcCacheService" Name="MozcKoCacheService" DisplayName="@[#mozc_cache_service.exe],-100" Description="@[#mozc_cache_service.exe],-101" Type="ownProcess" Start="demand" ErrorControl="normal" />
           <!--
             The following entry which stops our cache service both on
             installation and uninstallation should be the first entry in
@@ -268,7 +271,7 @@
             recognise that the specified service will be stopped during the
             instalaltion.  See http://b/2440272 for details.
           -->
-          <ServiceControl Id="StopMozcCacheService" Name="MozcCacheService" Stop="both" Remove="uninstall" Wait="yes" />
+          <ServiceControl Id="StopMozcCacheService" Name="MozcKoCacheService" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
         <Component Id="MozcTIP32" Permanent="no" Bitness="always32">
           <File Id="mozc_tip32.dll" Name="mozc_tip32.dll" DiskId="1" Checksum="yes" Source="$(var.MozcTIP32Path)" Vital="yes" />
@@ -364,22 +367,5 @@
       </Directory>
     </StandardDirectory>
 
-    <!--
-      Write registry keys to make sure mozc_server.exe and
-      mozc_renderer.exe exit when a user logoff via remote desctop
-      connection.
-    -->
-    <Component Id="SysProcs" Directory="TARGETDIR">
-      <RegistryValue Id="SysProcsMozcConverter" Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\Terminal Server\SysProcs" Name="mozc_server.exe" Value="0" Action="write" Type="integer" />
-      <RegistryValue Id="SysProcsMozcRenderer" Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\Terminal Server\SysProcs" Name="mozc_renderer.exe" Value="0" Action="write" Type="integer" />
-    </Component>
-
-    <!--
-      Write a registry key to launch mozc_server.exe and
-      mozc_renderer.exe automatically after user logon.
-    -->
-    <Component Id="PrelaunchProcesses" Directory="TARGETDIR">
-      <RegistryValue Id="RunBroker" Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Mozc Prelauncher" Action="write" Type="string" Value="&quot;[MozcDir]mozc_broker.exe&quot; --mode=prelaunch_processes" />
-    </Component>
   </Package>
 </Wix>

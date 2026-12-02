@@ -30,12 +30,19 @@
 #ifndef MOZC_WIN32_TIP_TIP_PRIVATE_CONTEXT_H_
 #define MOZC_WIN32_TIP_TIP_PRIVATE_CONTEXT_H_
 
+#include <msctf.h>
+#include <wil/com.h>
 #include <windows.h>
 
+#include <array>
+#include <cstdint>
+#include <deque>
 #include <memory>
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_edit.h"
+#include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -47,6 +54,58 @@ namespace win32 {
 namespace tsf {
 
 class TipUiElementManager;
+
+struct KoreanNativeKey {
+  enum class Action { kKey, kClose, kSetMode, kModeChanged };
+  KoreanSession::Key key{KoreanSession::Key::Kind::kModifier};
+  HWND window = nullptr;
+  WPARAM wparam = 0;
+  LPARAM lparam = 0;
+  int32_t focus_revision = 0;
+  uint64_t input_revision = 0;
+  bool open = false;
+  Action action = Action::kKey;
+  std::array<BYTE, 256> keyboard{};
+  bool keyboard_valid = false;
+  KoreanEditAttempts attempts;
+  bool consumed = false;
+};
+
+struct KoreanContextState {
+  explicit KoreanContextState(KoreanLayout layout) : session(layout) {}
+
+  void AbandonEdit() {
+    edit.reset();
+    preedit_start.reset();
+    pending_caret.reset();
+    last_caret.reset();
+    session.Reset();
+    // Keep the identity only for a later EndComposition. Its visible text
+    // belongs to the host and must never be replaced by a new syllable.
+    abandoned = !!composition;
+    close = {};
+  }
+
+  KoreanSession session;
+  wil::com_ptr_nothrow<ITfComposition> composition;
+  wil::com_ptr_nothrow<ITfComposition> ended_during_start;
+  wil::com_ptr_nothrow<ITfRange> preedit_start;
+  wil::com_ptr_nothrow<ITfRange> last_caret;
+  wil::com_ptr_nothrow<ITfRange> pending_caret;
+  std::shared_ptr<KoreanEdit> edit;
+  std::deque<KoreanNativeKey> keys;
+  uint64_t revision = 0;
+  uint64_t input_revision = 0;
+  bool editing = false;
+  bool starting = false;
+  bool ending = false;
+  KoreanCloseRequest close;
+  bool key_requested = false;
+  bool replay_pending = false;
+  bool retired = false;
+  bool changing_mode = false;
+  bool abandoned = false;
+};
 
 class TipPrivateContext {
  public:
@@ -61,6 +120,9 @@ class TipPrivateContext {
   SurrogatePairObserver* GetSurrogatePairObserver();
   TipUiElementManager* GetUiElementManager();
   VKBackBasedDeleter* GetDeleter();
+
+  std::shared_ptr<KoreanContextState> korean_state() const;
+  bool right_alt_toggles() const;
 
   const commands::Output& last_output() const;
   commands::Output* mutable_last_output();

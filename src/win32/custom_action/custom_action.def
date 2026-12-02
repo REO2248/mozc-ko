@@ -1,4 +1,5 @@
 EXPORTS
+    PrepareUserIMEEnvironment
     EnsureAllApplicationPackagesPermisssions
     RegisterTIP
     RegisterTIPRollback
@@ -7,6 +8,7 @@ EXPORTS
     OpenUninstallSurveyPage
     ShutdownServer
     RestoreUserIMEEnvironment
+    RestoreUserIMEEnvironmentRollback
     HideCancelButton
     SaveCustomActionData
     RestoreServiceState

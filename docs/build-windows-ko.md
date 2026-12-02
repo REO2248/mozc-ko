@@ -4,6 +4,10 @@
 未改変のフォーク(`022575cac`)を開発機の Windows でビルドした記録。
 CI は使わず、この手順を手元で再現する前提。
 
+M2 以降も同じビルドコマンドを使う。成果物名は
+`src/bazel-bin/win32/installer/mozc-ko.msi`。
+インストールと実機確認は [Windows 版のインストール](install-ko.md) を参照。
+
 ## 結果
 
 - 成功: `bazelisk build package --config release_build`
@@ -44,8 +48,6 @@ bazelisk build package --config release_build              # 約 10 分(クリ�
 ```
 
 PowerShell の場合は、`$env:PATH` から `anaconda3` を含むエントリを取り除いてから同じコマンドを実行する。
-
-インストールするには `python build_tools/open.py bazel-bin/win32/installer/Mozc64.msi` を実行する(今回は未実施)。
 
 ## 所要時間(今回の実測)
 
