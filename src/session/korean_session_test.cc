@@ -266,7 +266,7 @@ Key Number(uint8_t index) {
           .candidate_number = index};
 }
 
-class KoreanHanjaTest : public ::testing::Test {
+class KoreanHanjaTest : public testing::TestWithTempUserProfile {
  protected:
   static std::string Read(const char* path) {
     namespace runfiles = rules_cc::cc::runfiles;
@@ -481,8 +481,27 @@ TEST_F(KoreanHanjaTest, LayoutPendingEnterAndSpaceCommitOriginalHangul) {
 TEST_F(KoreanHanjaTest, LayoutReappearingEnablesCandidatesAfterNewRequest) {
   TypeHak();
   Open("학");
+  ASSERT_TRUE(session.DiscardStaleHanja(false));
+  Open("학");
   ASSERT_FALSE(session.DiscardStaleHanja(true));
   EXPECT_TRUE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+}
+
+TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
+  auto snapshot = hanja::History::Load();
+  ASSERT_TRUE(snapshot.Save({{"학", "學"}}));
+  request.history = std::make_shared<hanja::History>(hanja::History::Load());
+  Open("학교");
+  Open({});
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_EQ(session.candidates()->front().text, "學");
+  EXPECT_TRUE(session.SendKey(Number(0), true).hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "교");
+
+  ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_TRUE(session.DiscardStaleHanja(true));
+  EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+  EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
 }
 
 using HanjaHistoryTest = testing::TestWithTempUserProfile;
