@@ -225,9 +225,10 @@ TEST(PredictorModelTest, RejectsMalformedModels) {
 TEST(PredictorModelTest, BundledModelProducesCandidates) {
   const auto predictor = Predictor::FromModel(bundled);
   ASSERT_NE(predictor, nullptr);
-  EXPECT_FALSE(predictor->Complete("하ㄱ", kStandard, kNow).empty());
-  EXPECT_EQ(predictor->NextAfterSpace("학교에", kStandard, kNow, 1),
-            (std::vector<std::string>{"가요"}));
+  EXPECT_EQ(predictor->Complete("확인", kStandard, kNow, 3),
+            (std::vector<std::string>{"확인해", "확인할", "확인하고"}));
+  EXPECT_EQ(predictor->NextAfterSpace("다음", kStandard, kNow, 1),
+            (std::vector<std::string>{"날"}));
 }
 
 TEST(PredictorModelTest, DistributionOutputContainsTheCompleteNotice) {

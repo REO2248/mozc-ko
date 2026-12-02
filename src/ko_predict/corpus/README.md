@@ -1,8 +1,8 @@
 # Korean prediction corpus
 
-The corpus produces an opt-in candidate for the `src/ko_predict` predictor. The existing `//ko_predict:data` build still produces the seed-based bundle. The candidate uses the existing KOP1 model generator and embeds its own NOTICE in the KPB1 envelope.
+The corpus builds a candidate for the `src/ko_predict` predictor. The reviewed build with CC0, Tatoeba and KOGL Type 1 is bundled by `//ko_predict:data`. The bundle uses the KOP1 model format and embeds the redistribution NOTICE in the KPB1 envelope.
 
-The candidate build now reads the [individually written CC0 batches](cc0/authored/README.md). The draft is below the required size. Running the build currently produces an acceptance report and exits with status 1. The earlier combinatorial corpus can be measured with `--audit-legacy-cc0`.
+The candidate build reads the [individually written CC0 batches](cc0/authored/README.md). The earlier combinatorial corpus can be measured with `--audit-legacy-cc0`.
 
 ## Build and check
 
@@ -15,7 +15,9 @@ python src/ko_predict/corpus/build_candidate.py --with-kogl --output corpus-cand
 python src/ko_predict/corpus/build_candidate.py --cc0-only --output corpus-candidate-cc0
 ```
 
-The outputs include source-specific UTF-8 text, corresponding per-line `*.provenance.jsonl`, held-out Tatoeba rows, a `NOTICE`, `report.json` and `korean_prediction_candidate.bin`. Recognized Hangul words contribute to the model. Punctuation and numeric or other non-Hangul tokens break bigram adjacency. The candidate requires at least five occurrences across at least three scenario, author or work groups for each word or pair. A group can contribute its observations to one split. The model is optional pending owner review.
+The outputs include source-specific UTF-8 text, corresponding per-line `*.provenance.jsonl`, held-out Tatoeba rows, a `NOTICE`, `report.json` and `korean_prediction_candidate.bin`. Recognized Hangul words contribute to the model. Punctuation and numeric or other non-Hangul tokens break bigram adjacency. The candidate requires at least five occurrences across at least three domain, author or work groups for each word or pair. A group can contribute its observations to one split.
+
+To refresh the bundled model after reviewing a successful `--with-kogl` build, copy `korean_prediction_candidate.bin` to `src/ko_predict/korean_prediction_bundle.bin` and `NOTICE` to `src/ko_predict/data/NOTICE`. The report compares the candidate with the original seed and records the bundle's SHA-256.
 
 The build fails on any flagged corpus or model entry. The checker looks for listed names and Korean name shapes next to titles or honorifics, school and grade combinations, email and account markers, phone and resident numbers, addresses, profanity, sensitive context in external text, suspicious whitespace, punctuation placement, unsupported characters, exact normalized duplicates and one-token edits in longer sentences. Detection uses raw and normalized views where appropriate. Raw reports include counts by reason and candidate reports also include affected line numbers. Review the retained external rows and generated candidate vocabulary alongside these heuristic checks. Name coverage is limited and the spacing checks cover selected patterns. The checker supports a configurable threshold for standalone audits.
 
@@ -36,4 +38,4 @@ python src/ko_predict/corpus/import_sources.py kogl --snapshots /path/to/snapsho
 - **KOGL Type 1**, optional. The selection uses four paragraphs or sentences of policy text from the two named government policy news pages. The extractor checks the licence marker and rejects a page with additional AI terms. The allowlist keeps relevant editorial body text. Each record includes its article, paragraph and sentence identifiers plus the agency, date, title and URL. Photographs, captions, third-party quotes, attachments and contacts are excluded. [KOGL Type 1 terms](https://www.kogl.or.kr/info/licenseType1.do)
 - **CC0 1.0**, original Korean training and spacing text. See the [production notes and notice](cc0/README.md).
 
-The owner should verify the CC0 dedication for any rights in the original dataset, attribution and downstream redistribution of the surface-form bundle, the retained Tatoeba rows' provenance, and the optional KOGL article terms before approving distribution. A Korean-language reviewer should check the full generated set, especially context fit and spacing, and review prediction quality with independently authored text across more domains.
+Before public redistribution, verify the CC0 dedication, the retained Tatoeba rows' provenance and attribution, and the terms for downstream distribution of the selected KOGL articles. Korean-language review of context and spacing, and evaluation with independent input across more domains, remain open.

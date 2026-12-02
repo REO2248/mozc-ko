@@ -1,14 +1,74 @@
-mozc-ko Korean prediction seed, version 1
-
-The everyday Korean examples in seed.txt were written from scratch by Codex
-for mozc-ko. The examples and the generated model are dedicated to the public
-domain under CC0 1.0 Universal.
+Original Korean text for mozc-ko
+CC0 1.0 Universal
 https://creativecommons.org/publicdomain/zero/1.0/
 
-This small seed is a placeholder for development and integration. Its counts
-reflect authored examples and do not estimate natural language frequencies.
-The model contains modern Hangul surface forms and pruned word-pair counts
-derived solely from seed.txt.
+To the extent any contributor holds rights in this corpus text,
+they dedicate them to the public domain under CC0 1.0 Universal.
+The domain sentences and annotated spacing examples were written individually
+for mozc-ko with AI assistance. They describe generic or fictional situations.
 
-seed.txt SHA-256:
-34a17909d25b073e536ac767d36fffec28044e4d2a957694fc9953dea4de1e8a
+Tatoeba Korean sentences. CC BY 2.0 France.
+https://creativecommons.org/licenses/by/2.0/fr/
+https://tatoeba.org/en/terms_of_use
+Selected and normalized to NFC and single spaces, filtered, deduplicated and aggregated into pruned surface-form statistics.
+
+3706310 | rainbow4us | https://tatoeba.org/en/sentences/show/3706310
+3718251 | ssuss32 | https://tatoeba.org/en/sentences/show/3718251
+3718270 | rainbow4us | https://tatoeba.org/en/sentences/show/3718270
+3718289 | ssuss32 | https://tatoeba.org/en/sentences/show/3718289
+3718316 | ssuss32 | https://tatoeba.org/en/sentences/show/3718316
+3718354 | rainbow4us | https://tatoeba.org/en/sentences/show/3718354
+3718357 | rainbow4us | https://tatoeba.org/en/sentences/show/3718357
+4710350 | rainbow4us | https://tatoeba.org/en/sentences/show/4710350
+4710351 | rainbow4us | https://tatoeba.org/en/sentences/show/4710351
+4737471 | rainbow4us | https://tatoeba.org/en/sentences/show/4737471
+4737472 | rainbow4us | https://tatoeba.org/en/sentences/show/4737472
+4952644 | rainbow4us | https://tatoeba.org/en/sentences/show/4952644
+6960364 | H_Liliom | https://tatoeba.org/en/sentences/show/6960364
+6961411 | H_Liliom | https://tatoeba.org/en/sentences/show/6961411
+6961443 | H_Liliom | https://tatoeba.org/en/sentences/show/6961443
+6963475 | H_Liliom | https://tatoeba.org/en/sentences/show/6963475
+6963487 | H_Liliom | https://tatoeba.org/en/sentences/show/6963487
+6963492 | H_Liliom | https://tatoeba.org/en/sentences/show/6963492
+6963496 | H_Liliom | https://tatoeba.org/en/sentences/show/6963496
+6963506 | H_Liliom | https://tatoeba.org/en/sentences/show/6963506
+8366738 | Eunhee | https://tatoeba.org/en/sentences/show/8366738
+8382873 | Eunhee | https://tatoeba.org/en/sentences/show/8382873
+10572150 | ssuss32 | https://tatoeba.org/en/sentences/show/10572150
+10572153 | ssuss32 | https://tatoeba.org/en/sentences/show/10572153
+10572155 | ssuss32 | https://tatoeba.org/en/sentences/show/10572155
+10572158 | ssuss32 | https://tatoeba.org/en/sentences/show/10572158
+13113716 | LeeSooHa | https://tatoeba.org/en/sentences/show/13113716
+13146473 | atitarev | https://tatoeba.org/en/sentences/show/13146473
+13147191 | atitarev | https://tatoeba.org/en/sentences/show/13147191
+13147201 | atitarev | https://tatoeba.org/en/sentences/show/13147201
+13147212 | atitarev | https://tatoeba.org/en/sentences/show/13147212
+13187817 | atitarev | https://tatoeba.org/en/sentences/show/13187817
+13199374 | atitarev | https://tatoeba.org/en/sentences/show/13199374
+13244038 | atitarev | https://tatoeba.org/en/sentences/show/13244038
+13244041 | atitarev | https://tatoeba.org/en/sentences/show/13244041
+13512824 | LeviHighway | https://tatoeba.org/en/sentences/show/13512824
+13512843 | LeviHighway | https://tatoeba.org/en/sentences/show/13512843
+13515276 | LeviHighway | https://tatoeba.org/en/sentences/show/13515276
+13515316 | LeviHighway | https://tatoeba.org/en/sentences/show/13515316
+13515515 | LeviHighway | https://tatoeba.org/en/sentences/show/13515515
+13515522 | LeviHighway | https://tatoeba.org/en/sentences/show/13515522
+13515545 | LeviHighway | https://tatoeba.org/en/sentences/show/13515545
+13516611 | LeviHighway | https://tatoeba.org/en/sentences/show/13516611
+13516613 | LeviHighway | https://tatoeba.org/en/sentences/show/13516613
+13516987 | LeviHighway | https://tatoeba.org/en/sentences/show/13516987
+13525905 | LeviHighway | https://tatoeba.org/en/sentences/show/13525905
+13562252 | LeviHighway | https://tatoeba.org/en/sentences/show/13562252
+13562256 | LeviHighway | https://tatoeba.org/en/sentences/show/13562256
+13562261 | LeviHighway | https://tatoeba.org/en/sentences/show/13562261
+13562262 | LeviHighway | https://tatoeba.org/en/sentences/show/13562262
+13948189 | LeviHighway | https://tatoeba.org/en/sentences/show/13948189
+13993034 | Ldyhippo | https://tatoeba.org/en/sentences/show/13993034
+14083553 | ninefi | https://tatoeba.org/en/sentences/show/14083553
+14110584 | Ldyhippo | https://tatoeba.org/en/sentences/show/14110584
+
+KOGL Type 1. https://www.kogl.or.kr/info/licenseType1.do
+Normalized, selected, filtered, deduplicated and aggregated into pruned surface-form statistics.
+
+대한민국 정책브리핑 (2017), 올해 도서관 예산 1조원…국민 1인당 장서 2.1권. https://www.korea.kr/news/policyNewsView.do?newsId=148832818
+대한민국 정책브리핑 (2024), 지난해 공공도서관 이용자 2억 200명…전년 대비 14.5%↑. https://www.korea.kr/news/policyNewsView.do?newsId=148932326

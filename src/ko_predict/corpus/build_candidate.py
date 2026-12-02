@@ -9,7 +9,7 @@ import re
 import struct
 import sys
 
-from check_corpus import Checker, Deduplicator, audit
+from check_corpus import Checker, Deduplicator, audit, check_spacing_cases
 from diversity import diversity, diversity_failures
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -70,28 +70,6 @@ def authored_rows(root):
         for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             yield {"text": line, "id": f"{path.stem}/{i}", "group": path.stem,
                    "license": CC0, "source": "cc0", "split": "train"}
-
-
-def check_spacing_cases(path, checker, seen):
-    hits = []
-    rules = Counter()
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for number, entry in enumerate(lines, 1):
-        fields = entry.split("\t")
-        if len(fields) != 3 or fields[0] not in {"41", "42", "43", "44", "45", "46", "47"}:
-            hits.append({"line": number, "categories": ["rule_annotation"]})
-            continue
-        rule, target, sentence = fields
-        issues = checker.issues(sentence)
-        if not target or target not in sentence:
-            issues.add("annotation_target")
-        if not issues and not seen.add(sentence):
-            issues.add("duplicate")
-        if issues:
-            hits.append({"line": number, "categories": sorted(issues)})
-        else:
-            rules[rule] += 1
-    return {"lines": len(lines), "valid_cases": sum(rules.values()), "rules": dict(rules), "hits": hits}
 
 
 def check_rows(rows, checker):
@@ -299,7 +277,7 @@ def main():
     auxiliary = [HERE / "cc0" / "evaluation.txt"]
     spacing = {"valid_cases": 0, "hits": []}
     if authored:
-        spacing = check_spacing_cases(authored / "spacing.tsv", checker, seen)
+        spacing = check_spacing_cases(authored, checker, seen)
     else:
         auxiliary.append(HERE / "cc0" / "spacing.txt")
     reports = audit(auxiliary, checker, seen)

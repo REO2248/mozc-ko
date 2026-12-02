@@ -9,10 +9,10 @@ import tempfile
 import unittest
 
 from build_candidate import (
-    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows, check_spacing_cases,
+    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows,
     decode_model, make_notice, pruned_counts,
 )
-from check_corpus import Checker, Deduplicator, audit, normalize
+from check_corpus import Checker, Deduplicator, audit, check_spacing_cases, normalize
 from diversity import diversity, diversity_failures
 from import_sources import kogl_candidates, replay, tatoeba_candidates, verify
 
@@ -91,10 +91,15 @@ class PipelineTest(unittest.TestCase):
                 "43\t세 장\t종이 두 장을 꺼냈어요.\n"
                 "41\t어제\t어제 남은 도구를 쓸 수 있어요.\n"
                 "99\t오늘\t오늘 들어와요.\n", encoding="utf-8")
-            report = check_spacing_cases(path, Checker(), Deduplicator())
+            shard = path.parent / "spacing.d" / "g1.tsv"
+            shard.parent.mkdir()
+            shard.write_text("42\t쓸 수\t그 도구는 내일도 쓸 수 있대요.\n", encoding="utf-8")
+            report = check_spacing_cases(path.parent, Checker(), Deduplicator())
         self.assertEqual(report["rules"], {"42": 1})
         self.assertEqual([hit["categories"] for hit in report["hits"]],
-                         [["annotation_target"], ["duplicate"], ["rule_annotation"]])
+                         [["annotation_target"], ["duplicate"], ["rule_annotation"],
+                          ["duplicate_expression"]])
+        self.assertEqual(report["hits"][-1]["file"], "spacing.d/g1.tsv")
 
     def test_cc0_expansion_and_provenance(self):
         rows = list(cc0_rows())

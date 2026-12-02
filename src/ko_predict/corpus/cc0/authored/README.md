@@ -1,8 +1,8 @@
-# Individually written Korean corpus draft
+# Individually written Korean corpus
 
 The numbered UTF-8 files in `domains/` each cover one everyday or work domain. Each line was written independently. The records use fictional or generic situations and include casual messages, polite conversation and formal instructions. See [NOTICE](NOTICE) for the CC0 dedication.
 
-`spacing.tsv` stores the article number, the expression being tested, and the full corrected sentence as three tab-separated fields. Each expression has a specific spacing decision under Chapter 5 of the Korean orthography rules. The annotated sentences stay outside model training. [National Institute of Korean Language orthography rules](https://www.korean.go.kr/kornorms/regltn/popup/regltnNtfcView.do?ntfc_hist_no=1001&ntfc_no=6&regltn_code=0001)
+`spacing.tsv` and `spacing.d/*.tsv` store the article number, the expression being tested, and the full corrected sentence as three tab-separated fields. Each expression has a specific spacing decision under Chapter 5 of the Korean orthography rules. The checker reads `spacing.tsv` first, then the shards by filename, and rejects repeated normalized expressions across the full set. The annotated sentences stay outside model training. [National Institute of Korean Language orthography rules](https://www.korean.go.kr/kornorms/regltn/popup/regltnNtfcView.do?ntfc_hist_no=1001&ntfc_no=6&regltn_code=0001)
 
 ## Candidate requirements
 
@@ -14,4 +14,4 @@ From the repository root, write the report to a new directory.
 python src/ko_predict/corpus/build_candidate.py --output authored-review
 ```
 
-The current draft fails the volume gates. When more lines are added, proofread each batch for grammar, spacing and repeated wording before measuring again. Use `--expand-cc0` to write a flat training file from the reviewed batches. Passing the corpus checks permits an opt-in candidate bundle for review. The normal Bazel target continues to use the seed.
+See [the integration review](REVIEW.md) for corpus metrics and the comparison with the seed. Use `--expand-cc0` to write a flat training file from the reviewed batches.

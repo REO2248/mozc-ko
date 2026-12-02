@@ -132,18 +132,59 @@ def audit(paths, checker, seen=None):
     return files
 
 
+def check_spacing_cases(root, checker, seen):
+    hits = []
+    rules = Counter()
+    expressions = set()
+    line_count = 0
+    paths = [root / "spacing.tsv", *sorted((root / "spacing.d").glob("*.tsv"))]
+    for path in paths:
+        for number, entry in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            line_count += 1
+            fields = entry.split("\t")
+            if len(fields) != 3 or fields[0] not in {"41", "42", "43", "44", "45", "46", "47"}:
+                hits.append({"file": path.relative_to(root).as_posix(), "line": number,
+                             "categories": ["rule_annotation"]})
+                continue
+            rule, target, sentence = fields
+            issues = checker.issues(sentence)
+            expression = match_key(target)
+            if not expression or target not in sentence:
+                issues.add("annotation_target")
+            if expression in expressions:
+                issues.add("duplicate_expression")
+            if not issues and not seen.add(sentence):
+                issues.add("duplicate")
+            if issues:
+                hits.append({"file": path.relative_to(root).as_posix(), "line": number,
+                             "categories": sorted(issues)})
+            else:
+                rules[rule] += 1
+                expressions.add(expression)
+    return {"lines": line_count, "valid_cases": sum(rules.values()), "rules": dict(rules), "hits": hits}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", type=Path, nargs="+")
     parser.add_argument("--names", type=Path, default=HERE / "names.txt")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--max-hits", type=int, default=0)
+    parser.add_argument("--authored-spacing", type=Path,
+                        help="authored corpus directory containing annotated spacing cases")
     args = parser.parse_args()
     if args.max_hits < 0:
         parser.error("--max-hits must be nonnegative")
-    report = audit(args.files, Checker(args.names))
+    checker = Checker(args.names)
+    seen = Deduplicator()
+    report = audit(args.files, checker, seen)
+    hit_count = sum(f["flagged_lines"] for f in report)
+    if args.authored_spacing:
+        spacing = check_spacing_cases(args.authored_spacing, checker, seen)
+        hit_count += len(spacing["hits"])
+        report = {"files": report, "annotated_spacing": spacing}
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return int(sum(f["flagged_lines"] for f in report) > args.max_hits)
+    return int(hit_count > args.max_hits)
 
 
 if __name__ == "__main__":
