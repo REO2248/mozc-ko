@@ -1,5 +1,35 @@
 # Korean Hanja and symbol data
 
+## Noun spans and homophone ranking
+
+In Korean mode the conversion session uses the eojeol analysis from
+`//ko_morph:model`. A Hanja-marked noun becomes selectable when its reading
+has an exact dictionary entry. An unknown compound span can contribute
+multiple nouns when it has a unique split into known Hanja nouns. Repeated
+Hanja presses cycle the noun spans, the whole eojeol when available, and the
+individual syllables. A span choice changes its original byte range and
+preserves the surrounding Hangul.
+
+`context_examples.tsv` contains original CC0 sentences with a reading, its
+Hanja spelling, and a bracketed cue in a neighboring word. The ranker votes
+using the closest accessible Hangul word on either side, allowing a small
+set of Korean particle endings on the cue. It promotes a spelling only
+when it has a unique positive score. The ranker uses explicit selection
+history and then dictionary order for the other candidates. Neighbor words
+are used in memory for the conversion and only the reading and selected
+spelling are eligible for history.
+
+`//session:korean_session_test` evaluates exact first-noun byte boundaries
+and top-1/top-3 candidate accuracy on separately authored sentences in
+`session/testdata/hanja_holdout.tsv`. The baseline uses the same span
+analysis and unpersonalized dictionary order. The held-out sentences use
+both repeated cue words and new context. The results describe performance
+on this authored set.
+`//win32/tip:korean_tsf_test` measures warm key presses in a Windows TSF
+test host with a live text store and captured renderer commands.
+
+## Dictionary and symbol tables
+
 The `//hanja:dictionary` C++ library reads the two binaries built by
 `//hanja:data`. On Windows, follow the toolchain setup and PATH instructions in
 the [build recipe](../../docs/build-windows-ko.md). Run these commands from

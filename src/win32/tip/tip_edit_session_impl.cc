@@ -1944,13 +1944,17 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
   }
   if (output.hanja_commit) {
+    const auto committed = state->hanja_range;
+    if (output.hanja_commit->history && !output.hanja_commit->choices.empty() &&
+        HanjaHistoryLevel() == config::Config::DEFAULT_HISTORY &&
+        AllowsHanjaAt(committed.get(), cookie) && can_edit_hanja() &&
+        is_current()) {
+      output.hanja_commit->history->Save(output.hanja_commit->choices);
+    }
+    if (!is_current()) return S_OK;
     state->CancelHanja();
     state->CancelSuggestions();
     state->ClearCommittedPrefix();
-    if (output.hanja_commit->history && !output.hanja_commit->choices.empty() &&
-        HanjaHistoryLevel() == config::Config::DEFAULT_HISTORY) {
-      output.hanja_commit->history->Save(output.hanja_commit->choices);
-    }
     UpdateUI(service, context, cookie);
   } else if (!state->session.IsComposing()) {
     auto committed_range = std::move(state->committed_prefix_range);

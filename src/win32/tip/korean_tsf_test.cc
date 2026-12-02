@@ -976,7 +976,7 @@ TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
 TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
-  settings.set_history_learning_level(config::Config::NO_HISTORY);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
   config::ConfigHandler::SetConfig(settings);
 
   Type("gkrrydptj");
@@ -985,6 +985,9 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   ASSERT_EQ(store_->text, L"學校에서");
+  const auto history = hanja::History::Load();
+  EXPECT_EQ(history.Preferred("학교"), "學校");
+  EXPECT_TRUE(history.Preferred("학교에서").empty());
 
   store_->TypeNative(L' ');
   Type("gkrrydptj");
