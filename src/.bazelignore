@@ -1,1 +1,9 @@
-third_party/
+third_party/google_updater/
+third_party/llvm/
+third_party/msys64/
+third_party/ndk/
+third_party/ninja/
+third_party/qt/
+third_party/qt_host/
+third_party/qt_src/
+third_party/wix/

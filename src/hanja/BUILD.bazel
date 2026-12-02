@@ -1,0 +1,87 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+
+py_binary(
+    name = "build_tables",
+    srcs = ["build_tables.py"],
+)
+
+mozc_run_build_tool(
+    name = "hanja_data",
+    args = ["hanja"],
+    srcs = {"--input": ["//third_party/libhangul:data/hanja/hanja.txt"]},
+    outs = {"--output": "hanja.bin"},
+    tool = ":build_tables",
+)
+
+mozc_run_build_tool(
+    name = "symbol_data",
+    args = ["symbols"],
+    srcs = {"--input": ["//third_party/libhangul:data/hanja/mssymbol.txt"]},
+    outs = {"--output": "symbols.bin"},
+    tool = ":build_tables",
+)
+
+filegroup(
+    name = "data",
+    srcs = [
+        ":hanja_data",
+        ":symbol_data",
+        "//third_party/libhangul:NOTICE",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "dictionary",
+    srcs = ["dictionary.cc"],
+    hdrs = ["dictionary.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "dictionary_test",
+    size = "small",
+    srcs = [
+        "data_file.h",
+        "dictionary_test.cc",
+    ],
+    args = [
+        "$(rlocationpath :hanja_data)",
+        "$(rlocationpath :symbol_data)",
+    ],
+    data = [
+        ":hanja_data",
+        ":symbol_data",
+    ],
+    deps = [
+        ":dictionary",
+        "@com_google_googletest//:gtest",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+cc_binary(
+    name = "dictionary_benchmark",
+    testonly = True,
+    srcs = [
+        "data_file.h",
+        "dictionary_benchmark.cc",
+    ],
+    args = [
+        "$(rlocationpath :hanja_data)",
+        "$(rlocationpath :symbol_data)",
+    ],
+    data = [
+        ":hanja_data",
+        ":symbol_data",
+    ],
+    deps = [
+        ":dictionary",
+        "@google_benchmark//:benchmark",
+        "@rules_cc//cc/runfiles",
+    ],
+)
