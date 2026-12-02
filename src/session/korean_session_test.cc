@@ -123,7 +123,7 @@ TEST(KoreanSessionTest, ToggleAndHanjaWithoutData) {
   CheckStep(session, {{.kind = Kind::kToggle, .repeat = true}, "ㄱ"});
   CheckStep(session, {{Kind::kToggle}, "", "ㄱ", true, true, true});
   CheckStep(session, {Physical(0x13), "", "", false, false});
-  CheckStep(session, {{Kind::kHanja}, "", "", true, false});
+  CheckStep(session, {{Kind::kHanja}, "", "", false, false});
   CheckStep(session, {{Kind::kToggle}, "", "", true, false, true});
   CheckStep(session, {Physical(0x13, true), "ㄲ"});
 }
