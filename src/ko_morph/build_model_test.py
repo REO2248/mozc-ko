@@ -40,10 +40,11 @@ class BuildModelTest(unittest.TestCase):
       annotations.write_text('01 2 train | 학교!,에서:JKB\n', encoding='utf-8')
       with self.assertRaisesRegex(ValueError, 'surface differs'):
         read_annotations(annotations, self.pos, path)
-      annotations.write_text('01 1 train | 학교!\n01 2 test | 학교!\n',
-                             encoding='utf-8')
+      annotations.write_text('01 1 train | 학교!\n', encoding='utf-8')
+      second = path / 'second.txt'
+      second.write_text('01 2 test | 학교!\n', encoding='utf-8')
       with self.assertRaisesRegex(ValueError, 'duplicate sentence'):
-        read_annotations(annotations, self.pos)
+        read_annotations([annotations, second], self.pos)
 
   def test_backoff_and_direction(self):
     bigrams = Counter({('NNG', 'JKB'): 7, ('VV', 'EF'): 3})

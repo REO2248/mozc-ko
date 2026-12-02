@@ -91,7 +91,7 @@
 05 9 train | 완행!,을:JKO 반대! 방향!,으로:JKB 잘못:MAG 탔=타:VV+았:EP,어:EF,.:SF
 05 10 train | 다음 역!,에서:JKB 얼른:MAG 내리:VV,려다가:EC 문!,이:JKS 열리:VV,는:ETM 쪽,도:JX 헷갈려서=헷갈리:VV+어서:EC 통로!,를:JKO 두:MM 번:NNB,이나:JX 가로질렀=가로지르:VV+었:EP,어:EF,.:SF
 05 11 train | 차!,가:JKS 앞뒤,로:JKB 흔들릴=흔들리:VV+ㄹ:ETM 때,는:JX 짐,을:JKO 무릎,에:JKB 두:VV,시:EP,고:EC 정차!,한=하:XSV+ㄴ:ETM 다음,에:JKB 선반,에:JKB 올려=올리:VV+어:EC 주:VX,십시오:EF,.:SF
-05 12 train | 카드,를:JKO 댔=대:VV+었:EP,는데:EC,도:JX 단말기!,에서:JKB 소리,가:JKS 안:MAG 나:VV,면:EC 화면!,에:JKB 결제! 표시!,가:JKS 떴=뜨:VV+었:EP,는지:EC 확인!,해=하:XSV+아:EC 보세요=보:VX+시:EP+어요:EF,.:SF
+05 12 train | 카드,를:JKO 댔=대:VV+었:EP,는데:EC,도:JX 단말기!,에서:JKB 소리,가:JKS 안:MAG 나:VV,면:EC 화면!,에:JKB 결제! 표시!,가:JKS 떴=뜨:VV+었:EP,는지:EC 확인!,해=하:XSV+아:EC 보:VX,세요=시:EP+어요:EF,.:SF
 05 13 train | 퇴근길,엔=에:JKB+는:JX 골목,으로:JKB 빠질까=빠지:VV+ㄹ까:EF,?:SF
 05 14 train | 이번 달,부터:JX 토요일! 오전!,에:JKB,는:JX 버스,가:JKS 뜸:XR,해=하:XSA+아:EC,져서=지:VX+어서:EC 늦잠,을:JKO 자:VV,면:EC 시장! 문! 열:VV,기:ETN 전!,에:JKB 도착!,하:XSV,기:ETN 어렵:VA,습니다:EF,.:SF
 05 15 train | 열차! 문! 바로:MAG 앞,에:JKB 바퀴 달린=달리:VV+ㄴ:ETM 짐,을:JKO 세워=세우:VV+어:EC 두:VX,었:EP,더니:EC 내리:VV,려는:ETM 사람,과:JC 타:VV,려는:ETM 사람,이:JKS 동시!,에:JKB 멈춰=멈추:VV+어:EC 섰=서:VV+었:EP,어요:EF,.:SF

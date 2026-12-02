@@ -82,7 +82,7 @@
 21 13 train | 열람자!,로:JKB 등록!,된=되:XSV+ㄴ:ETM 계정!,만:JX 열=열:VV+ㄹ:ETM 수:NNB 있:VV,는:ETM 폴더,라=이:VCP+라:EC 외부!,에서:JKB 보:VV,려면:EC 사용!,하:XSV,실=시:EP+ㄹ:ETM 계정!,을:JKO 추가!,해=하:XSV+아:EC 달:VX,라고:EC 요청!,하:XSV,셔야=시:EP+어야:EC 합니다=하:VX+ㅂ니다:EF,.:SF
 21 14 train | 파일 이름,을:JKO 바꾸:VV,다가:EC 확장자!,까지:JX 지웠=지우:VV+었:EP,더니:EC 다른=다르:VA+ㄴ:ETM 기기!,에서:JKB 어떤:MM 프로그램,으로:JKB 열:VV,어야:EC 하:VX,는지:EC 자동!,으로:JKB 인식!,하:XSV,지:EC 못하:VX,더라:EF,.:SF
 21 15 train | 파일,이:JKS 너무:MAG 커서=크:VA+어서:EC 영상!,이:JKS 끊기:VV,는:ETM 줄:NNB 알:VV,았:EP,는데:EC 다른=다르:VA+ㄴ:ETM 사람,은:JX 같은=같:VA+은:ETM 파일,을:JKO 내려받:VV,아:EC 문제없이:MAG 봤=보:VV+았:EP,대요=다고:EC+하:VV+어요:EF,.:SF
-21 16 train | 한:MM 자리,인=이:VCP+ㄴ:ETM 월!,과:JC 일! 앞,에:JKB 0:SN,을:JKO 붙였=붙이:VV+었:EP,더니:EC 파일 이름,순:XSN,으로:JKB 정렬!,해도=하:XSV+아도:EC 날짜,순:XSN,으로:JKB 나와요=나오:VV+아요:EF,.:SF
+21 16 train | 한:MM 자리,인=이:VCP+ㄴ:ETM 월!:NNB,과:JC 일!:NNB 앞,에:JKB 0:SN,을:JKO 붙였=붙이:VV+었:EP,더니:EC 파일 이름,순:XSN,으로:JKB 정렬!,해도=하:XSV+아도:EC 날짜,순:XSN,으로:JKB 나와요=나오:VV+아요:EF,.:SF
 21 17 train | 검토! 의견!,만:JX 모:VV,아:EC 보:VX,려면:EC 본문! 대신! 오른쪽,의:JKG 댓글 목록!,을:JKO 펼쳐=펼치:VV+어:EC 주:VX,세요=시:EP+어요:EF,.:SF
 21 18 train | 문장! 중간!,에:JKB 글꼴,을:JKO 바꿨=바꾸:VV+었:EP,더니:EC 뒤,에:JKB 입력!,한=하:XSV+ㄴ:ETM 글,에:JKB,도:JX 적용!,돼서=되:XSV+어서:EC 그:MM 부분!,을:JKO 한꺼번에:MAG 선택!,해=하:XSV+아:EC 원래! 글꼴,로:JKB 돌렸=돌리:VV+었:EP,어:EF,.:SF
 21 19 train | 한동안 안:MAG 쓸=쓰:VV+ㄹ:ETM 자료!,를:JKO 외장! 드라이브,에:JKB 옮기:VV,고:EC,\u002C:SP 나중,에:JKB 찾:VV,기:ETN 쉽:VA,도록:EC 파일 목록!,에:JKB 드라이브 이름,을:JKO 적:VV,어:EC 뒀=두:VX+었:EP,습니다:EF,.:SF

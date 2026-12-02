@@ -12,7 +12,7 @@ py_binary(
 mozc_run_build_tool(
     name = "model",
     srcs = {
-        "--annotations": ["corpus/annotations.txt"],
+        "--annotations": ["corpus/annotations.txt"] + glob(["data/annotated/g*.txt"]),
         "--pos": ["pos.def"],
     },
     outs = {"--output": "morph.bin"},

@@ -19,9 +19,9 @@
 14 20 train | 여기:NP,서:JKB 왜:MAG 부호!,가:JKS 뒤집혀=뒤집히:VV+어:EF,?:SF
 14 21 train | 그림자,를:JKO 재:VV,러:EC 밖,에:JKB 나갔=나가:VV+았:EP,는데:EC 구름,이:JKS 몰려와서=몰려오:VV+아서:EC 앞,으로:JKB 삼십:NR 분!:NNB 동안 관찰!,을:JKO 계속!,할지=하:XSV+ㄹ지:EC 조!,별:XSN,로:JKB 정!,하:XSV,기:ETN,로:JKB 했=하:VV+였:EP,어요:EF,.:SF
 14 22 train | 높이,가:JKS 절반!,이:VCP,면:EC 모래,의:JKG 양!,도:JX 절반!,인=이:VCP+ㄴ:ETM 줄:NNB 알:VV,았:EP,는데:EC 밑면,이:JKS 얼마나:MAG 넓:VA,은지:EC,에:JKB 따라서=따르:VV+아서:EC,도:JX 달라지:VV,더라:EF,.:SF
-14 23 train | 분수!,의:JKG 뺄셈,에서:JKB,는:JX 통분!,한=하:XSV+ㄴ:ETM 뒤 분자!,만:JX 빼:VV,야:EC 하:VX,니까:EC 공통분모!,가:JKS 그대로,인지=이:VCP+ㄴ지:EC 확인!,해=하:XSV+아:EC 봐=보:VX+아:EF,.:SF
+14 23 train | 분수!,의:JKG 뺄셈,에서:JKB,는:JX 통분!,한=하:XSV+ㄴ:ETM 뒤 분자!,만:JX 빼:VV,야:EC 하:VX,니까:EC 공통분모!,가:JKS 그대로:NNG,인지=이:VCP+ㄴ지:EC 확인!,해=하:XSV+아:EC 봐=보:VX+아:EF,.:SF
 14 24 train | 평균!,이:JKS 비슷:XR,해도=하:XSA+아도:EC 점수!,가:JKS 흩어진=흩어지:VV+ㄴ:ETM 정도!,는:JX 다를=다르:VA+ㄹ:ETM 수:NNB 있:VV,다고:EC 해서=하:VV+아서:EC 모둠,별:XSN 점수!,를:JKO 그래프,에:JKB 점!,으로:JKB 찍:VV,어:EC 보:VX,았:EP,습니다:EF,.:SF
-14 25 train | 모르:VV,는:ETM 용어!,에:JKB 형광펜,만:JX 칠!,하:XSV,고:EC 넘기:VV,지:EC 말:VX,고:EC 뜻,을:JKO 찾:VV,아:EC 자기:NP 말,로:JKB 풀:VV,어:EC 적:VV,으세요:EF,.:SF
+14 25 train | 모르:VV,는:ETM 용어!,에:JKB 형광펜,만:JX 칠!,하:XSV,고:EC 넘기:VV,지:EC 말:VX,고:EC 뜻,을:JKO 찾:VV,아:EC 자기:NP 말,로:JKB 풀:VV,어:EC 적:VV,으세요=으시:EP+어요:EF,.:SF
 14 26 train | 대본!,에:JKB 있:VV,는:ETM 문장!,을:JKO 빠짐없이:MAG 외우:VV,려다:EC 보:VX,니:EC 한:MM 문장!,을:JKO 잊:VV,었:EP,을:ETM 때 나머지 내용!,도:JX 생각,이:JKS 안:MAG 났=나:VV+았:EP,어:EF,.:SF
 15 3 train | 토요일! 아침,에:JKB 출발!,하:XSV,기:ETN,로:JKB 한=하:VV+ㄴ:ETM 걸=것:NNB+을:JKO 일요일! 오후!,로:JKB 옮길=옮기:VV+ㄹ:ETM 수:NNB 있:VV,을까:EF,?:SF
 15 4 train | 회의록!,에:JKB,는:JX 날짜,만:JX 남:VV,아:EC 있:VX,어서:EC 당시!,에:JKB 몇:MM 시!:NNB,에:JKB 모였=모이:VV+었:EP,는지:EC 알:VV,기:ETN 어렵:VA,다:EF,.:SF
@@ -30,7 +30,7 @@
 15 7 train | 다다음 주!,쯤:XSN 빈=비:VV+ㄴ:ETM 시간!,이:JKS 생기:VV,면:EC 이야기,해=하:XSV+아:EF,.:SF
 15 8 train | 다섯:NR,째:XSN 목요일!,에:JKB,만:JX 여는=열:VV+는:ETM 행사!,라서=이:VCP+라서:EC 매달:MAG 열리:VV,지:EC,는:JX 않:VX,아요:EF,.:SF
 15 9 train | 달력,에서:JKB 한:MM 달 치:NNB 일정!,을:JKO 살펴보:VV,니:EC 평일!,보다:JKB 주말!,에:JKB 약속!,이:JKS 더:MAG 많:VA,았:EP,습니다:EF,.:SF 다음 달,부터:JX,는:JX 쉬:VV,는:ETM 날,에:JKB 약속!,을:JKO 줄이:VV,기:ETN,로:JKB 했=하:VV+였:EP,습니다:EF,.:SF
-15 10 train | 엊그제:MAG 잡:VV,은:ETM 일정! 그대로,야=이:VCP+야:EF,?:SF
+15 10 train | 엊그제:MAG 잡:VV,은:ETM 일정! 그대로:NNG,야=이:VCP+야:EF,?:SF
 15 11 train | 시작! 알림,을:JKO 너무:MAG 일찍:MAG 맞췄=맞추:VV+었:EP,나:EC 봐요=보:VX+아요:EF,.:SF 한창:MAG 씻:VV,고:EC 있:VX,는데:EC 휴대폰,이:JKS 울려서=울리:VV+어서:EC 알림,을:JKO 십:NR 분!:NNB 뒤,로:JKB 미뤘=미루:VV+었:EP,어요:EF,.:SF
 15 12 train | 새달 첫째:NR 날,부터:JX 점검!,을:JKO 시작!,하:XSV,더라도:EC 휴일!,에:JKB 작업!,하:XSV,지:EC 않:VX,으면:EC 열흘 안,에:JKB 끝나:VV,지:EC 않:VX,을:ETM 것:NNB,으로:JKB 보입니다=보이:VV+ㅂ니다:EF,.:SF
 15 13 train | 비,가:JKS 그치:VV,면:EC 가:VV,자고:EC,만:JX 해=하:VV+아:EC 둬서=두:VX+어서:EC 아침,부터:JX 서로:MAG 먼저:MAG 연락!,해=하:XSV+아:EC 오:VX,기:ETN,를:JKO 기다리:VV,고:EC 있:VX,었:EP,어:EF,.:SF
@@ -79,7 +79,7 @@
 17 8 train | 논의!,가:JKS 길:VA,어:EC,질=지:VX+ㄹ:ETM 수:NNB 있:VV,으니:EC 휴식! 시간!,과:JC 종료! 시각!,을:JKO 미리:MAG 정!,해=하:XSV+아:EC 둡시다=두:VX+ㅂ시다:EF,.:SF
 17 9 train | 자료!,만:JX 읽:VV,으면:EC 되:VV,는:ETM 안건!,의:JKG 설명! 시간!,은:JX 줄이:VV,고:EC 결정!,을:JKO 내려야=내리:VV+어야:EC 하:VX,는:ETM 안건!,에:JKB,는:JX 질문! 시간!,을:JKO 넉넉:XR,히:XSM 배정!,했=하:XSV+였:EP,습니다:EF,.:SF
 17 10 train | 누가=누구:NP+가:JKS 화면! 공유!,해=하:XSV+아:EF,?:SF
-17 11 train | 멀리:MAG 앉:VV,으신=으시:EP+ㄴ:ETM 분:NNB,이:JKS 숫자,가:JKS 안:MAG 보인다고=보이:VV+ㄴ다고:EC 하:VV,시:EP,니:EC 증감! 폭!,만:JX 따로:MAG 확대!,해서=하:XSV+아서:EC 띄워=띄우:VV+어:EC 주:VX,실래요=시:EP+ㄹ래요:EF,?:SF
+17 11 train | 멀리:MAG 앉:VV,으신=으시:EP+ㄴ:ETM 분:NNB,이:JKS 숫자!,가:JKS 안:MAG 보인다고=보이:VV+ㄴ다고:EC 하:VV,시:EP,니:EC 증감! 폭!,만:JX 따로:MAG 확대!,해서=하:XSV+아서:EC 띄워=띄우:VV+어:EC 주:VX,실래요=시:EP+ㄹ래요:EF,?:SF
 17 12 train | 회의!,가:JKS 끝나:VV,고:EC 보:VX,니:EC 다:MAG,들:JX 다음 작업!,은:JX 다른=다르:VA+ㄴ:ETM 사람,이:JKS 맡:VV,을:ETM 줄:NNB 알:VV,고:EC 있:VX,었:EP,더라:EF,.:SF 자리,에서:JKB 일어나:VV,기:ETN 전!,에:JKB 담당!,을:JKO 다시:MAG 정!,했=하:XSV+였:EP,어:EF,.:SF
 17 13 train | 불편!,하:XSA,다는:ETM 의견!,이:JKS 세:MM 건!:NNB 나왔=나오:VV+았:EP,지만:EC 문제!,가:JKS 생긴=생기:VV+ㄴ:ETM 위치!,가:JKS 전부:MAG 달랐=다르:VA+았:EP,으므로:EC 원인!,을:JKO 하나:NR,로:JKB 묶:VV,어:EC 기록!,하:XSV,지:EC 않:VX,았:EP,습니다:EF,.:SF
 17 14 train | 전원!,이:JKS 동의!,한=하:XSV+ㄴ:ETM 안건!,이라도:JX 실제!,로:JKB 적용!,할=하:XSV+ㄹ:ETM 때 빠지:VV,는:ETM 구역!,이:JKS 없:VA,는지:EC 다음 회의!,에서:JKB 확인!,해요=하:XSV+아요:EF,.:SF

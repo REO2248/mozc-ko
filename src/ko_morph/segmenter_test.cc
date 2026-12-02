@@ -105,6 +105,18 @@ TEST(SegmenterTest, UnknownAndInvalidInput) {
   EXPECT_TRUE(model->Analyze(std::string(256, 'a')).empty());
 }
 
+TEST(SegmenterTest, UnknownPrefixRetainsKnownParticle) {
+  const auto model = Segmenter::Load(ReadFixture());
+  ASSERT_TRUE(model);
+  const auto result = model->Analyze("한글로");
+  ASSERT_EQ(result.size(), 2);
+  EXPECT_EQ(result[0].lemma, "한글");
+  EXPECT_EQ(result[0].pos, Pos::UNK);
+  EXPECT_FALSE(result[0].hanja_noun);
+  EXPECT_EQ(result[1].lemma, "로");
+  EXPECT_EQ(result[1].pos, Pos::JKB);
+}
+
 TEST(SegmenterTest, ViterbiUsesContextForAmbiguousSurface) {
   const auto model = Segmenter::Load(ReadFixture());
   ASSERT_TRUE(model);

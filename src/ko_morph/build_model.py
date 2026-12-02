@@ -7,6 +7,7 @@
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from itertools import chain
 import math
 from pathlib import Path
 import re
@@ -94,7 +95,9 @@ def surface(word):
   return ''.join(g.surface for g in word)
 
 
-def read_annotations(path, pos, corpus=None):
+def read_annotations(paths, pos, corpus=None):
+  if isinstance(paths, Path):
+    paths = (paths,)
   originals = {}
   if corpus:
     originals = {p.name[:2]: p.read_text(encoding='utf-8').splitlines()
@@ -102,7 +105,9 @@ def read_annotations(path, pos, corpus=None):
   seen_ids = set()
   seen_text = set()
   result = []
-  for row in path.read_text(encoding='utf-8').splitlines():
+  rows = chain.from_iterable(p.read_text(encoding='utf-8').splitlines()
+                             for p in paths)
+  for row in rows:
     if not row or row.startswith('#'):
       continue
     key, annotation = row.split('|')
@@ -227,7 +232,7 @@ def export_mozc(directory, pos, matrix, lexicon):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument('--annotations', type=Path, required=True)
+  parser.add_argument('--annotations', type=Path, nargs='+', required=True)
   parser.add_argument('--pos', type=Path, required=True)
   parser.add_argument('--corpus', type=Path, help='Optional source domains directory')
   parser.add_argument('--output', type=Path, required=True)

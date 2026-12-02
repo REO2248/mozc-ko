@@ -23,6 +23,9 @@ namespace {
 
 constexpr uint16_t kInvalidCost = 30000;
 constexpr int kUnknownCost = 1150;
+// An unknown prefix can still take a known suffix. Penalize only the path
+// that consumes the entire word as unknown, including any recognizable tail.
+constexpr int kWholeUnknownPenalty = 600;
 constexpr int kUnreachable = std::numeric_limits<int>::max();
 
 size_t Index(Pos pos) { return static_cast<size_t>(pos); }
@@ -240,9 +243,10 @@ std::vector<Morpheme> Segmenter::Analyze(std::string_view word) const {
   }
 
   Pos pos = Pos::UNK;
-  int best = lattice[last][Index(pos)].cost + Connection(pos, Pos::Boundary);
+  int best = lattice[last][Index(pos)].cost + Connection(pos, Pos::Boundary) +
+             kWholeUnknownPenalty;
   for (size_t i = 1; i < kPosCount; ++i) {
-    if (lattice[last][i].cost == kUnreachable) {
+    if (i == Index(Pos::UNK) || lattice[last][i].cost == kUnreachable) {
       continue;
     }
     const Pos rid = static_cast<Pos>(i);

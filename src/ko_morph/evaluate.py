@@ -130,7 +130,8 @@ def run_kiwi(words, known_nouns, pos, repeats):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  for option in ('annotations', 'pos', 'model', 'program'):
+  parser.add_argument('--annotations', required=True, nargs='+', type=Path)
+  for option in ('pos', 'model', 'program'):
     parser.add_argument(f'--{option}', required=True, type=Path)
   parser.add_argument('--repeats', type=int, default=40)
   parser.add_argument('--kiwi', action='store_true')
