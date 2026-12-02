@@ -1,0 +1,81 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+
+py_binary(
+    name = "build_model",
+    srcs = ["build_model.py"],
+)
+
+mozc_run_build_tool(
+    name = "data",
+    srcs = {
+        "--input": ["data/seed.txt"],
+        "--notice": ["data/NOTICE"],
+    },
+    outs = {"--output": "korean_prediction_bundle.bin"},
+    tool = ":build_model",
+    visibility = ["//visibility:public"],
+)
+
+mozc_run_build_tool(
+    name = "test_model",
+    srcs = {"--input": ["testdata/fixture.txt"]},
+    outs = {"--output": "fixture.bin"},
+    tool = ":build_model",
+)
+
+cc_library(
+    name = "predictor",
+    srcs = ["predictor.cc"],
+    hdrs = ["predictor.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//hangul:jamo"],
+)
+
+cc_library(
+    name = "benchmark_support",
+    testonly = True,
+    hdrs = ["benchmark_support.h"],
+    deps = [
+        "//hangul:jamo",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+cc_test(
+    name = "predictor_test",
+    size = "small",
+    srcs = ["predictor_test.cc"],
+    args = [
+        "$(rlocationpath :test_model)",
+        "$(rlocationpath :data)",
+        "$(rlocationpath data/NOTICE)",
+    ],
+    data = [
+        ":data",
+        ":test_model",
+        "data/NOTICE",
+    ],
+    deps = [
+        ":benchmark_support",
+        ":predictor",
+        "@com_google_googletest//:gtest",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+cc_binary(
+    name = "predictor_benchmark",
+    testonly = True,
+    srcs = ["predictor_benchmark.cc"],
+    args = ["$(rlocationpath :data)"],
+    data = [":data"],
+    deps = [
+        ":benchmark_support",
+        ":predictor",
+        "@rules_cc//cc/runfiles",
+    ],
+)

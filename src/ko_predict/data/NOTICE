@@ -1,0 +1,14 @@
+mozc-ko Korean prediction seed, version 1
+
+The everyday Korean examples in seed.txt were written from scratch by Codex
+for mozc-ko. The examples and the generated model are dedicated to the public
+domain under CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This small seed is a placeholder for development and integration. Its counts
+reflect authored examples and do not estimate natural language frequencies.
+The model contains modern Hangul surface forms and pruned word-pair counts
+derived solely from seed.txt.
+
+seed.txt SHA-256:
+34a17909d25b073e536ac767d36fffec28044e4d2a957694fc9953dea4de1e8a

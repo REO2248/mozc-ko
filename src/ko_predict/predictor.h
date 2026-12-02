@@ -1,0 +1,71 @@
+#ifndef MOZC_KO_PREDICT_PREDICTOR_H_
+#define MOZC_KO_PREDICT_PREDICTOR_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mozc::ko_predict {
+
+enum class FieldMode {
+  kSensitive,    // Suppress suggestions and learning.
+  kStandard,     // Use the bundled model only.
+  kPersonalized  // Use the bundled model and local history.
+};
+
+// All text is UTF-8. Callers serialize access, supply Unix seconds for history
+// decay, and keep stream I/O off their key handling path.
+class Predictor {
+ public:
+  static constexpr size_t kMaxCandidates = 5;
+  static constexpr size_t kMaxHistoryEntries = 4096;
+  static constexpr size_t kMaxHistoryBytes = 1024 * 1024;
+
+  // Owns the read-only model bytes. Accepts a distribution bundle containing
+  // its notice, or a raw model for local evaluation. Returns null on error.
+  static std::unique_ptr<Predictor> FromModel(std::string model);
+  ~Predictor();
+
+  // Supports modern NFC syllables and modern conjoining jamo. A trailing
+  // compatibility jamo can match the next onset, medial, or current coda.
+  // Pass the whole active eojeol, including any earlier composed syllables.
+  // Each NFC result replaces that whole range, up to kMaxCandidates results.
+  std::vector<std::string> Complete(std::string_view prefix, FieldMode mode,
+                                    int64_t now,
+                                    size_t limit = kMaxCandidates) const;
+
+  // Call only on an explicit space after committing an eojeol. An empty or
+  // unknown previous word uses unigram backoff. Results contain no spaces.
+  std::vector<std::string> NextAfterSpace(std::string_view previous,
+                                          FieldMode mode, int64_t now,
+                                          size_t limit = kMaxCandidates) const;
+
+  // Learn only an explicitly accepted completion or a pair of eojeol committed
+  // in the same context. Each word must be 1–32 precomposed Hangul syllables.
+  void LearnCompletion(std::string_view word, FieldMode mode, int64_t now);
+  void LearnPair(std::string_view previous, std::string_view word,
+                 FieldMode mode, int64_t now);
+
+  // Remove the word and every learned pair containing it.
+  void Forget(std::string_view word);
+  void ClearHistory();
+
+  // A failed load preserves the current history. For persistence, the caller
+  // should atomically replace its profile file after a successful save, and
+  // persist removals before any reload. These streams contain personal data.
+  bool LoadHistory(std::istream& input, int64_t now);
+  bool SaveHistory(std::ostream& output, int64_t now) const;
+
+ private:
+  struct Impl;
+  explicit Predictor(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace mozc::ko_predict
+
+#endif  // MOZC_KO_PREDICT_PREDICTOR_H_
