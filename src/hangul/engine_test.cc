@@ -266,8 +266,7 @@ TEST(EngineTest, CombinationHistoryIsBounded) {
   }
 }
 
-TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
-  const auto layout = LoadLayout(R"(
+constexpr std::string_view kToneMarkKeymap = R"(
     automaton: "sebeolsik"
     key { key: "KeyH" jamo: "LU+1112" }
     key { key: "KeyA" jamo: "VU+119E" }
@@ -275,7 +274,10 @@ TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
     key { key: "KeyL" jamo: "LU+115F" }
     key { key: "KeyV" jamo: "VU+1160" }
     key { key: "Digit1" text: "〮" }
-    key { key: "Digit2" text: "〯" })");
+    key { key: "Digit2" text: "〯" })";
+
+TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
+  const auto layout = LoadLayout(kToneMarkKeymap);
   ASSERT_TRUE(layout.ok()) << layout.status();
   TestCase t;
   t.set_keys("h a n 1 BS 2 Flush");
@@ -283,9 +285,6 @@ TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
       "–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → –｜ᄒᆞᆫ → "
       "–｜ᄒᆞᆫ〯 → ᄒᆞᆫ〯｜–");
   EXPECT_EQ(RunTestCase(*layout, t), "");
-  t.mutable_options()->set_backspace_by_syllable(true);
-  EXPECT_EQ(RunTestCase(*layout, t), "");
-  t.clear_options();
   t.set_keys("1 l v n BS BS BS");
   t.set_expect(
       "–｜–｜pass → –｜{LU+115F} → –｜{LU+115F,VU+1160} → "
@@ -301,6 +300,50 @@ TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
   t.set_keys("h Flush h l");
   t.set_expect("–｜ㅎ → {Lㅎ}｜– → –｜ㅎ → {Lㅎ}｜{LU+115F}");
   EXPECT_EQ(RunTestCase(*layout, t), "");
+}
+
+TEST(EngineTest, BackspaceRestoresReplacedToneMark) {
+  const auto layout = LoadLayout(kToneMarkKeymap);
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  TestCase t;
+  t.set_keys("h a n 1 2 BS BS BS");
+  t.set_expect(
+      "–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → –｜ᄒᆞᆫ〯 → "
+      "–｜ᄒᆞᆫ〮 → –｜ᄒᆞᆫ → –｜ᄒᆞ");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+}
+
+TEST(EngineTest, ToneMarkBackspaceFollowsDeletionMode) {
+  const auto layout = LoadLayout(kToneMarkKeymap);
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  TestCase t;
+  t.set_keys("h a n 1 BS");
+  t.set_expect("–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → –｜ᄒᆞᆫ");
+  t.mutable_options()->set_backspace_by_syllable(false);
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+  t.set_expect("–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → –｜–");
+  t.mutable_options()->set_backspace_by_syllable(true);
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+}
+
+TEST(EngineTest, ToneMarkReplacementsCountTowardHistoryLimit) {
+  const auto layout = LoadLayout(kToneMarkKeymap);
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  Engine e(*layout);
+  std::string commit;
+  ASSERT_EQ(Type(e, U"han", &commit), "ᄒᆞᆫ");
+  for (int i = 0; i < 29; ++i) {
+    const Result r = Press(e, i % 2 == 0 ? U'1' : U'2');
+    ASSERT_TRUE(r.commit.empty()) << i;
+    ASSERT_TRUE(r.consumed) << i;
+  }
+  EXPECT_EQ(e.Backspace().preedit, "ᄒᆞᆫ〯");
+  EXPECT_EQ(Press(e, U'1').preedit, "ᄒᆞᆫ〮");
+  const Result r = Press(e, U'2');
+  EXPECT_EQ(r.commit, "ᄒᆞᆫ〯");
+  EXPECT_TRUE(r.preedit.empty());
+  EXPECT_TRUE(r.consumed);
+  EXPECT_FALSE(e.Backspace().consumed);
 }
 
 // ---------------------------------------------------------------------------

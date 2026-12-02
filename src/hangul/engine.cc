@@ -30,6 +30,7 @@
 #include "hangul/engine.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -47,7 +48,7 @@ namespace {
 constexpr int kL = static_cast<int>(Role::kL);
 constexpr int kV = static_cast<int>(Role::kV);
 constexpr int kT = static_cast<int>(Role::kT);
-constexpr int kMaxSyllableParts = 32;
+constexpr std::size_t kMaxSyllableStrokes = 32;
 
 }  // namespace
 
@@ -280,26 +281,32 @@ Result Engine::ProcessKey(const KeyStroke& key) {
       }
     }
   }
-  if (out != nullptr && out->tone_mark != 0) {
-    result.consumed = !cur_.empty();
-    if (result.consumed) {
-      cur_.tone_mark = out->tone_mark;
-      result.preedit = Preedit();
-    }
+  if (out == nullptr) {
+    result = Flush();
+    result.consumed = false;
     return result;
   }
-  if (out == nullptr || out->is_text) {
-    result = Flush();
-    if (out == nullptr) {
+  const bool history_full = history_.size() >= kMaxSyllableStrokes;
+  if (out->tone_mark != 0) {
+    if (cur_.empty()) {
       result.consumed = false;
-    } else {
-      result.commit += out->text;
+      return result;
     }
+    if (!history_full) history_.push_back(cur_);
+    cur_.tone_mark = out->tone_mark;
+    // The mark belongs to this syllable even when its undo history is full.
+    if (history_full) return Flush();
+    result.preedit = Preedit();
+    return result;
+  }
+  if (out->is_text) {
+    result = Flush();
+    result.commit += out->text;
     return result;
   }
   // Bound undo snapshots and per-syllable order indices even for cycles in
   // the combination graph. Keep the complete older syllable in the commit.
-  if (cur_.tone_mark != 0 || cur_.part_count() >= kMaxSyllableParts) {
+  if (cur_.tone_mark != 0 || history_full) {
     result = Flush();
   }
   const Syllable before = cur_;
@@ -319,12 +326,8 @@ Result Engine::Backspace() {
     result.consumed = false;
     return result;
   }
-  if (cur_.tone_mark != 0) {
-    cur_.tone_mark = 0;
-  } else if (options_.backspace_by_syllable()) {
-    return DeleteSyllable();
-  } else if (history_
-                 .empty()) {  // not reachable; keep Backspace safe regardless
+  if (options_.backspace_by_syllable()) return DeleteSyllable();
+  if (history_.empty()) {  // A composing syllable normally has undo history.
     cur_ = WithoutLatest(cur_);
   } else {
     cur_ = history_.back();
