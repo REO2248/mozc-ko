@@ -29,6 +29,9 @@ class Counts:
 
 
 def evaluate(binary, label, cases, training_runs):
+  if not cases:
+    print(f'{label}: no cases to score')
+    return
   inputs = '\n'.join(text for text, _, _ in cases) + '\n'
   output = subprocess.run(
       [str(binary.resolve()), '--batch'],

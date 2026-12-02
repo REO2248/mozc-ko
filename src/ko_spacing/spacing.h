@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -14,6 +15,8 @@ inline constexpr size_t kMaxInputBytes = 1024;
 struct Boundary {
   size_t byte_offset;  // Insert one ASCII space before this UTF-8 byte.
   // Best path score with a space here minus best score with a join here.
+  // In preview mode the score uses the earlier preview decisions and
+  // bounded right context.
   // Nonnegative quantized model units. Larger values indicate more confidence.
   // A zero represents a tie. The score is uncalibrated.
   int confidence;
@@ -21,11 +24,37 @@ struct Boundary {
   bool operator==(const Boundary&) const = default;
 };
 
+struct ProtectedSpan {
+  size_t begin;  // Inclusive UTF-8 byte offset.
+  size_t end;    // Exclusive UTF-8 byte offset.
+};
+
+enum class SpacingMode {
+  kComplete,
+  kPreview,
+};
+
+struct SpacingOptions {
+  // Nonempty spans, sorted and nonoverlapping, with code point boundaries.
+  // Protected bytes are kept intact and separate the scoring runs. Use these
+  // spans for fields or expressions whose syntax the caller already knows.
+  std::span<const ProtectedSpan> protected_spans = {};
+  // Strictly increasing byte offsets at gaps between adjacent precomposed
+  // Hangul syllables. The corresponding joins are forced during inference.
+  std::span<const size_t> fixed_joins = {};
+  // Preview uses bounded right context, holding back gaps with fewer than five
+  // right syllables. Appending Hangul to an ordinary run leaves previously
+  // scored gaps unchanged when their constraints and protection stay the same.
+  SpacingMode mode = SpacingMode::kComplete;
+};
+
 // Proposes insertions in ascending byte order for modern precomposed Hangul.
-// ASCII spaces are fixed boundaries. Other characters, including jamo and
-// other whitespace, separate independent runs and receive no suggestions.
-// Returns nullopt for malformed UTF-8 or input exceeding either limit.
-std::optional<std::vector<Boundary>> SuggestBoundaries(std::string_view text);
+// ASCII spaces are fixed boundaries. Other characters separate scoring runs.
+// URL, email, path and number/unit tokens are also conservatively protected.
+// Returns nullopt for malformed input or options, exceeded limits, or an
+// invalid embedded model.
+std::optional<std::vector<Boundary>> SuggestBoundaries(
+    std::string_view text, const SpacingOptions& options = {});
 
 }  // namespace mozc::ko_spacing
 

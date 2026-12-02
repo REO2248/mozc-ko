@@ -30,7 +30,7 @@ int Batch() {
   return 0;
 }
 
-int Benchmark() {
+int Benchmark(SpacingMode mode) {
   constexpr std::array phrases{
       "문을닫기전에고양이가방안으로들어왔는지확인했어요",
       "회의자료에지난주에받은의견을덧붙이고표의숫자를다시맞춰봤다",
@@ -49,8 +49,9 @@ int Benchmark() {
   using Clock = std::chrono::steady_clock;
   constexpr size_t kWarmup = 1000;
   constexpr size_t kSamples = 20000;
+  const SpacingOptions options{.mode = mode};
   for (size_t i = 0; i < kWarmup; ++i) {
-    if (!SuggestBoundaries(sentences[i % sentences.size()])) {
+    if (!SuggestBoundaries(sentences[i % sentences.size()], options)) {
       return 1;
     }
   }
@@ -59,7 +60,8 @@ int Benchmark() {
   micros.reserve(kSamples);
   for (size_t i = 0; i < kSamples; ++i) {
     const auto start = Clock::now();
-    const auto boundaries = SuggestBoundaries(sentences[i % sentences.size()]);
+    const auto boundaries =
+        SuggestBoundaries(sentences[i % sentences.size()], options);
     const auto elapsed = Clock::now() - start;
     if (!boundaries) {
       return 1;
@@ -85,8 +87,12 @@ int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--batch") {
     return mozc::ko_spacing::Batch();
   }
+  if (argc == 2 && std::string_view(argv[1]) == "--preview") {
+    return mozc::ko_spacing::Benchmark(mozc::ko_spacing::SpacingMode::kPreview);
+  }
   if (argc == 1) {
-    return mozc::ko_spacing::Benchmark();
+    return mozc::ko_spacing::Benchmark(
+        mozc::ko_spacing::SpacingMode::kComplete);
   }
   return 1;
 }
