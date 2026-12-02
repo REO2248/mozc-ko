@@ -3,18 +3,32 @@
 
 #include "ko_typo/replay.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
+#include "absl/functional/function_ref.h"
 #include "hangul/engine.h"
 #include "hangul/jamo.h"
 #include "hangul/keycode.h"
+#include "hangul/layout.h"
 
 namespace mozc::ko_typo::internal {
+namespace {
+
+constexpr char32_t kUnknownWritingKey = 0xfffd;
+
+bool Append(std::string_view fragment, bool modern_only, std::string& text) {
+  if (fragment.size() > kMaxReplayBytes - text.size()) return false;
+  if (!fragment.empty() && modern_only && !IsModernWord(fragment)) return false;
+  text += fragment;
+  return true;
+}
+
+}  // namespace
 
 bool IsModernWord(std::string_view text) {
   if (text.empty() || text.size() % 3 != 0) return false;
@@ -33,42 +47,64 @@ bool IsModernWord(std::string_view text) {
   return true;
 }
 
+bool IsCorrectableOriginal(std::string_view text) {
+  const auto codepoints = hangul::DecodeUtf8(text);
+  return codepoints && std::ranges::all_of(*codepoints, [](char32_t cp) {
+           return (cp >= hangul::kSBase &&
+                   cp < hangul::kSBase + hangul::kSCount) ||
+                  hangul::RoleOf(cp) != hangul::Role::kNone ||
+                  cp == hangul::kLFiller || cp == hangul::kVFiller ||
+                  (cp >= 0x3131 && cp <= 0x318e) || cp == kUnknownWritingKey ||
+                  (cp >= 0x21 && cp <= 0x7e && !(cp >= U'0' && cp <= U'9') &&
+                   !(cp >= U'A' && cp <= U'Z') && !(cp >= U'a' && cp <= U'z'));
+         });
+}
+
+bool HasBoundedTextOutputs(const hangul::CompiledLayout& layout) {
+  for (const auto& [key, outputs] : layout.keys) {
+    for (const auto& output : outputs) {
+      if (output.is_text && output.text.size() > kMaxReplayBytes) return false;
+    }
+  }
+  return true;
+}
+
 bool AppendKey(hangul::Engine& engine, hangul::KeyStroke key, bool modern_only,
                std::string& text) {
   const hangul::Result result = engine.ProcessKey(key);
-  if (!result.commit.empty()) {
-    if (modern_only && !IsModernWord(result.commit)) return false;
-    text += result.commit;
-  }
-  if (!result.consumed) {
-    if (modern_only) return false;
-    // The standalone replay uses the engine's QWERTY passthrough convention.
-    const auto passthrough = hangul::UsChar(key);
-    if (!passthrough) return false;
-    hangul::AppendUtf8(*passthrough, &text);
-  }
+  if (!Append(result.commit, modern_only, text)) return false;
+  if (result.consumed) return true;
+  if (modern_only) return false;
+  // Keep unmapped writing keys opaque when they have no US character value.
+  // The caller classifies writing keys before replay.
+  const auto passthrough = hangul::UsChar(key);
+  const size_t bytes = passthrough ? 1 : 3;
+  if (bytes > kMaxReplayBytes - text.size()) return false;
+  hangul::AppendUtf8(passthrough.value_or(kUnknownWritingKey), &text);
   return true;
 }
 
 std::optional<std::string> ReplaySuffix(hangul::Engine& engine,
                                         std::span<const hangul::KeyStroke> keys,
-                                        bool modern_only, std::string text) {
-  text.reserve(text.size() + keys.size() * 2);
+                                        bool modern_only, std::string text,
+                                        absl::FunctionRef<bool()> keep_going) {
+  if (text.size() > kMaxReplayBytes) return std::nullopt;
   for (const auto& key : keys) {
-    if (!AppendKey(engine, key, modern_only, text)) return std::nullopt;
+    if (!keep_going() || !AppendKey(engine, key, modern_only, text)) {
+      return std::nullopt;
+    }
   }
-  const std::string final = engine.Flush().commit;
-  if (!final.empty() && modern_only && !IsModernWord(final)) {
+  if (!keep_going() || !Append(engine.Flush().commit, modern_only, text)) {
     return std::nullopt;
   }
-  text += final;
   return text;
 }
 
 std::optional<std::string> Replay(hangul::Engine& engine,
-                                  std::span<const hangul::KeyStroke> keys) {
+                                  std::span<const hangul::KeyStroke> keys,
+                                  absl::FunctionRef<bool()> keep_going) {
   engine.Reset();
-  return ReplaySuffix(engine, keys, /*modern_only=*/false, {});
+  return ReplaySuffix(engine, keys, /*modern_only=*/false, {}, keep_going);
 }
 
 }  // namespace mozc::ko_typo::internal

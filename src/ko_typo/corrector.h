@@ -4,6 +4,7 @@
 #ifndef MOZC_KO_TYPO_CORRECTOR_H_
 #define MOZC_KO_TYPO_CORRECTOR_H_
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -12,17 +13,36 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
 #include "hangul/layout.pb.h"
+#include "ko_typo/keyboard_geometry.h"
 
 namespace mozc::ko_typo {
+
+namespace internal {
+struct CorrectorTestPeer;
+}
 
 struct Candidate {
   std::string word;
   double score;  // Higher is better.
   uint32_t frequency;
   int edit_cost;  // In quarter bits.
+};
+
+struct CorrectorOptions {
+  static constexpr double kDefaultOriginalMarginBits = 2.25;
+  KeyboardGeometry keyboard = KeyboardGeometry::kAnsi;
+  // Applied to originals composed solely of modern Hangul syllables.
+  // A nonfinite or negative value falls back to the default.
+  double original_margin_bits = kDefaultOriginalMarginBits;
+};
+
+struct SearchResult {
+  std::vector<Candidate> candidates;
+  bool timed_out = false;
 };
 
 class Vocabulary {
@@ -45,22 +65,34 @@ class Vocabulary {
 class Corrector {
  public:
   static constexpr size_t kMaxStrokes = 32;
+  static constexpr size_t kMaxCandidates = 8;
   static constexpr uint32_t kFrequentCount = 5;
 
   // layout and vocabulary must be non-null.
   Corrector(std::shared_ptr<const hangul::CompiledLayout> layout,
             std::shared_ptr<const Vocabulary> vocabulary,
-            const hangul::Options& options = hangul::Options());
+            const hangul::Options& options = hangul::Options(),
+            CorrectorOptions correction = {});
   ~Corrector();
 
-  // Pass one active eojeol's physical typing events, in order, including the
-  // events for any of its already-composed syllables. Replay starts empty.
-  // Returns at most limit scored candidates. Suppresses results on frequent
-  // original text, missing replay, or exhaustion of the 2 ms search budget.
+  // Pass the effective writing-key history of one active eojeol, including
+  // its already-composed syllables. Treat controls and mode changes as
+  // history boundaries. Exclude actual mixed-script or alphanumeric display
+  // text at the host, since an unmapped writing key can lack a known value.
+  // Replay also rejects letters outside Hangul and digits it can identify.
+  // Search returns at most min(limit, kMaxCandidates) scored candidates.
+  // A cooperative 2 ms deadline discards all candidates if exhausted.
+  SearchResult Search(std::span<const hangul::KeyStroke> keys,
+                      size_t limit = 3) const;
   std::vector<Candidate> Suggest(std::span<const hangul::KeyStroke> keys,
                                  size_t limit = 3) const;
 
  private:
+  friend struct internal::CorrectorTestPeer;
+  SearchResult SearchWithClock(
+      std::span<const hangul::KeyStroke> keys, size_t limit,
+      absl::FunctionRef<std::chrono::steady_clock::time_point()> now) const;
+
   struct Impl;
   std::unique_ptr<const Impl> impl_;
 };

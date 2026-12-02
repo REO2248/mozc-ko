@@ -62,9 +62,9 @@ cc_test(
         "$(rlocationpath data/NOTICE)",
     ],
     data = [
+        "data/NOTICE",
         ":data",
         ":test_model",
-        "data/NOTICE",
     ],
     deps = [
         ":benchmark_support",

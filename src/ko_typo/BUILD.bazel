@@ -14,17 +14,17 @@ py_binary(
 
 mozc_run_build_tool(
     name = "generate_vocabulary",
-    outs = {"--vocabulary": "vocabulary.tsv"},
     srcs = {"--notice": ["//ko_predict:cc0_authored_notice"]},
+    outs = {"--vocabulary": "vocabulary.tsv"},
     positional_srcs = ["//ko_predict:cc0_authored_domains"],
     tool = ":build_vocabulary",
 )
 
 mozc_run_build_tool(
     name = "generate_evaluation",
+    testonly = True,
     outs = {"--evaluation": "held_out.tsv"},
     positional_srcs = ["//ko_predict:cc0_authored_domains"],
-    testonly = True,
     tool = ":build_vocabulary",
 )
 
@@ -35,6 +35,11 @@ filegroup(
 )
 
 cc_library(
+    name = "keyboard_geometry",
+    hdrs = ["keyboard_geometry.h"],
+)
+
+cc_library(
     name = "replay",
     srcs = ["replay.cc"],
     hdrs = ["replay.h"],
@@ -42,6 +47,8 @@ cc_library(
         "//hangul:engine",
         "//hangul:jamo",
         "//hangul:keycode",
+        "//hangul:layout",
+        "@com_google_absl//absl/functional:function_ref",
     ],
 )
 
@@ -50,10 +57,12 @@ cc_library(
     srcs = ["edits.cc"],
     hdrs = ["edits.h"],
     deps = [
+        ":keyboard_geometry",
         ":replay",
         "//hangul:keycode",
         "//hangul:layout",
         "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/functional:function_ref",
     ],
 )
@@ -65,12 +74,14 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":edits",
+        ":keyboard_geometry",
         ":replay",
         "//hangul:engine",
         "//hangul:keycode",
         "//hangul:layout",
         "//hangul:layout_cc_proto",
         "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/functional:function_ref",
         "@com_google_absl//absl/strings",
     ],
 )
@@ -82,12 +93,14 @@ cc_test(
     deps = [
         ":corrector",
         ":edits",
+        ":keyboard_geometry",
         ":replay",
         "//hangul:engine",
         "//hangul:keycode",
         "//hangul:layout",
         "//hangul:layout_cc_proto",
         "//testing:gunit_main",
+        "@com_google_absl//absl/functional:function_ref",
     ],
 )
 

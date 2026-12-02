@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -16,6 +17,7 @@
 
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
+#include "ko_typo/keyboard_geometry.h"
 #include "ko_typo/replay.h"
 
 namespace mozc::ko_typo::internal {
@@ -24,12 +26,28 @@ namespace {
 using hangul::KeyStroke;
 
 // Coordinates in quarter-key units. The number row starts at Backquote.
-// ISO/JIS-only keys use their positions relative to the common letter keys.
 struct Position {
   std::string_view code;
   int x;
   int row;
 };
+
+std::optional<Position> OnKeyboard(Position pos, KeyboardGeometry geometry) {
+  if (pos.code == "IntlBackslash" && geometry != KeyboardGeometry::kIso) {
+    return std::nullopt;
+  }
+  if ((pos.code == "IntlYen" || pos.code == "IntlRo") &&
+      geometry != KeyboardGeometry::kJis) {
+    return std::nullopt;
+  }
+  if (pos.code == "Backquote" && geometry == KeyboardGeometry::kJis) {
+    return std::nullopt;  // Half-width/full-width mode key.
+  }
+  if (pos.code == "Backslash" && geometry != KeyboardGeometry::kAnsi) {
+    pos = {"Backslash", 51, 2};
+  }
+  return pos;
+}
 
 constexpr Position kKeyboard[] = {
     {"Backquote", 0, 0},    {"Digit1", 4, 0},        {"Digit2", 8, 0},
@@ -73,19 +91,23 @@ int Cost(Edit edit) {
   return kCosts[static_cast<size_t>(edit)];
 }
 
-std::vector<KeyStroke> Neighbors(KeyStroke key) {
-  const auto pos = std::ranges::find(kKeyboard, key.code, &Position::code);
+std::vector<KeyStroke> Neighbors(KeyStroke key, KeyboardGeometry geometry) {
+  const auto source = std::ranges::find(kKeyboard, key.code, &Position::code);
   std::vector<KeyStroke> result;
-  if (pos == std::end(kKeyboard)) return result;
+  if (source == std::end(kKeyboard)) return result;
+  const auto pos = OnKeyboard(*source, geometry);
+  if (!pos) return result;
   for (const Position& candidate : kKeyboard) {
-    if (Adjacent(*pos, candidate)) {
+    const auto target = OnKeyboard(candidate, geometry);
+    if (target && Adjacent(*pos, *target)) {
       result.push_back({candidate.code, key.modifiers, key.is_repeat});
     }
   }
   return result;
 }
 
-KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout) {
+KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout,
+                             KeyboardGeometry geometry) {
   constexpr uint8_t kModifiers[] = {0, hangul::kShift, hangul::kAltGr,
                                     hangul::kShift | hangul::kAltGr};
   const auto produces_hangul = [&](KeyStroke key) {
@@ -96,11 +118,13 @@ KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout) {
            });
   };
   for (const Position& pos : kKeyboard) {
+    if (!OnKeyboard(pos, geometry)) continue;
+    writing_keys_.insert(pos.code);
     for (const uint8_t modifiers : kModifiers) {
       const KeyStroke key{pos.code, modifiers};
       if (produces_hangul(key)) alphabet_.push_back(key);
 
-      for (const KeyStroke neighbor : Neighbors(key)) {
+      for (const KeyStroke neighbor : Neighbors(key, geometry)) {
         if (produces_hangul(neighbor)) {
           substitutions_[Id(key)].push_back(neighbor);
         }
@@ -111,6 +135,12 @@ KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout) {
       if (produces_hangul(shifted)) shifts_.emplace(Id(key), shifted);
     }
   }
+}
+
+bool KeyboardEdits::IsWritingKey(KeyStroke key) const {
+  return key.code.size() <= std::string_view("IntlBackslash").size() &&
+         key.modifiers <= (hangul::kShift | hangul::kAltGr) &&
+         writing_keys_.contains(key.code);
 }
 
 bool KeyboardEdits::Visit(

@@ -78,7 +78,7 @@ class Encoder {
     encodings_ = single;
 
     // Prefer 390's right-hand vowels for compound medials.
-    if (layout.id == "sebeolsik-390") {
+    if (layout.id == "sebeolsik-390" || layout.id == "sebeolsik-final") {
       single.at(U'ᅩ') = {*hangul::FromUsChar('/')};
       single.at(U'ᅮ') = {*hangul::FromUsChar('9')};
     }
@@ -178,38 +178,41 @@ struct Stats {
   size_t held_out = 0, known = 0, replay_failed = 0;
   size_t clean = 0, false_proposals = 0;
   size_t typos = 0, proposed = 0, candidates = 0, top1 = 0, top3 = 0;
+  size_t clean_timeouts = 0, typo_timeouts = 0;
   std::vector<double> clean_us, typo_us;
 };
 
 struct Observation {
-  std::vector<Candidate> candidates;
+  SearchResult result;
   double us;
 };
 
 Observation Observe(const Corrector& corrector,
                     std::span<const KeyStroke> keys) {
   const auto start = Clock::now();
-  auto candidates = corrector.Suggest(keys, 3);
+  auto result = corrector.Search(keys, 3);
   const double us =
       std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-  return {std::move(candidates), us};
+  return {std::move(result), us};
 }
 
 void AddClean(Stats& stats, const Observation& correct) {
   ++stats.clean;
-  stats.false_proposals += !correct.candidates.empty();
+  stats.false_proposals += !correct.result.candidates.empty();
+  stats.clean_timeouts += correct.result.timed_out;
   stats.clean_us.push_back(correct.us);
 }
 
 void AddTypo(Stats& stats, const Observation& typo, std::string_view word) {
   ++stats.typos;
-  stats.proposed += !typo.candidates.empty();
-  stats.candidates += typo.candidates.size();
-  stats.top1 +=
-      !typo.candidates.empty() && typo.candidates.front().word == word;
-  stats.top3 += std::ranges::any_of(
-      typo.candidates,
-      [word](const auto& candidate) { return candidate.word == word; });
+  const auto& candidates = typo.result.candidates;
+  stats.typo_timeouts += typo.result.timed_out;
+  stats.proposed += !candidates.empty();
+  stats.candidates += candidates.size();
+  stats.top1 += !candidates.empty() && candidates.front().word == word;
+  stats.top3 += std::ranges::any_of(candidates, [word](const auto& candidate) {
+    return candidate.word == word;
+  });
   stats.typo_us.push_back(typo.us);
 }
 
@@ -223,12 +226,13 @@ double Percentile(std::vector<double>& times, double percentile) {
   return *nth;
 }
 
-void Print(std::string_view layout, std::string_view group, Stats& stats) {
+void Print(std::string_view layout, double margin, std::string_view group,
+           Stats& stats) {
   std::vector<double> all = stats.clean_us;
   all.insert(all.end(), stats.typo_us.begin(), stats.typo_us.end());
-  std::cout << layout << ',' << group << ',' << stats.held_out << ','
-            << stats.known << ',' << stats.replay_failed << ',' << stats.clean
-            << ',' << stats.typos << ',' << stats.proposed << ','
+  std::cout << layout << ',' << margin << ',' << group << ',' << stats.held_out
+            << ',' << stats.known << ',' << stats.replay_failed << ','
+            << stats.clean << ',' << stats.typos << ',' << stats.proposed << ','
             << Percent(stats.top1, stats.proposed) << ','
             << Percent(stats.top3, stats.candidates) << ','
             << Percent(stats.top1, stats.typos) << ','
@@ -236,11 +240,31 @@ void Print(std::string_view layout, std::string_view group, Stats& stats) {
             << Percent(stats.false_proposals, stats.clean) << ','
             << Percentile(stats.clean_us, 0.95) << ','
             << Percentile(stats.typo_us, 0.95) << ',' << Percentile(all, 0.95)
-            << ',' << Percentile(all, 0.99) << '\n';
+            << ',' << Percentile(all, 0.99) << ',' << stats.clean_timeouts
+            << ',' << stats.typo_timeouts << '\n';
+}
+
+void MeasureLongInput(const Corrector& corrector, const Encoder& encoder,
+                      std::string_view layout) {
+  const Keys syllable = encoder.Encode("가");
+  if (syllable.empty()) return;
+  Keys keys;
+  for (size_t i = 0; i < Corrector::kMaxStrokes; ++i) {
+    keys.push_back(syllable[i % syllable.size()]);
+  }
+  size_t timeouts = 0;
+  std::vector<double> times;
+  for (int i = 0; i < 100; ++i) {
+    const auto observed = Observe(corrector, keys);
+    timeouts += observed.result.timed_out;
+    times.push_back(observed.us);
+  }
+  std::cerr << layout << " 32 strokes, p95 " << Percentile(times, 0.95)
+            << " us, timeouts " << timeouts << '/' << times.size() << '\n';
 }
 
 bool Evaluate(const std::shared_ptr<const Vocabulary>& vocabulary,
-              const std::string& held_out, std::string_view id) {
+              const std::string& held_out, std::string_view id, double margin) {
   const auto layout = hangul::LoadBuiltinLayout(id);
   if (!layout.ok()) {
     std::cerr << layout.status() << '\n';
@@ -248,7 +272,9 @@ bool Evaluate(const std::shared_ptr<const Vocabulary>& vocabulary,
   }
   const Encoder encoder(**layout);
   hangul::Engine engine(*layout);
-  const Corrector corrector(*layout, vocabulary);
+  const Corrector corrector(*layout, vocabulary, hangul::Options(),
+                            {.original_margin_bits = margin});
+  const bool by_group = margin == CorrectorOptions::kDefaultOriginalMarginBits;
   std::istringstream input(held_out);
   std::mt19937 random(20261203);
   Stats total;
@@ -256,6 +282,7 @@ bool Evaluate(const std::shared_ptr<const Vocabulary>& vocabulary,
   std::array<Stats, kEditNames.size()> by_edit;
   // Warm engine/vocabulary paths before collecting wall-clock samples.
   Keys warm = encoder.Encode("한글");
+  if (warm.empty()) return false;
   warm.pop_back();
   for (int i = 0; i < 100; ++i) corrector.Suggest(warm);
 
@@ -285,10 +312,13 @@ bool Evaluate(const std::shared_ptr<const Vocabulary>& vocabulary,
       AddTypo(by_edit[static_cast<size_t>(typo->edit)], observation, word);
     }
   }
-  Print(id, "all", total);
-  for (auto& [name, stats] : domains) Print(id, name, stats);
-  for (size_t i = 0; i < kEditNames.size(); ++i) {
-    Print(id, kEditNames[i], by_edit[i]);
+  Print(id, margin, "all", total);
+  if (by_group) {
+    for (auto& [name, stats] : domains) Print(id, margin, name, stats);
+    for (size_t i = 0; i < kEditNames.size(); ++i) {
+      Print(id, margin, kEditNames[i], by_edit[i]);
+    }
+    MeasureLongInput(corrector, encoder, id);
   }
   return total.typos > 0;
 }
@@ -319,13 +349,18 @@ int RunEvaluation(int argc, char** argv) {
 
   std::cerr << "Vocabulary bytes: " << model.size() << '\n';
   std::cout << std::fixed << std::setprecision(2)
-            << "layout,group,held_out,known,replay_failed,clean,typos,proposed,"
+            << "layout,margin_bits,group,held_out,known,replay_failed,clean,"
+               "typos,proposed,"
                "top1_precision_pct,candidate_precision_pct,top1_recall_pct,"
                "top3_recall_pct,false_proposal_pct,clean_p95_us,typo_p95_us,"
-               "overall_p95_us,overall_p99_us\n";
+               "overall_p95_us,overall_p99_us,clean_timeouts,typo_timeouts\n";
   bool success = true;
-  for (std::string_view id : {"dubeolsik", "sebeolsik-390"}) {
-    if (!Evaluate(vocabulary, held_out, id)) success = false;
+  for (std::string_view id :
+       {"dubeolsik", "sebeolsik-390", "sebeolsik-final"}) {
+    for (double margin :
+         {0.0, 1.0, CorrectorOptions::kDefaultOriginalMarginBits, 3.0}) {
+      if (!Evaluate(vocabulary, held_out, id, margin)) success = false;
+    }
   }
   return success ? 0 : 1;
 }
