@@ -878,7 +878,7 @@ mozc_cc_library(
         "@com_google_absl//absl/synchronization",
     ] + mozc_select(
         apple = ["//base/mac:mac_util"],
-        windows = ["//base/win32:wide_char"],
+        windows = [":process_mutex", "//base/win32:wide_char"],
     ),
 )
 

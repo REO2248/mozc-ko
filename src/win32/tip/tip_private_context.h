@@ -80,6 +80,8 @@ struct KoreanContextState {
     hanja_range.reset();
     hanja_selection.reset();
     hanja_original.clear();
+    hanja_visibility_token = 0;
+    hanja_visible_window = nullptr;
   }
 
   void ClearRecentHangul() {
@@ -90,6 +92,7 @@ struct KoreanContextState {
   void AbandonEdit() {
     CancelHanja();
     ClearRecentHangul();
+    committed_prefix.clear();
     edit.reset();
     preedit_start.reset();
     pending_caret.reset();
@@ -105,8 +108,12 @@ struct KoreanContextState {
   wil::com_ptr_nothrow<ITfRange> hanja_range;
   wil::com_ptr_nothrow<ITfRange> hanja_selection;
   std::wstring hanja_original;
+  uint32_t hanja_visibility_token = 0;
+  int32_t hanja_focus_revision = 0;
+  HWND hanja_visible_window = nullptr;
   wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
   std::wstring recent_hangul;
+  std::wstring committed_prefix;
   wil::com_ptr_nothrow<ITfComposition> composition;
   wil::com_ptr_nothrow<ITfComposition> ended_during_start;
   wil::com_ptr_nothrow<ITfRange> preedit_start;

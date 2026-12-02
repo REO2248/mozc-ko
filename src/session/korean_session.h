@@ -72,6 +72,7 @@ class KoreanSession {
   struct HanjaCommit {
     std::string original;
     std::vector<hanja::Choice> choices;
+    std::shared_ptr<const hanja::History> history;
   };
 
   struct Output : hangul::Result {
@@ -93,6 +94,7 @@ class KoreanSession {
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
+  bool DiscardStaleHanja(bool visible);
   void CancelHanja() { conversion_.reset(); }
   std::string Preedit() const { return engine_.Preedit(); }
   bool IsComposing() const { return engine_.IsComposing(); }
@@ -104,6 +106,8 @@ class KoreanSession {
  private:
   struct Conversion {
     std::string original;
+    std::string normalized;
+    std::vector<size_t> original_offsets;
     const hanja::Dictionary* dictionary = nullptr;
     std::shared_ptr<const hanja::History> history;
     std::shared_ptr<const std::vector<Candidate>> rows;
@@ -117,6 +121,7 @@ class KoreanSession {
 
   bool StartHanja(const HanjaRequest& request);
   std::vector<Candidate> LookupHanja(std::string_view reading) const;
+  std::string_view OriginalSyllable() const;
   bool AdvanceHanja();
   Output SelectHanja(size_t index);
   std::optional<Output> HandleHanjaKey(const Key& key, bool active,

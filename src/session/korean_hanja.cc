@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/strings/unicode.h"
+#include "hangul/jamo.h"
 #include "session/korean_session.h"
 
 namespace mozc {
@@ -19,17 +20,70 @@ namespace {
 
 using Candidate = KoreanSession::Candidate;
 
-// Inputs to this feature are modern Hangul syllables or one compatibility
-// consonant. Each accepted syllable occupies three UTF-8 bytes.
-constexpr size_t kSyllableBytes = 3;
-
-bool IsModernHangul(std::string_view reading) {
-  for (char32_t c : Utf8AsChars32(reading)) {
-    if (c < 0xac00 || c > 0xd7a3) {
-      return false;
+// Modern Hangul NFC, with byte offsets into the original reading for the
+// per-syllable keep option. Compatibility consonants are handled separately.
+std::string NormalizeReading(std::string_view input,
+                             std::vector<size_t>& offsets) {
+  const auto codepoints = strings::Utf8ToUtf32(input);
+  std::u32string normalized;
+  for (size_t i = 0; i < codepoints.size();) {
+    offsets.push_back(i * 3);  // Every accepted code point occupies 3 bytes.
+    const char32_t first = codepoints[i++];
+    auto syllable = hangul::DecomposeSyllable(first);
+    if (!syllable && i < codepoints.size()) {
+      const auto lv = hangul::ComposeSyllable(first, codepoints[i], 0);
+      if (lv) {
+        ++i;
+        syllable = hangul::DecomposeSyllable(*lv);
+      }
+    }
+    if (!syllable) {
+      return {};
+    }
+    if (!syllable->t && i < codepoints.size() && codepoints[i] >= 0x11a8 &&
+        codepoints[i] <= 0x11c2) {
+      syllable->t = codepoints[i++];
+    }
+    normalized.push_back(
+        *hangul::ComposeSyllable(syllable->l, syllable->v, syllable->t));
+    if (normalized.size() > KoreanSession::kMaxHanjaReading) {
+      return {};
     }
   }
-  return true;
+  offsets.push_back(input.size());
+  return strings::Utf32ToUtf8(normalized);
+}
+
+constexpr size_t kSyllableBytes = 3;
+
+std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
+                                const hanja::Candidate& candidate) {
+  if (!candidate.annotation.empty()) {
+    return std::string(candidate.annotation);
+  }
+  if (candidate.reading.size() <= kSyllableBytes) {
+    return {};
+  }
+  std::string annotation;
+  const Utf8AsChars syllables(candidate.reading);
+  auto syllable = syllables.begin();
+  for (const auto ideograph : Utf8AsChars(candidate.text)) {
+    const auto labels = dictionary.LookupAnnotations(ideograph);
+    if (!labels.empty()) {
+      if (!annotation.empty()) {
+        annotation += " · ";
+      }
+      const auto match = syllable == syllables.end()
+                             ? labels.end()
+                             : std::ranges::find(labels, *syllable,
+                                                 &hanja::Annotation::reading);
+      annotation += match == labels.end() ? labels.front().text : match->text;
+    }
+    if (syllable != syllables.end()) {
+      ++syllable;
+    }
+  }
+  return annotation;
 }
 
 void PromotePreferred(const hanja::History& history, std::string_view reading,
@@ -57,9 +111,27 @@ std::string_view KoreanSession::candidate_reading() const {
   }
   const auto& conversion = *conversion_;
   return conversion.per_character
-             ? std::string_view(conversion.original)
+             ? std::string_view(conversion.normalized)
                    .substr(conversion.offset, kSyllableBytes)
-             : std::string_view(conversion.original);
+             : std::string_view(conversion.normalized);
+}
+
+bool KoreanSession::DiscardStaleHanja(bool visible) {
+  if (!conversion_ || (visible && (!conversion_->history ||
+                                   conversion_->history->IsCurrent()))) {
+    return false;
+  }
+  CancelHanja();
+  return true;
+}
+
+std::string_view KoreanSession::OriginalSyllable() const {
+  const auto& conversion = *conversion_;
+  const size_t i = conversion.offset / kSyllableBytes;
+  return std::string_view(conversion.original)
+      .substr(
+          conversion.original_offsets[i],
+          conversion.original_offsets[i + 1] - conversion.original_offsets[i]);
 }
 
 std::vector<Candidate> KoreanSession::LookupHanja(
@@ -71,7 +143,8 @@ std::vector<Candidate> KoreanSession::LookupHanja(
       // libhangul stores separate senses (and sometimes duplicates) for
       // the same spelling. Retain the first dictionary entry for each row.
       if (seen.insert(item.text).second) {
-        rows.push_back({std::string(item.text), std::string(item.annotation)});
+        rows.push_back({std::string(item.text),
+                        CandidateAnnotation(*conversion_->dictionary, item)});
       }
     }
   }
@@ -80,7 +153,7 @@ std::vector<Candidate> KoreanSession::LookupHanja(
 
 bool KoreanSession::StartHanja(const HanjaRequest& request) {
   if (request.reading.empty() ||
-      request.reading.size() > kMaxHanjaReading * kSyllableBytes) {
+      request.reading.size() > kMaxHanjaReading * kSyllableBytes * 3) {
     return false;
   }
   auto& conversion = conversion_.emplace();
@@ -96,11 +169,16 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
     }
   }
   if (!rows.empty()) {
+    conversion.normalized = conversion.original;
     conversion.learn = false;
     conversion.history.reset();
-  } else if (IsModernHangul(request.reading)) {
-    rows = LookupHanja(request.reading);
-    if (rows.empty() && request.reading.size() > kSyllableBytes) {
+  } else {
+    conversion.normalized =
+        NormalizeReading(request.reading, conversion.original_offsets);
+    if (!conversion.normalized.empty()) {
+      rows = LookupHanja(conversion.normalized);
+    }
+    if (rows.empty() && conversion.normalized.size() > kSyllableBytes) {
       conversion.per_character = true;
       if (AdvanceHanja()) {
         return true;
@@ -112,7 +190,7 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
     return false;
   }
   if (conversion.history) {
-    PromotePreferred(*conversion.history, request.reading, rows);
+    PromotePreferred(*conversion.history, conversion.normalized, rows);
   }
   conversion.rows =
       std::make_shared<const std::vector<Candidate>>(std::move(rows));
@@ -121,20 +199,20 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
 
 bool KoreanSession::AdvanceHanja() {
   auto& conversion = *conversion_;
-  while (conversion.offset < conversion.original.size()) {
+  while (conversion.offset < conversion.normalized.size()) {
     const auto reading = candidate_reading();
     auto rows = LookupHanja(reading);
     if (!rows.empty()) {
       if (conversion.history) {
         PromotePreferred(*conversion.history, reading, rows);
       }
-      rows.push_back({std::string(reading), {}});
+      rows.push_back({std::string(OriginalSyllable()), {}});
       conversion.rows =
           std::make_shared<const std::vector<Candidate>>(std::move(rows));
       conversion.focused = 0;
       return true;
     }
-    conversion.replacement += reading;
+    conversion.replacement += OriginalSyllable();
     conversion.offset += kSyllableBytes;
   }
   return false;
@@ -144,7 +222,8 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   auto& conversion = *conversion_;
   const Candidate& row = (*conversion.rows)[index];
   const auto reading = candidate_reading();
-  if (conversion.learn && row.text != reading) {
+  if (conversion.learn &&
+      (!conversion.per_character || index + 1 != conversion.rows->size())) {
     conversion.choices.push_back({std::string(reading), row.text});
   }
   conversion.replacement += row.text;
@@ -161,7 +240,8 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   Output output;
   output.commit = std::move(conversion.replacement);
   output.hanja_commit.emplace(std::move(conversion.original),
-                              std::move(conversion.choices));
+                              std::move(conversion.choices),
+                              std::move(conversion.history));
   Reset();
   return output;
 }
@@ -191,7 +271,7 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       return ui();
     }
     if (!conversion_->per_character &&
-        conversion_->original.size() > kSyllableBytes) {
+        conversion_->normalized.size() > kSyllableBytes) {
       conversion_->per_character = true;
       if (!AdvanceHanja()) {
         CancelHanja();

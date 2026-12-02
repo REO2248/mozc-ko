@@ -494,6 +494,29 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "tip_hanja_boundary",
+    hdrs = ["tip_hanja_boundary.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+mozc_cc_test(
+    name = "tip_hanja_range_test",
+    size = "small",
+    srcs = ["tip_hanja_range_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":tip_hanja_boundary",
+        ":tip_range_util",
+        "//base/win32:com",
+        "//base/win32:com_implements",
+        "//testing:gunit_main",
+        "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_library(
     name = "tip_range_util",
     srcs = ["tip_range_util.cc"],
     hdrs = ["tip_range_util.h"],
@@ -703,6 +726,7 @@ mozc_cc_library(
         ":tip_thread_context",
         ":tip_ui_element_manager",
         ":tip_ui_handler",
+        "//base:const",
         "//base:system_util",
         "//base/win32:com",
         "//base/win32:wide_char",
@@ -750,6 +774,7 @@ mozc_cc_library(
     deps = [
         ":tip_composition_util",
         ":tip_dll_module",
+        ":tip_hanja_boundary",
         ":tip_input_mode_manager",
         ":tip_private_context_h",
         ":tip_range_util",
@@ -758,6 +783,7 @@ mozc_cc_library(
         ":tip_text_service",
         ":tip_thread_context",
         ":tip_ui_handler",
+        "//base:const",
         "//base:file_util",
         "//base:mmap",
         "//base:system_util",

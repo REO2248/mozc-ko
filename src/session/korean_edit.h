@@ -71,7 +71,23 @@ class KoreanEdit {
 
   template <typename ApplyStep>
   Result Run(ApplyStep apply) {
+    return Run(apply, [] { return true; });
+  }
+
+  template <typename ApplyStep, typename MatchesTarget>
+  Result Run(ApplyStep apply, MatchesTarget matches_target) {
     while (step_ != Step::kDone) {
+      if (output.hanja_commit &&
+          (step_ == Step::kReplace || step_ == Step::kCaret) &&
+          !matches_target()) {
+        if (step_ == Step::kReplace) {
+          return Result::kInvalidated;
+        }
+        // The text is already in the store. Finish the old composition
+        // without moving the host's new caret.
+        step_ = after_caret_;
+        continue;
+      }
       const Result result = apply(step_);
       if (result == Result::kRetry || result == Result::kInvalidated) {
         return result;

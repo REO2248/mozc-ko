@@ -4,6 +4,7 @@
 #ifndef MOZC_HANJA_HISTORY_H_
 #define MOZC_HANJA_HISTORY_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,10 +25,14 @@ class History {
   // Read and modify the Mozc profile's encrypted Hanja history. Acquire a
   // nonblocking process lock so two TSF hosts cannot overwrite each other.
   static History Load();
-  static bool Save(const std::vector<Choice>& choices);
+  bool IsCurrent() const;
+  bool Save(const std::vector<Choice>& choices) const;
   static bool Clear();
 
  private:
+  static History LoadUnlocked();
+
+  std::optional<std::string> generation_;
   std::vector<Choice> choices_;
 };
 

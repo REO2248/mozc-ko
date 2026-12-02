@@ -48,6 +48,9 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
 `1`–`9` または Enter で確定します。Esc で取り消すと元の入力に戻ります。
 入力欄が TSF の範囲編集に対応していれば、選択したハングルや、Enter／Space で
 確定した直後の語も対象になります。Space で入れた空白はそのまま残ります。
+再変換の起動は `한자` と右 Ctrl に対応しています。アプリの再変換メニュー
+（TSF の `ITfFnReconversion`）との連携は今後の対応です。
+語の注釈が辞書にない場合は、辞書に収録された構成字の訓音を表示します。
 
 漢字の確定結果は、同じ読みに対して次回の候補の先頭に表示されます。履歴の消去は、
 タスクバーの入力モードメニューで「Clear Hanja history」を選びます。

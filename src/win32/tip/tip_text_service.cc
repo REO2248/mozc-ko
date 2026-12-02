@@ -560,9 +560,8 @@ class TipTextServiceImpl
     // Do nothing even when we fail to initialize the renderer callback
     // because 1), it is not so critical, and 2) it actually fails in
     // Internet Explorer 10 on Windows 8.
-#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     InitRendererCallbackWindow();
-#else
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
     // Watch only this host thread. The TSF range mouse sink cannot see a
     // toolbar click that leaves the current text range and selection intact.
     korean_message_hook_ = ::SetWindowsHookExW(WH_GETMESSAGE, KoreanMessageHook,
@@ -1603,6 +1602,16 @@ class TipTextServiceImpl
     UpdateUiEditSessionImpl::BeginRequest(this, context.get());
   }
 
+  static UINT RendererCallbackMessage() {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+    static const UINT message =
+        ::RegisterWindowMessageW(kMessageReceiverMessageName);
+#else
+    static const UINT message = ::RegisterWindowMessageW(kHanjaRendererReceipt);
+#endif
+    return message;
+  }
+
   HRESULT InitRendererCallbackWindow() {
     if (::IsWindow(renderer_callback_window_handle_)) {
       return S_FALSE;
@@ -1614,10 +1623,7 @@ class TipTextServiceImpl
       return E_FAIL;
     }
 
-    // Do not care about thread safety.
-    static UINT renderer_callback_message =
-        ::RegisterWindowMessage(mozc::kMessageReceiverMessageName);
-
+    const UINT renderer_callback_message = RendererCallbackMessage();
     if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
                                          renderer_callback_message)) {
       ::DestroyWindow(renderer_callback_window_handle_);
@@ -1644,11 +1650,8 @@ class TipTextServiceImpl
       return ::DefWindowProcW(window_handle, message, wparam, lparam);
     }
 
-    // Do not care about thread safety.
-    static UINT renderer_callback_message =
-        ::RegisterWindowMessage(mozc::kMessageReceiverMessageName);
     if (window_handle == self->renderer_callback_window_handle_) {
-      if (message == renderer_callback_message) {
+      if (message == RendererCallbackMessage()) {
         self->OnRendererCallback(wparam, lparam);
         return 0;
       }
@@ -1665,14 +1668,23 @@ class TipTextServiceImpl
       return;
     }
     wil::com_ptr_nothrow<ITfContext> context;
-    if (FAILED(document_manager->GetBase(&context))) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (FAILED(document_manager->GetTop(&context)) || !context) {
       return;
     }
-    if (!context) {
+    if (auto* private_context = GetPrivateContext(context.get())) {
+      auto state = private_context->korean_state();
+      if (wparam != 0 && wparam == state->hanja_visibility_token) {
+        state->hanja_visible_window = reinterpret_cast<HWND>(lparam);
+      }
+    }
+#else
+    if (FAILED(document_manager->GetBase(&context)) || !context) {
       return;
     }
     TipEditSession::OnRendererCallbackAsync(this, context.get(), wparam,
                                             lparam);
+#endif
   }
 
   // Represents the status of the thread manager which owns this IME object.

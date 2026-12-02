@@ -50,6 +50,7 @@
 #include "base/system_util.h"
 
 #ifdef _WIN32
+#include "base/process_mutex.h"
 #include "base/win32/wide_char.h"
 #endif  // _WIN32
 
@@ -118,8 +119,19 @@ std::string GetFileName() {
 
 bool SavePassword(const std::string& password) {
   const std::string filename = GetFileName();
-  ScopedReadWriteFile l(filename);
-  if (absl::Status s = FileUtil::SetContents(filename, password); !s.ok()) {
+#ifdef _WIN32
+  const std::string temporary = filename + ".tmp";
+  if (absl::Status s = FileUtil::SetContents(temporary, password); !s.ok()) {
+    LOG(ERROR) << "Cannot write temporary password file: " << s;
+    return false;
+  }
+  ScopedReadWriteFile writable(filename);
+  const absl::Status s = FileUtil::AtomicRename(temporary, filename);
+#else
+  ScopedReadWriteFile writable(filename);
+  const absl::Status s = FileUtil::SetContents(filename, password);
+#endif
+  if (!s.ok()) {
     LOG(ERROR) << "Cannot save password: " << s;
     return false;
   }
@@ -310,11 +322,25 @@ class PasswordManagerImpl {
 
   static bool RemovePassword() {
     absl::MutexLock l(g_mutex);
+#ifdef _WIN32
+    ProcessMutex lock("encrypt-key");
+    if (!lock.Lock()) {
+      return false;
+    }
+#endif
     return DefaultPasswordManager().RemovePassword();
   }
 
  private:
   static bool InitPasswordUnlocked() {
+#ifdef _WIN32
+    ProcessMutex lock("encrypt-key");
+    if (!lock.Lock()) {
+      // The other process may have just published its complete key.
+      std::string password;
+      return DefaultPasswordManager::GetPassword(&password);
+    }
+#endif
     std::string password;
     if (DefaultPasswordManager::GetPassword(&password)) {
       return true;

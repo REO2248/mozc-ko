@@ -31,6 +31,12 @@
 #define MOZC_BASE_CONST_H_
 
 namespace mozc {
+
+inline constexpr wchar_t kHanjaRendererReceipt[] =
+    L"MozcKo.Hanja.RendererReceipt";
+inline constexpr wchar_t kHanjaVisibleToken[] = L"MozcKo.Hanja.VisibleToken";
+inline constexpr wchar_t kHanjaVisibleReceiver[] =
+    L"MozcKo.Hanja.VisibleReceiver";
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 inline constexpr char kProductNameInEnglish[] = "Google Japanese Input";
 #define kProductPrefix "GoogleJapaneseInput"

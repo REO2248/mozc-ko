@@ -58,6 +58,7 @@ mozc_cc_library(
     deps = [
         "//base/strings:unicode",
         "//hangul:engine",
+        "//hangul:jamo",
         "//hangul:keycode",
         "//hangul:layout",
         "//hanja:dictionary",
@@ -76,6 +77,8 @@ mozc_cc_test(
     ],
     deps = [
         ":korean_session",
+        "//base:encryptor",
+        "//base:process_mutex",
         "//hanja:dictionary",
         "//hanja:history",
         "//testing:gunit_main",
