@@ -98,16 +98,21 @@ void PromotePreferred(const hanja::History& history, std::string_view reading,
 }  // namespace
 
 const std::vector<KoreanSession::Candidate>* KoreanSession::candidates() const {
-  return conversion_ ? conversion_->rows.get() : nullptr;
+  return conversion_    ? conversion_->rows.get()
+         : suggestions_ ? suggestions_->rows.get()
+                        : nullptr;
 }
 
 size_t KoreanSession::candidate_index() const {
-  return conversion_ ? conversion_->focused : 0;
+  return conversion_    ? conversion_->focused
+         : suggestions_ ? suggestions_->focused
+                        : 0;
 }
 
 std::string_view KoreanSession::candidate_reading() const {
   if (!conversion_) {
-    return {};
+    return suggestions_ ? std::string_view(suggestions_->original)
+                        : std::string_view();
   }
   const auto& conversion = *conversion_;
   return conversion.per_character
@@ -119,6 +124,8 @@ std::string_view KoreanSession::candidate_reading() const {
 void KoreanSession::MarkHanjaPresented() {
   if (conversion_) {
     conversion_->presented = true;
+  } else if (suggestions_) {
+    suggestions_->presented = true;
   }
 }
 
@@ -317,6 +324,7 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
     case Action::kNext:
       focus = (focus + 1) % count;
       break;
+    case Action::kTab:
     case Action::kPreviousPage:
       focus = page == 0 ? (count - 1) / kHanjaPageSize * kHanjaPageSize
                         : page - kHanjaPageSize;

@@ -41,21 +41,41 @@ load(
     "mozc_select_enable_supplemental_model",
 )
 load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
 
 package(default_visibility = ["//visibility:private"])
+
+mozc_embed_file(
+    name = "korean_prediction_model",
+    srcs = ["//ko_predict:data"],
+    out = "korean_prediction_model.inc",
+    var_name = "kPredictionModel",
+)
+
+mozc_embed_file(
+    name = "korean_typo_vocabulary",
+    srcs = ["//ko_typo:data"],
+    out = "korean_typo_vocabulary.inc",
+    var_name = "kTypoVocabulary",
+)
 
 mozc_cc_library(
     name = "korean_session",
     srcs = [
         "korean_hanja.cc",
         "korean_session.cc",
+        "korean_suggestions.cc",
+        ":korean_prediction_model",
+        ":korean_typo_vocabulary",
     ],
     hdrs = [
         "korean_edit.h",
         "korean_session.h",
+        "korean_suggestions.h",
     ],
     visibility = ["//win32/tip:__pkg__"],
     deps = [
+        "//base:embedded_file",
         "//base/strings:unicode",
         "//hangul:engine",
         "//hangul:jamo",
@@ -63,6 +83,13 @@ mozc_cc_library(
         "//hangul:layout",
         "//hanja:dictionary",
         "//hanja:history",
+        "//ko_predict:predictor",
+        "//ko_rewriter:date_time",
+        "//ko_rewriter:emoji",
+        "//ko_rewriter:mode_repair",
+        "//ko_rewriter:number",
+        "//ko_spacing:spacing",
+        "//ko_typo:corrector",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -84,6 +111,17 @@ mozc_cc_test(
         "//testing:gunit_main",
         "//testing:mozctest",
         "@rules_cc//cc/runfiles",
+    ],
+)
+
+mozc_cc_test(
+    name = "korean_suggestions_test",
+    size = "small",
+    srcs = ["korean_suggestions_test.cc"],
+    deps = [
+        ":korean_session",
+        "//testing:gunit",
+        "//testing:gunit_main",
     ],
 )
 

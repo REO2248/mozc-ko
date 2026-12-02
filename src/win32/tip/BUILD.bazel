@@ -651,6 +651,7 @@ mozc_cc_library(
         ":tip_ui_element_manager",
         "//base:const",
         "//base/win32:com",
+        "//base/win32:wide_char",
         "//client",
         "//client:client_interface",
         "//protocol:commands_cc_proto",

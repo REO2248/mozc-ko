@@ -1,0 +1,290 @@
+// Copyright 2026, mozc-ko contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "session/korean_suggestions.h"
+
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <mutex>
+#include <utility>
+
+#include "base/embedded_file.h"
+#include "hangul/jamo.h"
+#include "ko_predict/predictor.h"
+#include "ko_rewriter/date_time.h"
+#include "ko_rewriter/emoji.h"
+#include "ko_rewriter/mode_repair.h"
+#include "ko_rewriter/number.h"
+#include "ko_spacing/spacing.h"
+#include "ko_typo/corrector.h"
+
+namespace mozc {
+namespace {
+
+#include "session/korean_prediction_model.inc"
+#include "session/korean_typo_vocabulary.inc"
+
+using Clock = std::chrono::steady_clock;
+using ko_predict::FieldMode;
+using Query = KoreanSuggestionModel::Query;
+
+constexpr size_t kMaxRows = 9;
+constexpr size_t kMaxWordBytes = 3 * ko_spacing::kMaxSyllables;
+
+struct PredictionState {
+  std::mutex mutex;
+  std::unique_ptr<ko_predict::Predictor> predictor =
+      ko_predict::Predictor::FromModel(
+          std::string(LoadEmbeddedFile(kPredictionModel)));
+};
+
+PredictionState& Prediction() {
+  static PredictionState state;
+  return state;
+}
+
+size_t HangulSyllableCount(std::string_view word) {
+  const auto decoded = hangul::DecodeUtf8(word);
+  return decoded ? std::ranges::count_if(
+                       *decoded,
+                       [](char32_t c) {
+                         return hangul::DecomposeSyllable(c).has_value();
+                       })
+                 : 0;
+}
+
+void AddSpacing(std::string_view text,
+                std::span<const std::string> joined_terms,
+                std::vector<KoreanSuggestion>& rows) {
+  // Wait for six syllables to accumulate before trying the spacing model.
+  // The model also protects mixed-script tokens.
+  if (text.size() < 18 || HangulSyllableCount(text) < 6) {
+    return;
+  }
+  std::vector<size_t> joins;
+  for (const std::string& term : joined_terms) {
+    if (term.size() < 6 || HangulSyllableCount(term) * 3 != term.size()) {
+      continue;
+    }
+    for (size_t pos = text.find(term); pos != text.npos;
+         pos = text.find(term, pos + 3)) {
+      for (size_t i = 3; i < term.size(); i += 3) {
+        joins.push_back(pos + i);
+      }
+    }
+  }
+  std::ranges::sort(joins);
+  joins.erase(std::unique(joins.begin(), joins.end()), joins.end());
+  const auto boundaries =
+      ko_spacing::SuggestBoundaries(text, {.fixed_joins = joins});
+  if (!boundaries || boundaries->empty()) {
+    return;
+  }
+  std::string spaced(text);
+  for (auto it = boundaries->rbegin(); it != boundaries->rend(); ++it) {
+    spaced.insert(it->byte_offset, 1, ' ');
+  }
+  rows.push_back({std::move(spaced), "띄어쓰기"});
+}
+
+std::vector<std::string> RelativeDateCandidates(std::string_view text) {
+  if (text != "어제" && text != "오늘" && text != "내일" && text != "지금") {
+    return {};
+  }
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+#ifdef _WIN32
+  if (localtime_s(&local, &now) != 0) {
+#else
+  if (localtime_r(&now, &local) == nullptr) {
+#endif
+    return {};
+  }
+  return ko_rewriter::RelativeDateTimeCandidates(
+      text, {local.tm_year + 1900, local.tm_mon + 1, local.tm_mday},
+      {local.tm_hour, local.tm_min});
+}
+
+bool IsEmojiVariant(std::string_view emoji) {
+  const auto codepoints = hangul::DecodeUtf8(emoji);
+  return codepoints && std::ranges::any_of(*codepoints, [](char32_t c) {
+           return c == 0x200d || (c >= 0x1f3fb && c <= 0x1f3ff);
+         });
+}
+
+}  // namespace
+
+struct KoreanSuggestionModel::Impl {
+  Impl(std::shared_ptr<const hangul::CompiledLayout> layout,
+       const KoreanSuggestionOptions& options) {
+    if (options.completion || options.next_word || options.learning) {
+      Prediction();
+    }
+    if (options.typo) {
+      static const auto vocabulary =
+          ko_typo::Vocabulary::FromTsv(LoadEmbeddedFile(kTypoVocabulary));
+      if (vocabulary) {
+        corrector =
+            std::make_unique<ko_typo::Corrector>(std::move(layout), vocabulary);
+      }
+    }
+    if (options.spacing) {
+      ko_spacing::SuggestBoundaries("한국어띄어쓰기");
+    }
+  }
+  std::unique_ptr<ko_typo::Corrector> corrector;
+};
+
+KoreanSuggestionModel::KoreanSuggestionModel(
+    std::shared_ptr<const hangul::CompiledLayout> layout,
+    KoreanSuggestionOptions options)
+    : options_(std::move(options)),
+      impl_(std::make_unique<Impl>(std::move(layout), options_)) {}
+
+KoreanSuggestionModel::~KoreanSuggestionModel() = default;
+
+std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
+    Query query, std::string_view text,
+    std::span<const hangul::KeyStroke> strokes) const {
+  const auto deadline = Clock::now() + options_.budget;
+  const auto expired = [&] { return Clock::now() >= deadline; };
+  if (text.size() > kMaxWordBytes || expired()) {
+    return {};
+  }
+  std::vector<KoreanSuggestion> rows;
+  const auto add = [&](std::string word, std::string_view annotation,
+                       bool completion = false) {
+    if (rows.size() < kMaxRows && !expired() && word != text &&
+        std::ranges::find(rows, word, &KoreanSuggestion::text) == rows.end()) {
+      rows.push_back({std::move(word), std::string(annotation), completion});
+    }
+  };
+  const auto add_words = [&](std::vector<std::string> words,
+                             std::string_view annotation) {
+    for (auto& word : words) {
+      add(std::move(word), annotation);
+    }
+  };
+  if ((query == Query::kWord && options_.completion) ||
+      (query == Query::kAfterSpace && options_.next_word)) {
+    auto& state = Prediction();
+    std::unique_lock lock(state.mutex, std::try_to_lock);
+    if (lock && state.predictor) {
+      const auto mode =
+          options_.learning ? FieldMode::kPersonalized : FieldMode::kStandard;
+      const auto now = std::time(nullptr);
+      if (query == Query::kAfterSpace) {
+        for (auto& word : state.predictor->NextAfterSpace(text, mode, now)) {
+          if (expired()) break;
+          rows.push_back({std::move(word), "다음 단어"});
+        }
+      } else {
+        for (auto& word : state.predictor->Complete(text, mode, now)) {
+          add(std::move(word), "완성", /*completion=*/true);
+        }
+      }
+    }
+  }
+  switch (query) {
+    case Query::kAfterSpace:
+      break;
+    case Query::kRepair:
+      if (options_.repair && !text.empty() &&
+          std::ranges::all_of(text, [](char c) {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+          })) {
+        add(ko_rewriter::QwertyToHangul(text), "영문 입력 복구");
+      }
+      break;
+    case Query::kNumberOrDate:
+      if (options_.date && !expired()) {
+        add_words(ko_rewriter::DateTimeCandidates(text), "날짜·시간");
+      }
+      if (options_.number && !expired()) {
+        if (auto number = ko_rewriter::ReadSinoNumber(text)) {
+          add(std::move(*number), "한자어 수");
+        }
+        if (auto number = ko_rewriter::ReadNativeNumber(text)) {
+          add(std::move(*number), "고유어 수");
+        }
+        if (auto won = ko_rewriter::FormatWon(text)) {
+          add(std::move(won->with_suffix), "원");
+          add(std::move(won->reading), "원");
+        }
+      }
+      break;
+    case Query::kWord:
+      if (options_.date && !expired()) {
+        add_words(RelativeDateCandidates(text), "날짜·시간");
+      }
+      if (options_.spacing && !expired() && rows.size() < kMaxRows) {
+        const size_t before_spacing = rows.size();
+        AddSpacing(text, options_.joined_terms, rows);
+        if (expired()) {
+          rows.resize(before_spacing);
+        }
+      }
+      if (options_.emoji && !expired()) {
+        const auto emoji = ko_rewriter::LookupEmoji(text);
+        const size_t limit = std::min(kMaxRows, rows.size() + 3);
+        // Give different meanings room before filling rows with variants of
+        // the same emoji.
+        for (const bool include_variants : {false, true}) {
+          for (const auto& candidate : emoji) {
+            if (rows.size() == limit || expired()) {
+              break;
+            }
+            if (IsEmojiVariant(candidate.value) == include_variants) {
+              add(std::string(candidate.value), candidate.name);
+            }
+          }
+        }
+      }
+      if (impl_->corrector && !expired() && !strokes.empty() &&
+          rows.size() < kMaxRows) {
+        auto result = impl_->corrector->SearchUnknown(
+            strokes, text, deadline,
+            std::min<size_t>(2, kMaxRows - rows.size()));
+        for (auto& row : result.candidates) {
+          add(std::move(row.word), "오타 수정");
+        }
+      }
+      break;
+  }
+  return rows;
+}
+
+void KoreanSuggestionModel::Learn(const Learning& learning) const {
+  if (!options_.learning) {
+    return;
+  }
+  auto& state = Prediction();
+  std::unique_lock lock(state.mutex, std::try_to_lock);
+  if (!lock || !state.predictor) {
+    return;
+  }
+  const auto now = std::time(nullptr);
+  if (learning.accepted_completion) {
+    state.predictor->LearnCompletion(learning.word, FieldMode::kPersonalized,
+                                     now);
+  }
+  if (!learning.previous.empty()) {
+    state.predictor->LearnPair(learning.previous, learning.word,
+                               FieldMode::kPersonalized, now);
+  }
+}
+
+bool KoreanSuggestionModel::ClearHistory() {
+  auto& state = Prediction();
+  std::unique_lock lock(state.mutex, std::try_to_lock);
+  if (!lock) {
+    return false;
+  }
+  if (state.predictor) {
+    state.predictor->ClearHistory();
+  }
+  return true;
+}
+
+}  // namespace mozc

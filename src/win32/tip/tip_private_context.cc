@@ -31,9 +31,13 @@
 
 #include <msctf.h>
 
+#include <array>
+#include <atomic>
+#include <cwchar>
 #include <memory>
 
 #include "base/const.h"
+#include "base/win32/wide_char.h"
 #include "client/client.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
@@ -78,6 +82,37 @@ KoreanLayout ReadKoreanLayout() {
   }
 }
 
+KoreanSuggestionOptions ReadKoreanSuggestions() {
+  KoreanSuggestionOptions options{
+      .completion = ReadKoreanSetting(L"KoreanCompletion", 1) != 0,
+      .next_word = ReadKoreanSetting(L"KoreanNextWord", 1) != 0,
+      .typo = ReadKoreanSetting(L"KoreanTypo", 1) != 0,
+      .number = ReadKoreanSetting(L"KoreanNumber", 1) != 0,
+      .date = ReadKoreanSetting(L"KoreanDate", 1) != 0,
+      .emoji = ReadKoreanSetting(L"KoreanEmoji", 1) != 0,
+      .repair = ReadKoreanSetting(L"KoreanRepair", 1) != 0,
+      .spacing = ReadKoreanSetting(L"KoreanSpacing", 1) != 0,
+      .learning = ReadKoreanSetting(L"KoreanLearning", 0) != 0,
+  };
+  std::array<wchar_t, 1024> joins{};
+  DWORD size = sizeof(joins) - sizeof(wchar_t);
+  if (options.spacing &&
+      ::RegGetValueW(HKEY_CURRENT_USER, kMozcRegKey, L"KoreanSpacingJoins",
+                     RRF_RT_REG_MULTI_SZ, nullptr, joins.data(),
+                     &size) == ERROR_SUCCESS) {
+    for (const wchar_t* term = joins.data(); *term != L'\0';
+         term += std::wcslen(term) + 1) {
+      options.joined_terms.push_back(WideToUtf8(term));
+    }
+  }
+  static std::atomic<DWORD> applied{0};
+  const DWORD generation = ReadKoreanSetting(L"KoreanClearHistory", 0);
+  if (applied.load() != generation && KoreanSuggestionModel::ClearHistory()) {
+    applied.store(generation);
+  }
+  return options;
+}
+
 }  // namespace
 
 class TipPrivateContext::InternalState {
@@ -111,6 +146,7 @@ void TipPrivateContext::EnsureInitialized() {
   if (!state_->korean_state_) {
     state_->korean_state_ =
         std::make_shared<KoreanContextState>(ReadKoreanLayout());
+    state_->korean_state_->session.EnableSuggestions(ReadKoreanSuggestions());
     state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
     state_->right_ctrl_converts_ =
         ReadKoreanSetting(L"RightCtrlConverts", 1) != 0;

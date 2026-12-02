@@ -210,7 +210,7 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
     }
     if (!state_->edit && !focused &&
         (key.key.kind == KoreanSession::Key::Kind::kHanja ||
-         state_->session.candidates())) {
+         state_->session.HasHanja())) {
       state_->CancelHanja();
       service_->PostUIUpdateMessage();
       eaten_ = TRUE;
@@ -1004,6 +1004,7 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
   }
   if (!state->composition && !state->edit && !state->session.candidates()) {
     state->ClearRecentHangul();
+    state->CancelSuggestions();
     return true;
   }
   if (!state->close.pending) {

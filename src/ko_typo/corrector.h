@@ -84,6 +84,13 @@ class Corrector {
   // A cooperative 2 ms deadline discards all candidates if exhausted.
   SearchResult Search(std::span<const hangul::KeyStroke> keys,
                       size_t limit = 3) const;
+  // For live suggestions, the host's displayed text must match the replay and
+  // have no vocabulary entry. The caller may have less time than Search's
+  // standalone budget.
+  SearchResult SearchUnknown(std::span<const hangul::KeyStroke> keys,
+                             std::string_view original,
+                             std::chrono::steady_clock::time_point deadline,
+                             size_t limit) const;
   std::vector<Candidate> Suggest(std::span<const hangul::KeyStroke> keys,
                                  size_t limit = 3) const;
 
@@ -91,7 +98,10 @@ class Corrector {
   friend struct internal::CorrectorTestPeer;
   SearchResult SearchWithClock(
       std::span<const hangul::KeyStroke> keys, size_t limit,
-      absl::FunctionRef<std::chrono::steady_clock::time_point()> now) const;
+      absl::FunctionRef<std::chrono::steady_clock::time_point()> now,
+      std::string_view expected = {},
+      std::chrono::steady_clock::time_point outer_deadline =
+          std::chrono::steady_clock::time_point::max()) const;
 
   struct Impl;
   std::unique_ptr<const Impl> impl_;

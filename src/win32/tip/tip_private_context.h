@@ -93,8 +93,18 @@ struct KoreanContextState {
     committed_prefix.clear();
   }
 
+  void CancelSuggestions() {
+    session.ResetSuggestionContext();
+    suggestion_range.reset();
+    suggestion_caret.reset();
+    if (!session.HasHanja()) {
+      hanja_visibility_token = 0;
+    }
+  }
+
   void AbandonEdit() {
     CancelHanja();
+    CancelSuggestions();
     ClearRecentHangul();
     ClearCommittedPrefix();
     edit.reset();
@@ -109,6 +119,8 @@ struct KoreanContextState {
   }
 
   KoreanSession session;
+  wil::com_ptr_nothrow<ITfRange> suggestion_range;
+  wil::com_ptr_nothrow<ITfRange> suggestion_caret;
   wil::com_ptr_nothrow<ITfRange> hanja_range;
   wil::com_ptr_nothrow<ITfRange> hanja_selection;
   std::wstring hanja_original;

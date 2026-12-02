@@ -119,10 +119,23 @@ SearchResult Corrector::Search(std::span<const hangul::KeyStroke> keys,
   return SearchWithClock(keys, limit, std::chrono::steady_clock::now);
 }
 
+SearchResult Corrector::SearchUnknown(
+    std::span<const hangul::KeyStroke> keys, std::string_view original,
+    std::chrono::steady_clock::time_point deadline, size_t limit) const {
+  if (original.empty() || impl_->vocabulary->Frequency(original) != 0) {
+    return {};
+  }
+  return SearchWithClock(keys, limit, std::chrono::steady_clock::now, original,
+                         deadline);
+}
+
 SearchResult Corrector::SearchWithClock(
     std::span<const hangul::KeyStroke> keys, size_t limit,
-    absl::FunctionRef<std::chrono::steady_clock::time_point()> now) const {
-  const auto deadline = now() + kSearchBudget - kCleanupAllowance;
+    absl::FunctionRef<std::chrono::steady_clock::time_point()> now,
+    std::string_view expected,
+    std::chrono::steady_clock::time_point outer_deadline) const {
+  const auto deadline =
+      std::min(now() + kSearchBudget, outer_deadline) - kCleanupAllowance;
   SearchResult result;
   const auto keep_going = [&] {
     if (now() >= deadline) result.timed_out = true;
@@ -139,6 +152,7 @@ SearchResult Corrector::SearchWithClock(
   hangul::Engine engine(impl_->layout, impl_->options);
   const auto original = internal::Replay(engine, keys, keep_going);
   if (!keep_going() || !original || original->empty()) return result;
+  if (!expected.empty() && *original != expected) return result;
   const bool modern = internal::IsModernWord(*original);
   const bool correctable = modern || internal::IsCorrectableOriginal(*original);
   if (!keep_going() || !correctable) return result;

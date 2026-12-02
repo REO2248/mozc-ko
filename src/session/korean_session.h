@@ -15,6 +15,7 @@
 #include "hangul/engine.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
+#include "session/korean_suggestions.h"
 
 namespace mozc {
 
@@ -35,6 +36,7 @@ class KoreanSession {
       kKeyUp,
       kToggle,
       kHanja,
+      kRepair,
     };
 
     enum class CandidateAction {
@@ -45,6 +47,7 @@ class KoreanSession {
       kPreviousPage,
       kNextPage,
       kSelectNumber,
+      kTab,
     };
 
     Kind kind;
@@ -52,6 +55,7 @@ class KoreanSession {
     bool extended = false;
     bool shift = false;
     bool repeat = false;
+    bool horizontal_arrow = false;
     CandidateAction candidate_action = CandidateAction::kNone;
     uint8_t candidate_number = 0;
   };
@@ -64,10 +68,7 @@ class KoreanSession {
     bool learn = false;
   };
 
-  struct Candidate {
-    std::string text;
-    std::string annotation;
-  };
+  using Candidate = KoreanSuggestion;
 
   struct HanjaCommit {
     std::string original;
@@ -79,29 +80,44 @@ class KoreanSession {
     bool toggle = false;
     bool hanja_ui_only = false;
     std::optional<HanjaCommit> hanja_commit;
+    bool suggestion_ui_only = false;
+    std::optional<std::string> suggestion_original;
+    std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
   };
 
   static constexpr size_t kHanjaPageSize = 9;
   static constexpr size_t kMaxHanjaReading = 32;
 
   explicit KoreanSession(KoreanLayout layout);
+  void EnableSuggestions(KoreanSuggestionOptions options);
 
   // TSF's test-key callback can request a subsequent key callback for an
   // unused key when the IME must first commit an existing composition.
   bool NeedsKey(const Key& key, bool active) const;
   Output SendKey(const Key& key, bool active,
-                 const HanjaRequest* request = nullptr);
+                 const HanjaRequest* request = nullptr,
+                 bool allow_suggestions = false,
+                 std::string_view repair_word = {});
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   void CancelHanja() { conversion_.reset(); }
+  bool HasHanja() const { return conversion_.has_value(); }
+  bool HasSuggestions() const { return suggestions_.has_value(); }
+  bool SuggestionArmed() const { return suggestions_ && suggestions_->armed; }
+  bool SuggestionFromHost() const { return suggestions_ && suggestions_->host; }
+  void CancelSuggestions() { suggestions_.reset(); }
+  void ResetSuggestionContext();
+  bool SuggestNumberOrDate(std::string_view word);
+  const KoreanSuggestionModel* suggestion_model() const { return model_.get(); }
   std::string Preedit() const { return engine_.Preedit(); }
   bool IsComposing() const { return engine_.IsComposing(); }
   void Reset() {
     engine_.Reset();
     CancelHanja();
+    ResetSuggestionContext();
   }
 
  private:
@@ -129,8 +145,32 @@ class KoreanSession {
   std::optional<Output> HandleHanjaKey(const Key& key, bool active,
                                        const HanjaRequest* request);
 
+  struct Suggestions {
+    std::string original;
+    std::shared_ptr<const std::vector<Candidate>> rows;
+    size_t focused = 0;
+    bool presented = false;
+    bool armed = false;
+    bool host = false;
+  };
+  Output SendCompositionKey(const Key& key, bool active,
+                            const HanjaRequest* request);
+  std::optional<Output> HandleSuggestionKey(const Key& key);
+  bool ShowSuggestions(KoreanSuggestionModel::Query query,
+                       std::string_view word, bool from_host = false);
+  void UpdateSuggestions(const Key& key, Output& output);
+
+  std::shared_ptr<const hangul::CompiledLayout> layout_;
   hangul::Engine engine_;
   std::optional<Conversion> conversion_;
+  std::shared_ptr<const KoreanSuggestionModel> model_;
+  std::optional<Suggestions> suggestions_;
+  std::string word_prefix_;
+  std::string previous_word_;
+  std::string accepted_word_;
+  std::vector<hangul::KeyStroke> strokes_;
+  bool truncated_word_ = false;
+  bool truncated_strokes_ = false;
 };
 
 }  // namespace mozc

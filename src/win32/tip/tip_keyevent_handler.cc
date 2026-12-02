@@ -115,6 +115,12 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
                         (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
                         (::GetKeyState(VK_RWIN) & 0x8000) != 0;
   if (shortcut) {
+    if (vk == VK_F12 && control && (::GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
+        (::GetKeyState(VK_MENU) & 0x8000) == 0 &&
+        (::GetKeyState(VK_LWIN) & 0x8000) == 0 &&
+        (::GetKeyState(VK_RWIN) & 0x8000) == 0) {
+      return {.kind = Kind::kRepair, .repeat = repeat};
+    }
     return {.kind = Kind::kBoundary};
   }
   switch (vk) {
@@ -125,19 +131,26 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     case VK_RETURN:
       return {.kind = Kind::kEnter};
     case VK_LEFT:
+      return {.kind = Kind::kBoundary,
+              .horizontal_arrow = true,
+              .candidate_action = Action::kPrevious};
     case VK_UP:
       return {.kind = Kind::kBoundary, .candidate_action = Action::kPrevious};
     case VK_RIGHT:
+      return {.kind = Kind::kBoundary,
+              .horizontal_arrow = true,
+              .candidate_action = Action::kNext};
     case VK_DOWN:
       return {.kind = Kind::kBoundary, .candidate_action = Action::kNext};
     case VK_HOME:
     case VK_END:
     case VK_INSERT:
     case VK_DELETE:
-    case VK_TAB:
     case VK_PRIOR:
       return {.kind = Kind::kBoundary,
               .candidate_action = Action::kPreviousPage};
+    case VK_TAB:
+      return {.kind = Kind::kBoundary, .candidate_action = Action::kTab};
     case VK_NEXT:
       return {.kind = Kind::kBoundary, .candidate_action = Action::kNextPage};
     case VK_ESCAPE:
@@ -190,6 +203,12 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   const bool open = TipEditSession::KoreanModeForNewKey(text_service, context);
   if (korean->keys.empty() && !korean->close.pending &&
       !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
+    if (key.kind != KoreanSession::Key::Kind::kModifier &&
+        key.kind != KoreanSession::Key::Kind::kKeyUp &&
+        korean->session.HasSuggestions()) {
+      korean->CancelSuggestions();
+      text_service->PostUIUpdateMessage();
+    }
     return S_OK;
   }
   if (test) {
