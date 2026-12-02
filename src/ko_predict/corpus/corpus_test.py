@@ -1,0 +1,137 @@
+import bz2
+from collections import Counter, defaultdict
+from hashlib import sha256
+import io
+from pathlib import Path
+import struct
+import tarfile
+import tempfile
+import unittest
+
+from build_candidate import (
+    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows,
+    decode_model, make_notice, pruned_counts,
+)
+from check_corpus import Checker, audit, normalize
+from import_sources import kogl_candidates, replay, tatoeba_candidates, verify
+
+
+def archive(path, member, text):
+    data = text.encode("utf-8")
+    with tarfile.open(path, "w:bz2") as output:
+        info = tarfile.TarInfo(member)
+        info.size = len(data)
+        output.addfile(info, io.BytesIO(data))
+
+
+class CheckerTest(unittest.TestCase):
+    def setUp(self):
+        self.checker = Checker()
+
+    def test_sensitive_patterns(self):
+        examples = {
+            "phone": "번호는 ０１０-００００-００００입니다.",
+            "resident_number": "번호는 000000 １００００００입니다.",
+            "email_or_handle": "회신은 nowhere＠example.invalid로 보내요.",
+            "url": "주소는 https：//example.invalid 입니다.",
+            "address": "가상종이길 999에 있는 모형입니다.",
+            "school_grade": "종이구름초등학교 삼 학년 교실이에요.",
+            "name": "홍길동에게 종이를 맡겼습니다.",
+            "profanity": "시​발 같은 말을 적지 마요.",
+        }
+        for category, text in examples.items():
+            with self.subTest(category=category):
+                self.assertIn(category, self.checker.issues(text))
+
+    def test_spacing_and_normalization(self):
+        self.assertEqual(normalize("종이\t세  장"), "종이 세 장")
+        for text in ("지금은 갈수 없어요.", "종이를  세 장 샀어요.", "나사 두개를 봐요."):
+            self.assertIn("spacing", self.checker.issues(text))
+        self.assertFalse(self.checker.issues("책 두 권을 4월 4일에 가져가도 될까요?"))
+
+    def test_cross_file_near_duplicates_and_redacted_audit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = [Path(temp) / name for name in ("a.txt", "b.txt")]
+            paths[0].write_text("어제 만들었던 작은 그릇을 물에 씻어서 마른 수건으로 닦았어.\n", encoding="utf-8")
+            paths[1].write_text("어제 만들었던 둥근 그릇을 물에 씻어서 마른 수건으로 닦았어!\n"
+                                "홍길동은 종이를 잘랐습니다.\n", encoding="utf-8")
+            results = audit(paths, self.checker)
+        self.assertEqual(results[1]["categories"], {"duplicate": 1, "name": 1})
+        self.assertNotIn("홍길동", str(results))
+
+
+class PipelineTest(unittest.TestCase):
+    def test_cc0_expansion_and_provenance(self):
+        rows = list(cc0_rows())
+        raw = b"".join((row["text"] + "\n").encode("utf-8") for row in rows)
+        self.assertEqual(raw, (HERE / "cc0" / "train.txt").read_bytes())
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        clean, report = check_rows(rows, Checker())
+        self.assertEqual(len(clean), len(rows))
+        self.assertGreaterEqual(report["cc0"]["eojeol"], 50_000)
+
+    def test_pinned_tatoeba_originality_and_license_filters(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = {name: root / name for name in ("kor.bz2", "base.tar.bz2", "links.tar.bz2")}
+            rows = (
+                "20\tkor\t종이는 모두 다 마른 상태예요.\tfixture_user\t2026-01-01\t2026-01-02\n"
+                "21\tkor\t새 상자를 맨 아래에 뒀어요.\tfixture_user\t2026-01-01\t2026-01-02\n"
+                "22\tkor\t모서리에는 구멍이 하나 나 있어요.\tfixture_user\t2026-01-01\t2026-01-02\n"
+                "23\tkor\t홍길동이 먼저 문을 닫았어요.\tfixture_user\t2026-01-01\t2026-01-02\n"
+            )
+            paths["kor.bz2"].write_bytes(bz2.compress(rows.encode("utf-8")))
+            archive(paths["base.tar.bz2"], "sentences_base.csv", "22\tkor\t모서리에는 구멍이 하나 나 있어요.\n")
+            archive(paths["links.tar.bz2"], "links.csv", "21\t19\n20\t29\n")
+            report = defaultdict(Counter)
+            candidates = list(tatoeba_candidates(paths, Checker(), report))
+            self.assertEqual([r["id"] for r in candidates], ["20"])
+            self.assertEqual(report["raw_flags"]["name"], 1)
+            self.assertEqual(candidates[0]["license"], TATOEBA)
+            reviewed = [dict(candidates[0], split="train")]
+            replay(candidates, reviewed, report)
+            reviewed[0]["author"] = "changed"
+            with self.assertRaisesRegex(ValueError, "no longer matches"):
+                replay(candidates, reviewed, report)
+            sha = sha256(paths["kor.bz2"].read_bytes()).hexdigest()
+            verify(paths["kor.bz2"], sha)
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                verify(paths["kor.bz2"], "0" * 64)
+
+    def test_kogl_scope_and_additional_terms(self):
+        with tempfile.TemporaryDirectory() as temp:
+            snapshot = Path(temp) / "work.html"
+            source = (
+                '<p>페이지 바깥에 쓰인 내용입니다.</p><div class="view_cont">'
+                '<p>자료를 다시 읽기 좋게 두 줄로 나눴습니다.</p>'
+                '<p>담당자의 연락처: 010-0000-0000입니다.</p></div>'
+                '<img src="open_type_01.png">'
+            )
+            snapshot.write_text(source, encoding="utf-8")
+            work = {"id": "fixture", "url": "https://example.invalid", "notice": "Fixture"}
+            candidates = list(kogl_candidates(snapshot, work, Checker(), defaultdict(Counter)))
+            self.assertEqual([row["id"] for row in candidates], ["fixture/p1/s1"])
+            snapshot.write_text(source + '<img src="open_type_ai.png">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "without an additional AI notice"):
+                list(kogl_candidates(snapshot, work, Checker(), defaultdict(Counter)))
+
+    def test_model_group_pruning_and_notice(self):
+        rows = [{"group": str(i % 3), "source": "cc0", "text": "종이 묶음 남았어요."}
+                for i in range(5)]
+        rows += [{"group": "one", "source": "cc0", "text": "상자 확인했어요."}] * 5
+        model = build_model(*pruned_counts(rows))
+        words, pairs, _ = decode_model(model)
+        self.assertNotIn("상자", words)
+        self.assertEqual(pairs["종이"], ["묶음"])
+        self.assertFalse(audit_model(words, pairs, Checker(), [])["categories"])
+        credits = [{"source": "tatoeba", "id": "123", "author": "fixture_user",
+                    "url": "https://tatoeba.org/en/sentences/show/123"}]
+        notice = make_notice(credits).encode("utf-8")
+        full = bundle_model(model, notice)
+        self.assertEqual(struct.unpack_from("<4sI", full), (b"KPB1", len(notice)))
+        self.assertIn(b"123 | fixture_user", full[8:8+len(notice)])
+        self.assertEqual(full[8+len(notice):], model)
+
+
+if __name__ == "__main__":
+    unittest.main()
