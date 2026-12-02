@@ -1,0 +1,129 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+
+py_binary(
+    name = "build_vocabulary",
+    srcs = ["build_vocabulary.py"],
+)
+
+mozc_run_build_tool(
+    name = "generate_vocabulary",
+    srcs = {"--notice": ["//ko_predict:cc0_authored_notice"]},
+    outs = {"--vocabulary": "vocabulary.tsv"},
+    positional_srcs = ["//ko_predict:cc0_authored_domains"],
+    tool = ":build_vocabulary",
+)
+
+mozc_run_build_tool(
+    name = "generate_evaluation",
+    testonly = True,
+    outs = {"--evaluation": "held_out.tsv"},
+    positional_srcs = ["//ko_predict:cc0_authored_domains"],
+    tool = ":build_vocabulary",
+)
+
+filegroup(
+    name = "data",
+    srcs = [":generate_vocabulary"],
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "keyboard_geometry",
+    hdrs = ["keyboard_geometry.h"],
+)
+
+cc_library(
+    name = "replay",
+    srcs = ["replay.cc"],
+    hdrs = ["replay.h"],
+    deps = [
+        "//hangul:engine",
+        "//hangul:jamo",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
+cc_library(
+    name = "edits",
+    srcs = ["edits.cc"],
+    hdrs = ["edits.h"],
+    deps = [
+        ":keyboard_geometry",
+        ":replay",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
+cc_library(
+    name = "corrector",
+    srcs = ["corrector.cc"],
+    hdrs = ["corrector.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":edits",
+        ":keyboard_geometry",
+        ":replay",
+        "//hangul:engine",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "//hangul:layout_cc_proto",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/functional:function_ref",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "corrector_test",
+    size = "small",
+    srcs = ["corrector_test.cc"],
+    deps = [
+        ":corrector",
+        ":edits",
+        ":keyboard_geometry",
+        ":replay",
+        "//hangul:engine",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "//hangul:layout_cc_proto",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
+cc_binary(
+    name = "evaluate",
+    testonly = True,
+    srcs = ["evaluate.cc"],
+    args = [
+        "$(rlocationpath :data)",
+        "$(rlocationpath :generate_evaluation)",
+    ],
+    data = [
+        ":data",
+        ":generate_evaluation",
+    ],
+    deps = [
+        ":corrector",
+        ":edits",
+        ":replay",
+        "//hangul:engine",
+        "//hangul:jamo",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "@rules_cc//cc/runfiles",
+    ],
+)
