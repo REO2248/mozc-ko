@@ -590,6 +590,7 @@ mozc_cc_library(
         "//win32/base:input_state",
         "//win32/base:keyboard",
         "//win32/base:surrogate_pair_observer",
+        "@com_microsoft_wil//:wil",
     ],
 )
 
@@ -747,6 +748,7 @@ mozc_cc_library(
         "//win32/base:deleter",
         "//win32/base:input_state",
         "//win32/base:string_util",
+        "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_microsoft_wil//:wil",
     ],

@@ -42,8 +42,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/base/casts.h"
 #include "absl/container/flat_hash_map.h"
@@ -111,6 +113,7 @@ volatile bool g_module_unloaded = false;
 volatile DWORD g_tls_index = TLS_OUT_OF_INDEXES;
 
 constexpr UINT kUpdateUIMessage = WM_USER;
+constexpr UINT kKoreanWorkMessage = WM_USER + 1;
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -451,6 +454,17 @@ class TipTextServiceImpl
       return S_OK;
     }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (korean_message_hook_) {
+      ::UnhookWindowsHookEx(korean_message_hook_);
+      korean_message_hook_ = nullptr;
+    }
+    SubmitFocusedComposition();
+    korean_top_.reset();
+    korean_replay_.reset();
+    korean_work_posted_ = false;
+#endif
+
     // Stop advising the ITfThreadFocusSink events.
     UninitThreadFocusSink();
 
@@ -543,7 +557,16 @@ class TipTextServiceImpl
     // Do nothing even when we fail to initialize the renderer callback
     // because 1), it is not so critical, and 2) it actually fails in
     // Internet Explorer 10 on Windows 8.
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     InitRendererCallbackWindow();
+#else
+    // Watch only this host thread. The TSF range mouse sink cannot see a
+    // toolbar click that leaves the current text range and selection intact.
+    korean_replay_message_ =
+        ::RegisterWindowMessageW(L"mozc-ko.deferred-native-key");
+    korean_message_hook_ = ::SetWindowsHookExW(WH_GETMESSAGE, KoreanMessageHook,
+                                               nullptr, ::GetCurrentThreadId());
+#endif
 
     // Start advising thread events to this object.
     result = InitThreadManagerEventSink();
@@ -713,20 +736,27 @@ class TipTextServiceImpl
   }
   STDMETHODIMP OnSetFocus(ITfDocumentMgr* focused,
                           ITfDocumentMgr* previous) override {
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    if (previous && previous != focused) {
-      SubmitDocumentComposition(previous);
-    }
-#endif
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     GetThreadContext()->IncrementFocusRevision();
+#endif
     OnDocumentMgrChanged(focused);
     return S_OK;
   }
   STDMETHODIMP OnPushContext(ITfContext* context) override {
     EnsurePrivateContextExists(context);
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    RefreshKoreanFocus();
+#endif
     return S_OK;
   }
   STDMETHODIMP OnPopContext(ITfContext* context) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (auto* private_context = GetPrivateContext(context)) {
+      private_context->korean_state()->retired = true;
+    }
+    TipEditSession::SubmitKorean(this, context, true);
+    RefreshKoreanFocus();
+#endif
     RemovePrivateContextIfExists(context);
     return S_OK;
   }
@@ -760,6 +790,8 @@ class TipTextServiceImpl
   }
   STDMETHODIMP OnKillThreadFocus() override {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    GetThreadContext()->IncrementFocusRevision();
+    CancelKoreanReplay();
     SubmitFocusedComposition();
 #endif
     // See the comment in OnSetThreadFocus().
@@ -784,7 +816,9 @@ class TipTextServiceImpl
   // ITfKeyEventSink
   STDMETHODIMP OnSetFocus(BOOL foreground) override {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    if (!foreground) {
+    if (!foreground && GetThreadContext()) {
+      GetThreadContext()->IncrementFocusRevision();
+      CancelKoreanReplay();
       SubmitFocusedComposition();
     }
 #endif
@@ -931,7 +965,8 @@ class TipTextServiceImpl
       case TipLangBarCallback::kFullAlphanumeric:
       case TipLangBarCallback::kHalfKatakana: {
         const commands::CompositionMode mozc_mode = GetMozcMode(menu_id);
-        return TipEditSession::SwitchInputModeAsync(this, mozc_mode);
+        return TipEditSession::SwitchInputModeAsync(this, mozc_mode) ? S_OK
+                                                                     : E_FAIL;
       }
       case TipLangBarCallback::kProperty:
       case TipLangBarCallback::kDictionary:
@@ -1001,6 +1036,27 @@ class TipTextServiceImpl
     PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
   }
 
+  void PostKoreanWork() override {
+    if (task_window_handle_ && !korean_work_posted_) {
+      korean_work_posted_ =
+          ::PostMessageW(task_window_handle_, kKoreanWorkMessage, 0, 0);
+    }
+  }
+
+  bool PostKoreanReplay(ITfContext* context,
+                        const KoreanNativeKey& key) override {
+    if (!korean_message_hook_ || !korean_replay_message_ || korean_replay_) {
+      return false;
+    }
+    const WPARAM id = ++korean_replay_sequence_;
+    if (!::PostMessageW(key.window, korean_replay_message_, id, 0)) {
+      return false;
+    }
+    korean_replay_ =
+        KoreanReplay{wil::com_ptr_nothrow<ITfContext>(context), key, id};
+    return true;
+  }
+
   void UpdateLangbar(bool enabled, uint32_t mozc_mode) override {
     langbar_.UpdateMenu(enabled, mozc_mode);
   }
@@ -1031,28 +1087,100 @@ class TipTextServiceImpl
   }
 
   HRESULT OnDocumentMgrChanged(ITfDocumentMgr* document_mgr) {
-    // nullptr document is not an error.
+    wil::com_ptr_nothrow<ITfContext> context;
     if (document_mgr != nullptr) {
-      wil::com_ptr_nothrow<ITfContext> context;
       RETURN_IF_FAILED_HRESULT(document_mgr->GetTop(&context));
       EnsurePrivateContextExists(context.get());
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (korean_top_.get() != context.get()) {
+      auto previous = std::exchange(korean_top_, context);
+      GetThreadContext()->IncrementFocusRevision();
+      CancelKoreanReplay();
+      if (previous) {
+        TipEditSession::SubmitKorean(this, previous.get(), true);
+      }
+    }
+#endif
     TipUiHandler::OnDocumentMgrChanged(this, document_mgr);
     TipEditSession::OnSetFocusAsync(this, document_mgr);
     return S_OK;
   }
 
-  void SubmitDocumentComposition(ITfDocumentMgr* document) {
-    wil::com_ptr_nothrow<ITfContext> context;
-    if (SUCCEEDED(document->GetTop(&context)) && context) {
-      TipEditSession::SubmitAsync(this, context.get());
+  void RefreshKoreanFocus() {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document;
+    if (thread_mgr_ && SUCCEEDED(thread_mgr_->GetFocus(&document))) {
+      OnDocumentMgrChanged(document.get());
     }
   }
 
   void SubmitFocusedComposition() {
-    wil::com_ptr_nothrow<ITfDocumentMgr> document;
-    if (thread_mgr_ && SUCCEEDED(thread_mgr_->GetFocus(&document)) && document) {
-      SubmitDocumentComposition(document.get());
+    if (korean_top_) {
+      TipEditSession::SubmitKorean(this, korean_top_.get(), true);
+    }
+  }
+
+  static LRESULT CALLBACK KoreanMessageHook(int code, WPARAM wparam,
+                                            LPARAM lparam) {
+    if (code == HC_ACTION && (wparam & PM_REMOVE)) {
+      auto* self = Self();
+      if (self) {
+        self->OnKoreanMessage(*reinterpret_cast<MSG*>(lparam));
+      }
+    }
+    return ::CallNextHookEx(nullptr, code, wparam, lparam);
+  }
+
+  void CancelKoreanReplay() {
+    if (korean_replay_) {
+      if (auto* context = GetPrivateContext(korean_replay_->context.get())) {
+        context->korean_state()->replay_pending = false;
+      }
+      korean_replay_.reset();
+    }
+  }
+
+  void OnKoreanMessage(MSG& msg) {
+    if (korean_replay_message_ && msg.message == korean_replay_message_) {
+      msg.message = WM_NULL;
+      if (korean_replay_ && msg.hwnd == korean_replay_->key.window &&
+          msg.wParam == korean_replay_->id) {
+        auto replay = std::move(*korean_replay_);
+        korean_replay_.reset();
+        const auto* context = GetPrivateContext(replay.context.get());
+        auto state = context ? context->korean_state() : nullptr;
+        if (state) {
+          state->replay_pending = false;
+        }
+        PostKoreanWork();
+        if (state && state->input_revision == replay.key.input_revision &&
+            msg.hwnd == ::GetFocus() &&
+            replay.key.focus_revision ==
+                GetThreadContext()->GetFocusRevision() &&
+            TipEditSession::IsFocusedContext(this, replay.context.get())) {
+          msg.wParam = replay.key.wparam;
+          msg.lParam = replay.key.lparam;
+          const bool system_key =
+              (msg.lParam & (LPARAM{1} << 29)) || LOWORD(msg.wParam) == VK_F10;
+          msg.message = system_key ? WM_SYSKEYDOWN : WM_KEYDOWN;
+          msg.lParam |= TipEditSession::kKoreanReplay;
+        }
+      }
+      return;
+    }
+    switch (msg.message) {
+      case WM_LBUTTONDOWN:
+      case WM_RBUTTONDOWN:
+      case WM_MBUTTONDOWN:
+      case WM_XBUTTONDOWN:
+      case WM_NCLBUTTONDOWN:
+      case WM_NCRBUTTONDOWN:
+      case WM_NCMBUTTONDOWN:
+      case WM_NCXBUTTONDOWN:
+        SubmitFocusedComposition();
+        break;
+      default:
+        break;
     }
   }
 
@@ -1397,8 +1525,26 @@ class TipTextServiceImpl
         self->OnUpdateUI();
         return 0;
       }
+      if (message == kKoreanWorkMessage) {
+        self->OnKoreanWork();
+        return 0;
+      }
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
+  }
+
+  void OnKoreanWork() {
+    korean_work_posted_ = false;
+    std::vector<wil::com_ptr_nothrow<ITfContext>> contexts;
+    for (const auto& [context, wrapper] : private_context_map_) {
+      auto state = wrapper->get()->korean_state();
+      if (state && (!state->keys.empty() || state->close.pending)) {
+        contexts.push_back(context);
+      }
+    }
+    for (const auto& context : contexts) {
+      TipEditSession::ContinueKoreanWork(this, context.get());
+    }
   }
 
   void OnUpdateUI() {
@@ -1528,6 +1674,17 @@ class TipTextServiceImpl
   PrivateContextMap private_context_map_;
   PreservedKeyMap preserved_key_map_;
   std::unique_ptr<TipThreadContext> thread_context_;
+  struct KoreanReplay {
+    wil::com_ptr_nothrow<ITfContext> context;
+    KoreanNativeKey key;
+    WPARAM id;
+  };
+  HHOOK korean_message_hook_ = nullptr;
+  UINT korean_replay_message_ = 0;
+  WPARAM korean_replay_sequence_ = 0;
+  wil::com_ptr_nothrow<ITfContext> korean_top_;
+  std::optional<KoreanReplay> korean_replay_;
+  bool korean_work_posted_ = false;
   HWND task_window_handle_;
   HWND renderer_callback_window_handle_;
 };

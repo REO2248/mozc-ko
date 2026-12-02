@@ -44,12 +44,20 @@ namespace mozc {
 namespace win32 {
 namespace tsf {
 
+struct KoreanNativeKey;
+
 // Utility functions to begin edit session for various purposes.
 class TipEditSession {
  public:
   static HRESULT OnKoreanKey(TipTextService* text_service, ITfContext* context,
-                             const KoreanSession::Key& key, bool active,
-                             BOOL* eaten);
+                             const KoreanNativeKey& key, BOOL* eaten);
+  static bool IsFocusedContext(TipTextService* service, ITfContext* context);
+  static bool SubmitKorean(TipTextService* service, ITfContext* context,
+                           bool try_sync);
+  static void ContinueKoreanWork(TipTextService* service, ITfContext* context);
+  // A posted native key has already passed through the IME once. Bit 25 is
+  // reserved in WM_KEYDOWN/WM_SYSKEYDOWN and absent on hardware messages.
+  static constexpr LPARAM kKoreanReplay = LPARAM{1} << 25;
   TipEditSession() = delete;
   TipEditSession(const TipEditSession&) = delete;
   TipEditSession& operator=(const TipEditSession&) = delete;

@@ -87,7 +87,11 @@ bool TipStatus::GetInputModeConversion(ITfThreadMgr* thread_mgr,
   }
 
   constexpr DWORD kDefaultMode =
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
       TF_CONVERSIONMODE_NATIVE | TF_CONVERSIONMODE_FULLSHAPE;  // Hiragana
+#else
+      TF_CONVERSIONMODE_NATIVE;
+#endif
   wil::unique_variant default_var;
   default_var.vt = VT_I4;
   default_var.lVal = kDefaultMode;

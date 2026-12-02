@@ -30,6 +30,12 @@
 #ifndef MOZC_WIN32_BASE_UNINSTALL_HELPER_H_
 #define MOZC_WIN32_BASE_UNINSTALL_HELPER_H_
 
+#include <span>
+#include <string>
+#include <string_view>
+
+struct tagLAYOUTORTIPPROFILE;
+
 namespace mozc {
 namespace win32 {
 
@@ -50,6 +56,12 @@ class UninstallHelper {
   // Please beware that this method touches HKCU hive especially when you
   // call this method from a custom action.
   static bool RestoreUserIMEEnvironmentMain();
+  // Snapshot the fallback before machine-wide unregister hides the old
+  // profile. User settings are written only in the MSI commit action.
+  static std::wstring FindKoreanUninstallFallback();
+  static std::wstring SelectKoreanUninstallFallback(
+      std::span<const tagLAYOUTORTIPPROFILE> profiles);
+  static bool FinishKoreanUninstall(std::wstring_view fallback);
 };
 
 }  // namespace win32

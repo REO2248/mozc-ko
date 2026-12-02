@@ -40,7 +40,7 @@ KoreanSession::KoreanSession(KoreanLayout layout)
     : engine_(LoadLayout(layout)) {}
 
 bool KoreanSession::NeedsKey(const Key& key, bool active) const {
-  if (key.kind == Key::Kind::kModifier) {
+  if (key.kind == Key::Kind::kModifier || key.kind == Key::Kind::kKeyUp) {
     return false;
   }
   if (IsComposing()) {
@@ -62,6 +62,7 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active) {
       // Reserved for M3.
       return {{.preedit = engine_.Preedit()}};
     case Kind::kModifier:
+    case Kind::kKeyUp:
       return {{.preedit = engine_.Preedit(), .consumed = false}};
     default:
       break;

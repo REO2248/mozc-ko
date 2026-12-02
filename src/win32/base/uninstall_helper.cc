@@ -33,9 +33,12 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "base/win32/wide_char.h"
 #include "win32/base/input_dll.h"
@@ -83,6 +86,74 @@ std::wstring LANGIDToString(LANGID langid) {
 }
 
 }  // namespace
+
+std::wstring UninstallHelper::FindKoreanUninstallFallback() {
+  const UINT count =
+      ::EnumEnabledLayoutOrTip(nullptr, nullptr, nullptr, nullptr, 0);
+  if (count == 0) {
+    return {};
+  }
+  auto profiles = std::make_unique<LAYOUTORTIPPROFILE[]>(count);
+  const UINT copied = ::EnumEnabledLayoutOrTip(nullptr, nullptr, nullptr,
+                                               profiles.get(), count);
+  return SelectKoreanUninstallFallback(
+      {profiles.get(), (std::min)(count, copied)});
+}
+
+std::wstring UninstallHelper::SelectKoreanUninstallFallback(
+    std::span<const LAYOUTORTIPPROFILE> profiles) {
+  bool was_default = false;
+  int best_priority = -1;
+  std::wstring fallback;
+  for (const auto& profile : profiles) {
+    if (profile.clsid == TsfProfile::GetTextServiceGuid() &&
+        profile.guidProfile == TsfProfile::GetProfileGuid()) {
+      was_default = (profile.dwFlags & LOT_DEFAULT) != 0;
+      continue;
+    }
+    const bool tip = profile.dwProfileType == LOTP_INPUTPROCESSOR &&
+                     profile.catid == GUID_TFCAT_TIP_KEYBOARD;
+    const bool layout = profile.dwProfileType == LOTP_KEYBOARDLAYOUT;
+    if ((!tip && !layout) || (profile.dwFlags & LOT_DISABLED)) {
+      continue;
+    }
+    const int priority =
+        (profile.langid == TsfProfile::GetLangId() ? 2 : 0) + (tip ? 1 : 0);
+    if (priority <= best_priority) {
+      continue;
+    }
+    const auto prefix = StrCatW(L"0x", LANGIDToString(profile.langid), L":");
+    std::wstring id;
+    if (tip) {
+      id = StrCatW(GUIDToString(profile.clsid),
+                   GUIDToString(profile.guidProfile));
+    } else {
+      const std::wstring_view layout_id(
+          profile.szId, wcsnlen_s(profile.szId, std::size(profile.szId)));
+      const auto separator = layout_id.find(L':');
+      id = layout_id.substr(
+          separator == std::wstring_view::npos ? 0 : separator + 1);
+    }
+    if (!id.empty()) {
+      best_priority = priority;
+      fallback = prefix + id;
+    }
+  }
+  return was_default ? fallback : std::wstring();
+}
+
+bool UninstallHelper::FinishKoreanUninstall(std::wstring_view fallback) {
+  const std::wstring default_layout(fallback);
+  const bool default_set = default_layout.empty() ||
+                           ::SetDefaultLayoutOrTip(default_layout.c_str(), 0);
+  const auto profile =
+      StrCatW(L"0x", LANGIDToString(TsfProfile::GetLangId()), L":",
+              GUIDToString(TsfProfile::GetTextServiceGuid()),
+              GUIDToString(TsfProfile::GetProfileGuid()));
+  const bool removed = ::InstallLayoutOrTipUserReg(
+      nullptr, nullptr, nullptr, profile.c_str(), ILOT_UNINSTALL);
+  return default_set && removed;
+}
 
 bool UninstallHelper::RestoreUserIMEEnvironmentMain() {
   const UINT num_element =

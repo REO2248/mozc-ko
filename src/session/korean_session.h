@@ -25,6 +25,7 @@ class KoreanSession {
       kEnter,
       kBoundary,
       kModifier,
+      kKeyUp,
       kToggle,
       kHanja,
     };

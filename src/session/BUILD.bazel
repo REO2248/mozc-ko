@@ -47,7 +47,10 @@ package(default_visibility = ["//visibility:private"])
 mozc_cc_library(
     name = "korean_session",
     srcs = ["korean_session.cc"],
-    hdrs = ["korean_session.h"],
+    hdrs = [
+        "korean_edit.h",
+        "korean_session.h",
+    ],
     visibility = ["//win32/tip:__pkg__"],
     deps = [
         "//hangul:engine",

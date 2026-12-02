@@ -1,0 +1,100 @@
+// Copyright 2026, mozc-ko contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#ifndef MOZC_SESSION_KOREAN_EDIT_H_
+#define MOZC_SESSION_KOREAN_EDIT_H_
+
+#include <optional>
+#include <utility>
+
+#include "session/korean_session.h"
+
+namespace mozc {
+
+// Suppress a raw key while a refused or incomplete synchronous edit is
+// queued. Only an edit that completed synchronously can pass the original
+// event directly back to the host.
+template <typename TrySync, typename Defer>
+bool DeliverKoreanKey(TrySync try_sync, Defer defer) {
+  if (const auto eaten = try_sync(); eaten.has_value()) {
+    return *eaten;
+  }
+  defer();
+  return true;
+}
+
+// Keep the boundary pending after a rejected lock or failed EndComposition.
+// Post at most one automatic retry per boundary. A later event can still
+// issue a new request while the old composition remains live.
+struct KoreanCloseRequest {
+  bool pending = false;
+  bool requested = false;
+  bool retried = false;
+
+  bool Retry() {
+    requested = false;
+    return !std::exchange(retried, true);
+  }
+};
+
+// An edit can span multiple TSF locks. Keep the completed steps so retries
+// never insert the same text or apply the same Backspace twice.
+class KoreanEdit {
+ public:
+  enum class Step { kReplace, kEnd, kBeginPreedit, kDone };
+  enum class Result { kApplied, kRetry, kInvalidated, kCommittedPreedit };
+
+  KoreanEdit(KoreanSession next, KoreanSession::Output output,
+             bool has_composition)
+      : next(std::move(next)),
+        output(std::move(output)),
+        step_(has_composition || !this->output.commit.empty() ||
+                      !this->output.preedit.empty()
+                  ? Step::kReplace
+                  : Step::kDone) {}
+
+  template <typename ApplyStep>
+  Result Run(ApplyStep apply) {
+    while (step_ != Step::kDone) {
+      const Result result = apply(step_);
+      if (result == Result::kRetry || result == Result::kInvalidated) {
+        return result;
+      }
+      switch (step_) {
+        case Step::kReplace:
+          applied_text_ = true;
+          step_ = !output.commit.empty() || output.preedit.empty()
+                      ? Step::kEnd
+                      : Step::kDone;
+          break;
+        case Step::kEnd:
+          step_ = !output.commit.empty() && !output.preedit.empty()
+                      ? Step::kBeginPreedit
+                      : Step::kDone;
+          break;
+        case Step::kBeginPreedit:
+          if (result == Result::kCommittedPreedit) {
+            next.Reset();
+          }
+          step_ = Step::kDone;
+          break;
+        case Step::kDone:
+          break;
+      }
+    }
+    return Result::kApplied;
+  }
+
+  bool applied_text() const { return applied_text_; }
+
+  KoreanSession next;
+  const KoreanSession::Output output;
+
+ private:
+  Step step_;
+  bool applied_text_ = false;
+};
+
+}  // namespace mozc
+
+#endif  // MOZC_SESSION_KOREAN_EDIT_H_

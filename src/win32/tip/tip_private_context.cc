@@ -30,13 +30,10 @@
 #include "win32/tip/tip_private_context.h"
 
 #include <msctf.h>
-#include <wil/com.h>
 
-#include <cstdint>
 #include <memory>
 
 #include "base/const.h"
-#include "base/win32/com.h"
 #include "client/client.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
@@ -93,12 +90,8 @@ class TipPrivateContext::InternalState {
   InputBehavior input_behavior_;
   TipUiElementManager ui_element_manager_;
   VKBackBasedDeleter deleter_;
-  std::unique_ptr<KoreanSession> korean_session_;
+  std::shared_ptr<KoreanContextState> korean_state_;
   bool right_alt_toggles_ = true;
-  uint64_t korean_revision_ = 0;
-  bool korean_submit_pending_ = false;
-  wil::com_ptr_nothrow<ITfMouseTracker> korean_mouse_tracker_;
-  DWORD korean_mouse_cookie_ = TF_INVALID_COOKIE;
 };
 
 TipPrivateContext::TipPrivateContext()
@@ -106,7 +99,7 @@ TipPrivateContext::TipPrivateContext()
   EnsureInitialized();
 }
 
-TipPrivateContext::~TipPrivateContext() { StopTrackingKoreanMouse(); }
+TipPrivateContext::~TipPrivateContext() = default;
 
 ClientInterface* TipPrivateContext::GetClient() {
   return state_->client_.get();
@@ -114,9 +107,9 @@ ClientInterface* TipPrivateContext::GetClient() {
 
 void TipPrivateContext::EnsureInitialized() {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  if (!state_->korean_session_) {
-    state_->korean_session_ =
-        std::make_unique<KoreanSession>(ReadKoreanLayout());
+  if (!state_->korean_state_) {
+    state_->korean_state_ =
+        std::make_shared<KoreanContextState>(ReadKoreanLayout());
     state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
   }
   return;
@@ -142,52 +135,12 @@ void TipPrivateContext::EnsureInitialized() {
   }
 }
 
-KoreanSession& TipPrivateContext::korean_session() {
-  return *state_->korean_session_;
+std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {
+  return state_->korean_state_;
 }
 
 bool TipPrivateContext::right_alt_toggles() const {
   return state_->right_alt_toggles_;
-}
-
-uint64_t TipPrivateContext::korean_revision() const {
-  return state_->korean_revision_;
-}
-
-void TipPrivateContext::AdvanceKoreanRevision() {
-  ++state_->korean_revision_;
-  state_->korean_submit_pending_ = false;
-}
-
-bool TipPrivateContext::korean_submit_pending() const {
-  return state_->korean_submit_pending_;
-}
-
-void TipPrivateContext::set_korean_submit_pending(bool pending) {
-  state_->korean_submit_pending_ = pending;
-}
-
-void TipPrivateContext::TrackKoreanMouse(ITfContext* context, ITfRange* range,
-                                         ITfMouseSink* sink) {
-  StopTrackingKoreanMouse();
-  auto tracker = ComQuery<ITfMouseTracker>(context);
-  if (!tracker) {
-    return;
-  }
-  DWORD cookie = TF_INVALID_COOKIE;
-  if (SUCCEEDED(tracker->AdviseMouseSink(range, sink, &cookie))) {
-    state_->korean_mouse_tracker_ = std::move(tracker);
-    state_->korean_mouse_cookie_ = cookie;
-  }
-}
-
-void TipPrivateContext::StopTrackingKoreanMouse() {
-  if (state_->korean_mouse_tracker_) {
-    state_->korean_mouse_tracker_->UnadviseMouseSink(
-        state_->korean_mouse_cookie_);
-    state_->korean_mouse_tracker_.reset();
-    state_->korean_mouse_cookie_ = TF_INVALID_COOKIE;
-  }
 }
 
 SurrogatePairObserver* TipPrivateContext::GetSurrogatePairObserver() {

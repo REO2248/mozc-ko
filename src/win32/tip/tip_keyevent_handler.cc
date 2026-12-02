@@ -68,8 +68,11 @@ using ::mozc::commands::SessionCommand;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
-                                bool right_alt_toggles) {
+                                bool right_alt_toggles, bool down) {
   using Kind = KoreanSession::Key::Kind;
+  if (!down) {
+    return {.kind = Kind::kKeyUp};
+  }
   const UINT vk = LOWORD(wparam);
   const auto flags = static_cast<uint32_t>(lparam);
   const auto scan_code = static_cast<uint8_t>(flags >> 16);
@@ -123,8 +126,13 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     case VK_NEXT:
     case VK_INSERT:
     case VK_DELETE:
+    case VK_TAB:
+    case VK_ESCAPE:
     case VK_PACKET:
       return {.kind = Kind::kBoundary};
+  }
+  if (vk >= VK_F1 && vk <= VK_F24) {
+    return {.kind = Kind::kBoundary};
   }
   return {.kind = Kind::kPhysical,
           .scan_code = scan_code,
@@ -138,22 +146,38 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
                         bool test, BOOL* eaten) {
   *eaten = FALSE;
   auto* state = text_service->GetPrivateContext(context);
-  if (!is_key_down || !state || TipStatus::IsDisabledContext(context) ||
+  if (!state || (lparam & TipEditSession::kKoreanReplay)) {
+    return S_OK;
+  }
+  const auto key =
+      GetKoreanKey(wparam, lparam, state->right_alt_toggles(), is_key_down);
+  if (key.kind == KoreanSession::Key::Kind::kKeyUp ||
+      key.kind == KoreanSession::Key::Kind::kModifier ||
+      TipStatus::IsDisabledContext(context) ||
       TipStatus::IsEmptyContext(context)) {
     return S_OK;
   }
-  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles());
-  const bool active = text_service->GetThreadContext()
-                          ->GetInputModeManager()
-                          ->GetEffectiveOpenClose();
-  if (!state->korean_session().NeedsKey(key, active)) {
+  TF_STATUS status = {};
+  if (SUCCEEDED(context->GetStatus(&status)) &&
+      (status.dwDynamicFlags & TF_SD_READONLY)) {
+    return S_OK;
+  }
+  auto korean = state->korean_state();
+  const bool open = TipStatus::IsOpen(text_service->GetThreadManager());
+  if (korean->keys.empty() && !korean->close.pending &&
+      !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
     return S_OK;
   }
   if (test) {
     *eaten = TRUE;
     return S_OK;
   }
-  return TipEditSession::OnKoreanKey(text_service, context, key, active, eaten);
+  return TipEditSession::OnKoreanKey(
+      text_service, context,
+      {key, ::GetFocus(), wparam, lparam,
+       text_service->GetThreadContext()->GetFocusRevision(),
+       korean->input_revision},
+      eaten);
 }
 #endif
 

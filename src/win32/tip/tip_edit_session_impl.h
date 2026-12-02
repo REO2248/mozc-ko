@@ -33,6 +33,8 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <memory>
+
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
 #include "win32/tip/tip_text_service.h"
@@ -40,6 +42,8 @@
 namespace mozc {
 namespace win32 {
 namespace tsf {
+
+struct KoreanContextState;
 
 // A helper function to update the context based on the response from
 // mozc_server.
@@ -74,10 +78,10 @@ class TipEditSessionImpl {
 
   static HRESULT ApplyKoreanKey(TipTextService* text_service,
                                 ITfContext* context, TfEditCookie cookie,
-                                const KoreanSession::Key& key, bool active,
-                                BOOL* eaten);
-  static HRESULT EndKoreanComposition(TipTextService* text_service,
-                                      ITfContext* context, TfEditCookie cookie);
+                                const KoreanSession::Key& key, BOOL* eaten);
+  static HRESULT EndKoreanComposition(
+      TipTextService* text_service, ITfContext* context, TfEditCookie cookie,
+      const std::shared_ptr<KoreanContextState>& state);
 
   // A core logic of UI handler. This function does
   // - Invokes UI update.

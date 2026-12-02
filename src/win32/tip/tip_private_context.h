@@ -31,13 +31,16 @@
 #define MOZC_WIN32_TIP_TIP_PRIVATE_CONTEXT_H_
 
 #include <msctf.h>
+#include <wil/com.h>
 #include <windows.h>
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_edit.h"
 #include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
@@ -50,6 +53,37 @@ namespace win32 {
 namespace tsf {
 
 class TipUiElementManager;
+
+struct KoreanNativeKey {
+  KoreanSession::Key key;
+  HWND window;
+  WPARAM wparam;
+  LPARAM lparam;
+  int32_t focus_revision;
+  uint64_t input_revision;
+  int retries = 0;
+};
+
+struct KoreanContextState {
+  explicit KoreanContextState(KoreanLayout layout) : session(layout) {}
+
+  KoreanSession session;
+  wil::com_ptr_nothrow<ITfComposition> composition;
+  wil::com_ptr_nothrow<ITfComposition> ended_during_start;
+  wil::com_ptr_nothrow<ITfRange> preedit_start;
+  wil::com_ptr_nothrow<ITfRange> last_caret;
+  std::shared_ptr<KoreanEdit> edit;
+  std::deque<KoreanNativeKey> keys;
+  uint64_t revision = 0;
+  uint64_t input_revision = 0;
+  bool editing = false;
+  bool starting = false;
+  bool ending = false;
+  KoreanCloseRequest close;
+  bool key_requested = false;
+  bool replay_pending = false;
+  bool retired = false;
+};
 
 class TipPrivateContext {
  public:
@@ -65,15 +99,8 @@ class TipPrivateContext {
   TipUiElementManager* GetUiElementManager();
   VKBackBasedDeleter* GetDeleter();
 
-  KoreanSession& korean_session();
+  std::shared_ptr<KoreanContextState> korean_state() const;
   bool right_alt_toggles() const;
-  uint64_t korean_revision() const;
-  void AdvanceKoreanRevision();
-  bool korean_submit_pending() const;
-  void set_korean_submit_pending(bool pending);
-  void TrackKoreanMouse(ITfContext* context, ITfRange* range,
-                        ITfMouseSink* sink);
-  void StopTrackingKoreanMouse();
 
   const commands::Output& last_output() const;
   commands::Output* mutable_last_output();
