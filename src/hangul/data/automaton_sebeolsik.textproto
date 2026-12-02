@@ -23,11 +23,11 @@ options {
 
 # --- 연타 tense initials: always on (390/최종 have no other way to type
 # ㄲ ㄸ ㅃ ㅆ ㅉ as initials), so not tied to tense_by_double_stroke.
-combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
-combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" }
-combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" }
-combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" }
-combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" }
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" when: "!repeat && !last_repeat" }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" when: "!repeat && !last_repeat" }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" when: "!repeat && !last_repeat" }
 # --- 연타 tense finals: tense_by_double_stroke --------------------------------
 combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" group: TENSE_BY_DOUBLE_STROKE }
 combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" group: TENSE_BY_DOUBLE_STROKE }
@@ -86,7 +86,7 @@ test { name: "390 FILL: medial after a final cannot join the earlier medial"
 test { name: "390 FILL: same-role order matters"
        keymap: "sebeolsik-390" options { order: FILL }
        keys: "k f w x Space k f x w"
-       expect: "–｜ㄱ → –｜가 → –｜갈 → –｜갉 → 갉␠｜– → –｜ㄱ → –｜가 → –｜각 → 각｜ㄹ" }
+       expect: "–｜ㄱ → –｜가 → –｜갈 → –｜갉 → 갉｜–｜pass → –｜ㄱ → –｜가 → –｜각 → 각｜ㄹ" }
 test { name: "390 FILL: two initials never become a final"
        keymap: "sebeolsik-390" options { order: FILL }
        keys: "k n" expect: "–｜ㄱ → ㄱ｜ㅅ" }
@@ -116,16 +116,16 @@ test { name: "390 tense_by_double_stroke off: initials still double, finals not"
 test { name: "최종 tense_by_double_stroke off: one-key ㄲ still works"
        keymap: "sebeolsik-final" options { tense_by_double_stroke: false }
        keys: "k f x x Space k f !"
-       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄱ → ㄱ␠｜– → –｜ㄱ → –｜가 → –｜갂" }
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄱ → ㄱ｜–｜pass → –｜ㄱ → –｜가 → –｜갂" }
 
 test { name: "390 compound_final_by_strokes off"
        keymap: "sebeolsik-390" options { compound_final_by_strokes: false }
        keys: "u f w x Space u f D"
-       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ␠｜– → –｜ㄷ → –｜다 → –｜닭" }
+       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ｜–｜pass → –｜ㄷ → –｜다 → –｜닭" }
 test { name: "최종 compound_final_by_strokes off: one-key finals only"
        keymap: "sebeolsik-final" options { compound_final_by_strokes: false }
        keys: "u f w x Space u f @"
-       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ␠｜– → –｜ㄷ → –｜다 → –｜닭" }
+       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → ㄱ｜–｜pass → –｜ㄷ → –｜다 → –｜닭" }
 
 test { name: "390 compound_vowel_by_strokes off"
        keymap: "sebeolsik-390" options { compound_vowel_by_strokes: false }

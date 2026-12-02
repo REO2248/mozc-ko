@@ -87,7 +87,7 @@ key { key: "Shift+Period" text: "3" }
 # --- Cases -----------------------------------------------------------------
 test { name: "final stays; explicit initial starts the next syllable"
        keys: "k f x h f ,"
-       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄴ → –｜나 → 나,｜–" }
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄴ → –｜나 → 나｜–｜pass" }
 test { name: "strict order: no migration before a medial"
        keys: "k f x f"
        expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
@@ -108,7 +108,7 @@ test { name: "double tap tense initial"
        expect: "–｜ㄱ → –｜ㄲ → –｜까 → –｜ㄲ → –｜ㄱ" }
 test { name: "right-hand ㅗ and ㅜ combine"
        keys: "k / f Space k 9 t"
-       expect: "–｜ㄱ → –｜고 → –｜과 → 과␠｜– → –｜ㄱ → –｜구 → –｜궈" }
+       expect: "–｜ㄱ → –｜고 → –｜과 → 과｜–｜pass → –｜ㄱ → –｜구 → –｜궈" }
 test { name: "same-role order matters"
        keys: "k f x w"
        expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㄹ" }

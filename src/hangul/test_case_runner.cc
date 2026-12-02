@@ -117,7 +117,7 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
   std::vector<std::string> actual, expected;
   bool ok = true;
   for (size_t i = 0; i < keys.size(); ++i) {
-    const std::string_view k = keys[i];
+    std::string_view k = keys[i];
     Result r;
     std::optional<KeyStroke> typed;
     if (k == "BS" || k == "Backspace") {
@@ -131,6 +131,7 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
       r = engine.DeleteSyllable();
     } else {
       // A code name, or one character as the US QWERTY legend shorthand.
+      const bool repeat = absl::ConsumePrefix(&k, "Repeat+");
       typed = ParseKeyName(k);
       if (const std::optional<std::u32string> u = DecodeUtf8(k);
           !typed.has_value() && u.has_value() && u->size() == 1) {
@@ -139,18 +140,16 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
       if (!typed.has_value()) {
         return absl::StrCat(name, ": bad key \"", k, "\"");
       }
+      typed->is_repeat = repeat;
       r = engine.ProcessKey(*typed);
-    }
-    if (!r.consumed && typed.has_value()) {
-      // The host types the key itself (US QWERTY output, for the record).
-      if (const std::optional<char32_t> c = UsChar(*typed)) {
-        AppendUtf8(*c, &r.commit);
-      }
     }
     const std::vector<std::string_view> sides =
         absl::StrSplit(steps[i], kBar);
-    if (sides.size() != 2) {
-      return absl::StrCat(name, ": step ", i + 1, " needs commit｜preedit");
+    const bool want_pass =
+        sides.size() == 3 && absl::StripAsciiWhitespace(sides[2]) == "pass";
+    if (sides.size() != 2 && !want_pass) {
+      return absl::StrCat(name, ": step ", i + 1,
+                          " needs commit｜preedit or commit｜preedit｜pass");
     }
     absl::StatusOr<std::string> want_commit = ExpandExpectation(sides[0]);
     absl::StatusOr<std::string> want_preedit = ExpandExpectation(sides[1]);
@@ -160,9 +159,13 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
                               .status()
                               .message());
     }
-    ok = ok && *want_commit == r.commit && *want_preedit == r.preedit;
-    expected.push_back(absl::StrCat(Show(*want_commit), kBar, Show(*want_preedit)));
-    actual.push_back(absl::StrCat(Show(r.commit), kBar, Show(r.preedit)));
+    ok = ok && *want_commit == r.commit && *want_preedit == r.preedit &&
+         r.consumed == !want_pass;
+    expected.push_back(absl::StrCat(Show(*want_commit), kBar,
+                                    Show(*want_preedit),
+                                    want_pass ? "｜pass" : ""));
+    actual.push_back(absl::StrCat(Show(r.commit), kBar, Show(r.preedit),
+                                  r.consumed ? "" : "｜pass"));
   }
   if (ok) return "";
   const std::string sep = absl::StrCat(" ", kArrow, " ");

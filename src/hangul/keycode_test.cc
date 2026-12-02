@@ -75,10 +75,19 @@ TEST(KeycodeTest, WindowsScanCodes) {
   EXPECT_EQ(CodeFromWindowsScanCode(0x72, false), "Lang1");
   EXPECT_EQ(CodeFromWindowsScanCode(0x71, false), "Lang2");
   EXPECT_EQ(CodeFromWindowsScanCode(0xF2, true), "Lang1");
-  // Extended keys share low bytes with ordinary ones and are not ours.
-  EXPECT_EQ(CodeFromWindowsScanCode(0x35, true), "");  // NumpadDivide
   EXPECT_EQ(CodeFromWindowsScanCode(0x1C, false), "");  // Enter
-  EXPECT_EQ(CodeFromWindowsScanCode(0x47, false), "");  // Numpad7
+}
+
+TEST(KeycodeTest, NumpadScanCodes) {
+  EXPECT_EQ(CodeFromWindowsScanCode(0x4F, false), "Numpad1");
+  EXPECT_EQ(CodeFromWindowsScanCode(0x47, false), "Numpad7");
+  EXPECT_EQ(CodeFromWindowsScanCode(0x47, true), "");  // Home
+  EXPECT_EQ(CodeFromWindowsScanCode(0x53, false), "NumpadDecimal");
+  EXPECT_EQ(CodeFromWindowsScanCode(0x53, true), "");  // Delete
+  EXPECT_EQ(CodeFromWindowsScanCode(0x35, false), "Slash");
+  EXPECT_EQ(CodeFromWindowsScanCode(0x35, true), "NumpadDivide");
+  EXPECT_EQ(CodeFromWindowsScanCode(0x1C, true), "NumpadEnter");
+  EXPECT_EQ(FromUsChar(U'1')->code, "Digit1");
 }
 
 }  // namespace

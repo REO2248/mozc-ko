@@ -56,8 +56,8 @@ bool InRange(char32_t c, char32_t lo, char32_t hi) {
 }  // namespace
 
 Role RoleOf(char32_t c) {
-  if (InRange(c, 0x1100, 0x115E) || InRange(c, 0xA960, 0xA97C)) return Role::kL;
-  if (InRange(c, 0x1161, 0x11A7) || InRange(c, 0xD7B0, 0xD7C6)) return Role::kV;
+  if (InRange(c, 0x1100, kLFiller) || InRange(c, 0xA960, 0xA97C)) return Role::kL;
+  if (InRange(c, kVFiller, 0x11A7) || InRange(c, 0xD7B0, 0xD7C6)) return Role::kV;
   if (InRange(c, 0x11A8, 0x11FF) || InRange(c, 0xD7CB, 0xD7FB)) return Role::kT;
   return Role::kNone;
 }

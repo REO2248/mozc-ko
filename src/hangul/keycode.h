@@ -49,10 +49,16 @@ inline constexpr uint8_t kAltGr = 2;
 struct KeyStroke {
   std::string_view code;  // KeyboardEvent.code; "" for keys we do not know
   uint8_t modifiers = 0;  // kShift | kAltGr
+  bool is_repeat = false;  // Host reports an auto-repeated keydown.
 };
 
 // Index of a supported code name, or -1.
 int CodeIndex(std::string_view code);
+
+// Shared representation for key mappings and keystroke provenance.
+inline uint32_t PackKey(int code_index, uint8_t modifiers) {
+  return static_cast<uint32_t>(code_index) << 8 | modifiers;
+}
 
 // "KeyQ", "Shift+KeyQ", "AltGr+Shift+Digit1" -> KeyStroke. The returned
 // code points into a static table.
@@ -61,7 +67,8 @@ std::string KeyName(const KeyStroke& key);
 
 // Windows keyboard scan code (set 1, as in KBDLLHOOKSTRUCT / lParam bits
 // 16-23) and its extended (E0) flag -> code, or "" if not a key the engine
-// handles (numpad, navigation, function keys, ...).
+// handles (navigation, function keys, ...). The host decides how to route
+// non-extended numpad keys when Num Lock is off.
 std::string_view CodeFromWindowsScanCode(uint16_t scan_code, bool extended);
 
 // US QWERTY legend: 'q' -> KeyQ, 'Q' -> Shift+KeyQ, ' ' -> Space.

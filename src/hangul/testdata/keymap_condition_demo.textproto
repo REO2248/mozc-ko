@@ -6,16 +6,15 @@
 # described for 신세벌식 P2 (`k / f` -> 과, `k f c j f` -> 각아).
 
 id: "condition-demo"
+base: "sebeolsik-390"
 automaton: "condition-demo"
 
-key { key: "KeyK" jamo: "Lㄱ" }
-key { key: "KeyJ" jamo: "Lㅇ" }
 key { key: "Slash"
       case { when: "L && !V" jamo: "Vㅗ" }   # combining ㅗ right after an initial
       case { jamo: "Lㅋ" } }
 key { key: "KeyF"
       case { when: "L && !V" jamo: "Vㅏ" }
-      case { when: "last == V && V == ㅗ" jamo: "Vㅏ" }  # 과
+      case { when: "last == V && V == ㅗ && last_key == Slash" jamo: "Vㅏ" }  # 과
       case { when: "V && !T" jamo: "Tㅍ" } }
 key { key: "KeyC"
       case { when: "L && V && !T" jamo: "Tㄱ" }
@@ -26,6 +25,12 @@ key { key: "KeyD" jamo: "Vㅣ" }
 test { name: "right ㅗ then ㅏ"
        keys: "k / f"
        expect: "–｜ㄱ → –｜고 → –｜과" }
+test { name: "left ㅗ then final ㅍ"
+       keys: "k v f"
+       expect: "–｜ㄱ → –｜고 → –｜곺" }
+test { name: "backspace restores the key that produced ㅗ"
+       keys: "k / f BS f"
+       expect: "–｜ㄱ → –｜고 → –｜과 → –｜고 → –｜과" }
 test { name: "same key as medial and final"
        keys: "k f c j f"
        expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅇ → –｜아" }
@@ -37,7 +42,7 @@ test { name: "/ on an empty state is an initial"
        expect: "–｜ㅋ → –｜카" }
 test { name: "no case matches: key passes through"
        keys: "k f c f"
-       expect: "–｜ㄱ → –｜가 → –｜각 → 각f｜–" }
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜–｜pass" }
 test { name: "conditional combine applies"
        keys: "j g d"
        expect: "–｜ㅇ → –｜으 → –｜의" }

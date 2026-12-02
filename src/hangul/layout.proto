@@ -77,10 +77,12 @@ message Key {
   // Shorthand for a single unconditional `case`. Exactly one of jamo / text /
   // case may be used.
   optional string jamo = 2;  // "Lㄱ", "Vㅏ", "Tㄱ", "Cㄱ", "LU+1140", ...
-  optional string text = 3;  // literal text, committed as-is
+  // A single Hangul tone mark (U+302E/U+302F) attaches to the current
+  // syllable. Other text is committed as-is.
+  optional string text = 3;
   // Conditional outputs (갈마들이 etc.). The first case whose `when` holds is
-  // used; a case without `when` always holds. No match: the key passes
-  // through as if unmapped.
+  // used. An unconditional case always holds and must be last. No match:
+  // the key passes through as if unmapped.
   repeated KeyCase case = 4;
 }
 
@@ -143,7 +145,7 @@ message Options {
   optional IsolatedJamo isolated_jamo = 3;
 
   // 연타: a consonant typed twice makes its tense form (ㄱ ㄱ -> ㄲ; rules in
-  // group TENSE_BY_DOUBLE_STROKE).
+  // group TENSE_BY_DOUBLE_STROKE). Both keystrokes must be fresh keydowns.
   optional bool tense_by_double_stroke = 4;
   // Shared consonants that cannot start a syllable together combine into a
   // final with no initial (ㄱ ㅅ -> ㄳ). Only for "C" keys; fixed-role keys
@@ -160,6 +162,10 @@ message Options {
   optional bool compound_final_by_strokes = 8 [default = true];
   // 복모음 from two medials (ㅗ ㅏ -> ㅘ; group COMPOUND_VOWEL_BY_STROKES).
   optional bool compound_vowel_by_strokes = 9 [default = true];
+
+  // An optional separate policy for committing lone modern jamo.
+  // Unset (or UNSPECIFIED) uses isolated_jamo for both preedit and commit.
+  optional IsolatedJamo commit_isolated_jamo = 10;
 }
 
 message TestCase {
@@ -167,12 +173,11 @@ message TestCase {
   // Space separated keys: a KeyboardEvent.code name ("KeyR", "Shift+KeyR",
   // "IntlRo") or, as a shorthand, the single character the key types on US
   // QWERTY ("r", "R", ";"). Special keys: Space, BS (Backspace), Flush,
-  // Reset, DelSyl (delete the whole syllable). A printable key the engine
-  // does not consume is appended to that step's commit, as the host would
-  // insert it after the engine's commit.
+  // Reset, DelSyl (delete the whole syllable). Repeat+ marks auto-repeat.
   optional string keys = 2;
-  // One step per key, separated by "→": "commit｜preedit". "–" is empty,
-  // "␠" a space, "{Lㅎ,Tㄴ}" an incomplete syllable written by role.
+  // One step per key, separated by "→": "commit｜preedit" for consumed keys,
+  // "commit｜preedit｜pass" for keys passed to the host. Commit is the engine
+  // output only. "–" is empty, "␠" a space, "{Lㅎ,Tㄴ}" conjoining jamo by role.
   optional string expect = 3;
   // User settings to apply on top of the automaton's options for this case.
   optional Options options = 4;

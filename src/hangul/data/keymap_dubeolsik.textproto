@@ -69,13 +69,13 @@ key { key: "Shift+KeyM" jamo: "Vㅡ" }
 # --- Cases (keys -> commit｜preedit after each key) -------------------------
 test { name: "re-syllabify simple final"
        keys: "r k s k Space"
-       expect: "–｜ㄱ → –｜가 → –｜간 → 가｜나 → 나␠｜–" }
+       expect: "–｜ㄱ → –｜가 → –｜간 → 가｜나 → 나｜–｜pass" }
 test { name: "re-syllabify double final keeps the first part"
        keys: "e k f r k"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 달｜가" }
 test { name: "backspace after re-syllabification keeps the commit"
        keys: "e k f r k BS BS BS"
-       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 달｜가 → –｜ㄱ → –｜– → –｜–" }
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 달｜가 → –｜ㄱ → –｜– → –｜–｜pass" }
 test { name: "explicit ㅇ commits the double final"
        keys: "e k f r d l"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → 닭｜ㅇ → –｜이" }
@@ -108,10 +108,10 @@ test { name: "flush (한/영 or focus change)"
        expect: "–｜ㅎ → –｜하 → –｜한 → 한｜–" }
 test { name: "all seven two-key medials"
        keys: "d h k Space d h o Space d h l Space d n j Space d n p Space d n l Space d m l Space"
-       expect: "–｜ㅇ → –｜오 → –｜와 → 와␠｜– → –｜ㅇ → –｜오 → –｜왜 → 왜␠｜– → –｜ㅇ → –｜오 → –｜외 → 외␠｜– → –｜ㅇ → –｜우 → –｜워 → 워␠｜– → –｜ㅇ → –｜우 → –｜웨 → 웨␠｜– → –｜ㅇ → –｜우 → –｜위 → 위␠｜– → –｜ㅇ → –｜으 → –｜의 → 의␠｜–" }
+       expect: "–｜ㅇ → –｜오 → –｜와 → 와｜–｜pass → –｜ㅇ → –｜오 → –｜왜 → 왜｜–｜pass → –｜ㅇ → –｜오 → –｜외 → 외｜–｜pass → –｜ㅇ → –｜우 → –｜워 → 워｜–｜pass → –｜ㅇ → –｜우 → –｜웨 → 웨｜–｜pass → –｜ㅇ → –｜우 → –｜위 → 위｜–｜pass → –｜ㅇ → –｜으 → –｜의 → 의｜–｜pass" }
 test { name: "one-key medials"
        keys: "d o Space d p Space d O Space d P"
-       expect: "–｜ㅇ → –｜애 → 애␠｜– → –｜ㅇ → –｜에 → 에␠｜– → –｜ㅇ → –｜얘 → 얘␠｜– → –｜ㅇ → –｜예" }
+       expect: "–｜ㅇ → –｜애 → 애｜–｜pass → –｜ㅇ → –｜에 → 에｜–｜pass → –｜ㅇ → –｜얘 → 얘｜–｜pass → –｜ㅇ → –｜예" }
 test { name: "reverse medial order is not combined"
        keys: "k h"
        expect: "–｜ㅏ → ㅏ｜ㅗ" }
@@ -123,13 +123,13 @@ test { name: "lone medial then consonant"
        expect: "–｜ㅏ → ㅏ｜ㄱ → –｜가" }
 test { name: "backspace on empty passes through"
        keys: "BS r BS BS"
-       expect: "–｜– → –｜ㄱ → –｜– → –｜–" }
+       expect: "–｜–｜pass → –｜ㄱ → –｜– → –｜–｜pass" }
 test { name: "delete whole syllable"
        keys: "e k f r DelSyl"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜–" }
 test { name: "unmapped key commits first"
        keys: "g k s 1"
-       expect: "–｜ㅎ → –｜하 → –｜한 → 한1｜–" }
+       expect: "–｜ㅎ → –｜하 → –｜한 → 한｜–｜pass" }
 test { name: "backspace inside a double final"
        keys: "e k f r BS BS"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달 → –｜다" }
@@ -139,4 +139,4 @@ test { name: "the same keymap on the 세벌식 automaton (no 도깨비불)"
        expect: "–｜ㄱ → –｜가 → –｜간 → 간｜ㅏ" }
 test { name: "physical key names work as well as the US legend"
        keys: "KeyR Shift+KeyO IntlRo"
-       expect: "–｜ㄱ → –｜걔 → 걔｜–" }
+       expect: "–｜ㄱ → –｜걔 → 걔｜–｜pass" }

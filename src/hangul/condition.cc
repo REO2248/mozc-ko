@@ -40,11 +40,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 
 namespace mozc::hangul {
 namespace {
 
 constexpr size_t kMaxLength = 1000;  // bounds recursion depth
+constexpr std::string_view kWhitespace = " \t\n\r\f\v";
 
 bool IsWordChar(char c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
@@ -74,8 +76,8 @@ class Condition::Parser {
 
  private:
   void SkipSpace() {
-    while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t' ||
-                                   text_[pos_] == '\n')) {
+    while (pos_ < text_.size() &&
+           kWhitespace.find(text_[pos_]) != std::string_view::npos) {
       ++pos_;
     }
   }
@@ -165,6 +167,23 @@ class Condition::Parser {
     }
     if (t == "true") return Add({Op::kTrue});
     if (t == "false") return Add({Op::kFalse});
+    if (t == "repeat") return Add({Op::kRepeat});
+    if (t == "last_repeat") return Add({Op::kLastRepeat});
+    if (t == "last_key") {
+      const std::string_view op = Next();
+      if (op != "==" && op != "!=") {
+        return Error("expected == or != after last_key");
+      }
+      const std::string_view key = Next();
+      Node n{Op::kLastKeyIs};
+      if (key != "none") {
+        const auto parsed = ParseKeyName(key);
+        if (!parsed) return Error("expected a physical key name or none");
+        n.key = PackKey(CodeIndex(parsed->code), parsed->modifiers);
+      }
+      const int i = Add(n);
+      return op == "==" ? i : Add({Op::kNot, i});
+    }
     if (t == "last") {
       const std::string_view op = Next();
       if (op != "==" && op != "!=") return Error("expected == or != after last");
@@ -205,20 +224,45 @@ class Condition::Parser {
 
 absl::StatusOr<Condition> Condition::Parse(std::string_view text) {
   Condition c;
-  if (text.find_first_not_of(" \t\n") == std::string_view::npos) {
-    c.nodes_.push_back({Op::kTrue});
-    c.root_ = 0;
-    return c;
-  }
   if (text.size() > kMaxLength) {
     return absl::InvalidArgumentError("condition too long");
   }
+  if (text.find_first_not_of(kWhitespace) == std::string_view::npos) return c;
   if (absl::Status s = Parser(text, &c).Run(); !s.ok()) return s;
   return c;
 }
 
 bool Condition::Eval(const ConditionInput& in) const {
-  return EvalNode(root_, in);
+  return root_ < 0 || EvalNode(root_, in);
+}
+
+std::optional<bool> Condition::constant() const {
+  return root_ < 0 ? std::optional<bool>(true) : ConstantNode(root_);
+}
+
+std::optional<bool> Condition::ConstantNode(int i) const {
+  const Node& n = nodes_[i];
+  switch (n.op) {
+    case Op::kTrue:
+      return true;
+    case Op::kFalse:
+      return false;
+    case Op::kNot:
+      if (const auto value = ConstantNode(n.a); value.has_value())
+        return !*value;
+      return std::nullopt;
+    case Op::kAnd:
+    case Op::kOr: {
+      const bool decisive = n.op == Op::kOr;
+      const auto a = ConstantNode(n.a);
+      const auto b = ConstantNode(n.b);
+      if (a == decisive || b == decisive) return decisive;
+      if (a.has_value() && b.has_value()) return !decisive;
+      return std::nullopt;
+    }
+    default:
+      return std::nullopt;
+  }
 }
 
 bool Condition::EvalNode(int i, const ConditionInput& in) const {
@@ -229,6 +273,12 @@ bool Condition::EvalNode(int i, const ConditionInput& in) const {
     case Op::kFilled: return in.slot[static_cast<int>(n.slot)] != 0;
     case Op::kSlotIs: return in.slot[static_cast<int>(n.slot)] == n.jamo;
     case Op::kLastIs: return in.last == n.slot;
+    case Op::kLastKeyIs:
+      return in.last_key == n.key;
+    case Op::kRepeat:
+      return in.repeat;
+    case Op::kLastRepeat:
+      return in.last_repeat;
     case Op::kNot: return !EvalNode(n.a, in);
     case Op::kAnd: return EvalNode(n.a, in) && EvalNode(n.b, in);
     case Op::kOr: return EvalNode(n.a, in) || EvalNode(n.b, in);

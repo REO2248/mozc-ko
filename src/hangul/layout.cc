@@ -120,12 +120,17 @@ absl::StatusOr<KeyOutput> CompileOutput(std::string_view when,
         absl::StrCat(where, ": exactly one of jamo / text is required"));
   }
   if (text != nullptr) {
-    if (!DecodeUtf8(*text).has_value() || text->empty()) {
+    const auto chars = DecodeUtf8(*text);
+    if (!chars.has_value() || chars->empty()) {
       return absl::InvalidArgumentError(
           absl::StrCat(where, ": text must be non-empty UTF-8"));
     }
     out.is_text = true;
     out.text = *text;
+    if (chars->size() == 1 &&
+        (chars->front() == 0x302E || chars->front() == 0x302F)) {
+      out.tone_mark = chars->front();
+    }
     return out;
   }
   absl::StatusOr<JamoSpec> spec = ParseJamoSpec(*jamo);
@@ -169,14 +174,18 @@ absl::Status ApplyKeymap(const Keymap& proto, CompiledLayout* layout) {
     }
     for (int i = 0; i < key.case__size(); ++i) {
       const KeyCase& c = key.case_(i);
-      if (!c.has_when() && i + 1 < key.case__size()) {
-        return absl::InvalidArgumentError(absl::StrCat(
-            where, ": a case without `when` must be the last case"));
-      }
       absl::StatusOr<KeyOutput> o =
           CompileOutput(c.when(), c.has_jamo() ? &c.jamo() : nullptr,
                         c.has_text() ? &c.text() : nullptr, where);
       if (!o.ok()) return o.status();
+      if (o->when.constant() == false) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            where, ": case ", i + 1, " has an always-false condition"));
+      }
+      if (o->when.constant() == true && i + 1 < key.case__size()) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            where, ": unconditional case ", i + 1, " must be last"));
+      }
       outputs.push_back(*std::move(o));
     }
     layout->keys[packed] = std::move(outputs);
@@ -203,18 +212,26 @@ absl::Status ApplyAutomaton(const Automaton& proto, CompiledLayout* layout) {
     if (!b.ok()) return b.status();
     absl::StatusOr<char32_t> r = ParseFixed(c.result(), a->role, where);
     if (!r.ok()) return r.status();
+    if (*r == a->jamo) {
+      return absl::InvalidArgumentError(
+          absl::StrCat(where, ": self-loop (result equals the first jamo)"));
+    }
     absl::StatusOr<Condition> when = Condition::Parse(c.when());
     if (!when.ok()) return Annotate(when.status(), where);
-    std::vector<CombineRule>& rules = combine[{a->jamo, *b}];
-    // Rules for one pair are tried in order; one after an unconditional rule
-    // could never apply.
-    if (!rules.empty() && rules.back().unconditional &&
-        rules.back().group == Combine::ALWAYS) {
+    if (when->constant() == false) {
       return absl::InvalidArgumentError(
-          absl::StrCat(where, ": unreachable (pair already has a rule without "
-                              "`when`)"));
+          absl::StrCat(where, ": always-false condition"));
     }
-    rules.push_back({*std::move(when), *r, !c.has_when(), c.group()});
+    std::vector<CombineRule>& rules = combine[{a->jamo, *b}];
+    for (const CombineRule& rule : rules) {
+      if ((rule.group == Combine::ALWAYS || rule.group == c.group()) &&
+          rule.when.constant() == true) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            where,
+            ": unreachable (an earlier unconditional rule covers this group)"));
+      }
+    }
+    rules.push_back({*std::move(when), *r, c.group()});
   }
   for (auto& [pair, rules] : combine) layout->combine[pair] = std::move(rules);
 

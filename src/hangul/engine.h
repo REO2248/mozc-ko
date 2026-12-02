@@ -33,12 +33,13 @@
 // State is one syllable under composition with an L, V and T slot. Each slot
 // keeps the jamo entered into it (with the slot value after each one), so a
 // final can give its last jamo to the next syllable (도깨비불) and
-// Backspace can return to any earlier state exactly. Slots accept any
-// conjoining jamo, including old Hangul ones.
+// Backspace can return to any earlier uncommitted state exactly. Slots accept
+// any conjoining jamo, including old Hangul ones.
 
 #ifndef MOZC_HANGUL_ENGINE_H_
 #define MOZC_HANGUL_ENGINE_H_
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -91,13 +92,18 @@ class Engine {
   const CompiledLayout& layout() const { return *layout_; }
 
  private:
+  struct KeyOrigin {
+    uint32_t key;
+    bool is_repeat;
+  };
   struct Part {
     char32_t jamo = 0;         // as entered
     char32_t value_after = 0;  // slot value once this part was added
     // The same key's jamo in the other role: the L form of a final (so it
     // can move to the next syllable) or the T form of an initial. 0: none.
     char32_t alt = 0;
-    int seq = 0;               // entry order within the engine
+    int seq;  // entry order within this syllable
+    KeyOrigin origin;
   };
   struct Slot {
     std::vector<Part> parts;
@@ -105,18 +111,21 @@ class Engine {
   };
   struct Syllable {
     Slot slot[3];
+    char32_t tone_mark = 0;
     bool empty() const;
+    int part_count() const;
     Role last() const;  // slot of the most recent part
     ConditionInput AsInput() const;
   };
 
-  bool TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt);
-  bool TryNonChoseongCombine(const JamoSpec& spec);
-  bool TryMoveFinal(char32_t vowel, std::string* commit);
-  void ApplyJamo(const JamoSpec& spec, std::string* commit);
-  void StartNew(Role role, char32_t jamo, char32_t alt,
+  bool TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt,
+                KeyOrigin origin);
+  bool TryNonChoseongCombine(const JamoSpec& spec, KeyOrigin origin);
+  bool TryMoveFinal(char32_t vowel, KeyOrigin origin, std::string* commit);
+  void ApplyJamo(const JamoSpec& spec, KeyOrigin origin, std::string* commit);
+  void StartNew(Role role, char32_t jamo, char32_t alt, KeyOrigin origin,
                 std::string* commit);
-  std::string Render(const Syllable& s) const;
+  std::string Render(const Syllable& s, bool committing) const;
   static Syllable WithoutLatest(const Syllable& s);
   void RebuildHistory();
 
@@ -125,7 +134,6 @@ class Engine {
   Syllable cur_;
   // States before each keystroke of the current syllable, oldest first.
   std::vector<Syllable> history_;
-  int next_seq_ = 0;
 };
 
 }  // namespace mozc::hangul

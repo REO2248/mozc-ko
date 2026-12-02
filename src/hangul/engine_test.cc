@@ -183,6 +183,126 @@ TEST(EngineTest, RunnerReportsMismatch) {
             std::string::npos);
 }
 
+TEST(EngineTest, RunnerDistinguishesPassedAndMappedSpace) {
+  const auto mapped = LoadLayout(R"(
+    base: "dubeolsik"
+    key { key: "Space" text: " " })");
+  ASSERT_TRUE(mapped.ok()) << mapped.status();
+  const auto builtin = Builtin("dubeolsik");
+  TestCase t;
+  t.set_keys("r k Space");
+  t.set_expect("–｜ㄱ → –｜가 → 가｜–｜pass");
+  EXPECT_EQ(RunTestCase(builtin, t), "");
+  EXPECT_NE(RunTestCase(*mapped, t).find("가␠｜–"), std::string::npos);
+  t.set_expect("–｜ㄱ → –｜가 → 가␠｜–");
+  EXPECT_EQ(RunTestCase(*mapped, t), "");
+  EXPECT_NE(RunTestCase(builtin, t).find("가｜–｜pass"), std::string::npos);
+  t.set_expect("–｜ㄱ → –｜가 → 가｜–");
+  EXPECT_NE(RunTestCase(builtin, t), "");  // Only consumed is wrong.
+}
+
+TEST(EngineTest, NumpadMappingIsSeparateFromNumberRow) {
+  const auto layout = LoadLayout(R"(
+    base: "dubeolsik"
+    key { key: "Numpad1" text: "1" })");
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  TestCase t;
+  t.set_keys("r k Numpad1 r k Digit1");
+  t.set_expect("–｜ㄱ → –｜가 → 가1｜– → –｜ㄱ → –｜가 → 가｜–｜pass");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+}
+
+TEST(EngineTest, AutoRepeatDoesNotCountAsDoubleStroke) {
+  const auto layout = Builtin("dubeolsik");
+  TestCase t;
+  t.mutable_options()->set_tense_by_double_stroke(true);
+  t.set_keys("KeyR Repeat+KeyR KeyR");
+  t.set_expect("–｜ㄱ → ㄱ｜ㄱ → ㄱ｜ㄱ");
+  EXPECT_EQ(RunTestCase(layout, t), "");
+  t.set_keys("KeyR KeyR");
+  t.set_expect("–｜ㄱ → –｜ㄲ");
+  EXPECT_EQ(RunTestCase(layout, t), "");
+  t.set_keys("k Repeat+k");
+  t.set_expect("–｜ㄱ → ㄱ｜ㄱ");
+  EXPECT_EQ(RunTestCase(Builtin("sebeolsik-390"), t), "");
+  t.set_keys("r k r Repeat+r");
+  t.set_expect("–｜ㄱ → –｜가 → –｜각 → 각｜ㄱ");
+  EXPECT_EQ(RunTestCase(layout, t), "");
+}
+
+TEST(EngineTest, CombinationHistoryIsBounded) {
+  // Exercise the exact self-loop against the runtime guard with a layout
+  // supplied directly, bypassing the loader's self-loop rejection.
+  auto self_loop = std::make_shared<CompiledLayout>();
+  self_loop->keys[PackKey(CodeIndex("KeyR"), 0)] = {
+      KeyOutput{.jamo = *ParseJamoSpec("Lㄱ")}};
+  self_loop->combine[{0x1100, 0x1100}] = {{.result = 0x1100}};
+  // A two-rule cycle can also be loaded from a user file.
+  const auto cycle =
+      LoadLayout(R"(automaton: "cycle" key { key: "KeyR" jamo: "Lㄱ" })",
+                 [](DataKind, std::string_view) -> std::optional<std::string> {
+                   return R"(
+          combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
+          combine { a: "Lㄲ" b: "Lㄱ" result: "Lㄱ" })";
+                 });
+  ASSERT_TRUE(cycle.ok()) << cycle.status();
+  const std::shared_ptr<const CompiledLayout> layouts[] = {self_loop, *cycle};
+  for (const auto& layout : layouts) {
+    Engine e(layout);
+    for (int i = 0; i < 2048; ++i) {
+      const Result r = Press(e, U'r');
+      const bool boundary = i > 0 && i % 32 == 0;
+      EXPECT_EQ(r.commit, boundary ? (layout == self_loop ? "ㄱ" : "ㄲ") : "")
+          << "stroke " << i + 1;
+      EXPECT_TRUE(r.consumed);
+    }
+    for (int i = 0; i < 32; ++i) {
+      const Result r = e.Backspace();
+      EXPECT_EQ(r.preedit.empty(), i == 31);
+      EXPECT_TRUE(r.consumed);
+      EXPECT_TRUE(r.commit.empty());
+    }
+    EXPECT_FALSE(e.Backspace().consumed);
+  }
+}
+
+TEST(EngineTest, ExplicitFillersAndEditableToneMarks) {
+  const auto layout = LoadLayout(R"(
+    automaton: "sebeolsik"
+    key { key: "KeyH" jamo: "LU+1112" }
+    key { key: "KeyA" jamo: "VU+119E" }
+    key { key: "KeyN" jamo: "TU+11AB" }
+    key { key: "KeyL" jamo: "LU+115F" }
+    key { key: "KeyV" jamo: "VU+1160" }
+    key { key: "Digit1" text: "〮" }
+    key { key: "Digit2" text: "〯" })");
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  TestCase t;
+  t.set_keys("h a n 1 BS 2 Flush");
+  t.set_expect(
+      "–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → –｜ᄒᆞᆫ → "
+      "–｜ᄒᆞᆫ〯 → ᄒᆞᆫ〯｜–");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+  t.mutable_options()->set_backspace_by_syllable(true);
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+  t.clear_options();
+  t.set_keys("1 l v n BS BS BS");
+  t.set_expect(
+      "–｜–｜pass → –｜{LU+115F} → –｜{LU+115F,VU+1160} → "
+      "–｜{LU+115F,VU+1160,Tㄴ} → –｜{LU+115F,VU+1160} → "
+      "–｜{LU+115F} → –｜–");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+  t.set_keys("h a n 1 2 h");
+  t.set_expect(
+      "–｜ㅎ → –｜ᄒᆞ → –｜ᄒᆞᆫ → –｜ᄒᆞᆫ〮 → "
+      "–｜ᄒᆞᆫ〯 → ᄒᆞᆫ〯｜ㅎ");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+  t.mutable_options()->set_commit_isolated_jamo(Options::CONJOINING);
+  t.set_keys("h Flush h l");
+  t.set_expect("–｜ㅎ → {Lㅎ}｜– → –｜ㅎ → {Lㅎ}｜{LU+115F}");
+  EXPECT_EQ(RunTestCase(*layout, t), "");
+}
+
 // ---------------------------------------------------------------------------
 // Key tables, cross-checked against the tables in the research notes rather
 // than against the layout files themselves.

@@ -56,22 +56,17 @@ struct KeyOutput {
   bool is_text = false;
   JamoSpec jamo;     // !is_text
   std::string text;  // is_text
+  char32_t tone_mark = 0;  // Single U+302E/U+302F text output.
 };
 
 struct CombineRule {
   Condition when;
   char32_t result = 0;
-  bool unconditional = true;  // no `when`
   Combine::Group group = Combine::ALWAYS;
 };
 
 // Whether `rule`'s switch is on under `options`.
 bool RuleActive(const CombineRule& rule, const Options& options);
-
-// Key of CompiledLayout::keys: CodeIndex(code) and modifiers.
-inline uint32_t PackKey(int code_index, uint8_t modifiers) {
-  return static_cast<uint32_t>(code_index) << 8 | modifiers;
-}
 
 struct SplitRule {
   char32_t keep = 0;  // T

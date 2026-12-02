@@ -43,6 +43,8 @@
 //            | SLOT ("==" | "!=") JAMO    -- slot holds that jamo
 //            | SLOT ("==" | "!=") "none"
 //            | "last" ("==" | "!=") (SLOT | "none")
+//            | "last_key" ("==" | "!=") (KEY | "none")
+//            | "repeat" | "last_repeat"
 //   SLOT    := "L" | "V" | "T"
 //   JAMO    := a compatibility jamo (ㅗ), a conjoining jamo, or U+XXXX
 //
@@ -51,6 +53,8 @@
 #ifndef MOZC_HANGUL_CONDITION_H_
 #define MOZC_HANGUL_CONDITION_H_
 
+#include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -63,6 +67,9 @@ namespace mozc::hangul {
 struct ConditionInput {
   char32_t slot[3] = {0, 0, 0};
   Role last = Role::kNone;
+  std::optional<uint32_t> last_key;
+  bool repeat = false;
+  bool last_repeat = false;
 };
 
 class Condition {
@@ -71,18 +78,33 @@ class Condition {
   static absl::StatusOr<Condition> Parse(std::string_view text);
 
   bool Eval(const ConditionInput& in) const;
+  std::optional<bool> constant() const;
 
  private:
-  enum class Op { kTrue, kFalse, kFilled, kSlotIs, kLastIs, kNot, kAnd, kOr };
+  enum class Op {
+    kTrue,
+    kFalse,
+    kFilled,
+    kSlotIs,
+    kLastIs,
+    kLastKeyIs,
+    kRepeat,
+    kLastRepeat,
+    kNot,
+    kAnd,
+    kOr
+  };
   struct Node {
     Op op;
     int a = -1, b = -1;  // children (node indices)
     Role slot = Role::kNone;
     char32_t jamo = 0;   // kSlotIs: 0 means "none"
+    std::optional<uint32_t> key;  // kLastKeyIs: nullopt means "none"
   };
   class Parser;
 
   bool EvalNode(int i, const ConditionInput& in) const;
+  std::optional<bool> ConstantNode(int i) const;
 
   std::vector<Node> nodes_;
   int root_ = -1;

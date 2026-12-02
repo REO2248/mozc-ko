@@ -65,8 +65,8 @@ TEST(JamoTest, ComposeExamples) {
 TEST(JamoTest, Roles) {
   EXPECT_EQ(RoleOf(0x1100), Role::kL);
   EXPECT_EQ(RoleOf(0x115E), Role::kL);
-  EXPECT_EQ(RoleOf(0x115F), Role::kNone);  // filler
-  EXPECT_EQ(RoleOf(0x1160), Role::kNone);  // filler
+  EXPECT_EQ(RoleOf(kLFiller), Role::kL);
+  EXPECT_EQ(RoleOf(kVFiller), Role::kV);
   EXPECT_EQ(RoleOf(0xA97C), Role::kL);
   EXPECT_EQ(RoleOf(0xA97D), Role::kNone);
   EXPECT_EQ(RoleOf(0x11A7), Role::kV);

@@ -83,12 +83,12 @@ TEST(LayoutTest, BuiltinsLoad) {
 }
 
 TEST(LayoutTest, OptionDefaults) {
-  const Options& two = (*LoadBuiltinLayout("dubeolsik"))->options;
+  const Options two = (*LoadBuiltinLayout("dubeolsik"))->options;
   EXPECT_EQ(two.order(), Options::STRICT);
   EXPECT_TRUE(two.move_final());
   EXPECT_FALSE(two.tense_by_double_stroke());
   EXPECT_TRUE(two.compound_final_by_strokes());
-  const Options& three = (*LoadBuiltinLayout("sebeolsik-390"))->options;
+  const Options three = (*LoadBuiltinLayout("sebeolsik-390"))->options;
   EXPECT_FALSE(three.move_final());
   EXPECT_TRUE(three.tense_by_double_stroke());
   // Unset in a file: the proto default.
@@ -151,8 +151,9 @@ TEST(LayoutTest, KeymapErrors) {
   EXPECT_TRUE(Has(KeymapError(R"(key { key: "KeyQ" jamo: "Vㄱ" })"),
                   "not a jamo of role V"));
   EXPECT_TRUE(Has(
-      KeymapError(R"(key { key: "KeyQ" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
-      "must be the last case"));
+      KeymapError(
+          R"(key { key: "KeyQ" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
+      "must be last"));
   EXPECT_TRUE(Has(
       KeymapError(R"(key { key: "KeyQ" case { when: "L &&" jamo: "Lㄱ" } })"),
       "condition"));
@@ -183,6 +184,36 @@ TEST(LayoutTest, AutomatonErrors) {
   EXPECT_TRUE(Has(AutomatonError(R"(split { jamo: "Tㄺ" keep: "Tㄹ" move: "Tㄱ" })"),
                   "must be a L jamo"));
   EXPECT_TRUE(Has(AutomatonError(R"(base: "missing")"), "unknown base automaton"));
+}
+
+TEST(LayoutTest, RejectsSelfLoop) {
+  const std::string error =
+      AutomatonError(R"(combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄱ" })");
+  EXPECT_TRUE(Has(error, "combine Lㄱ + Lㄱ -> Lㄱ: self-loop")) << error;
+}
+
+TEST(LayoutTest, RejectsUnreachableRules) {
+  for (std::string_view when : {"", "   \\t", "(true || L)"}) {
+    const std::string error = KeymapError(
+        absl::StrCat("key { key: \"KeyR\" case { when: \"", when,
+                     "\" jamo: \"Lㄱ\" } case { jamo: \"Lㄴ\" } }"));
+    EXPECT_TRUE(Has(error, "key \"KeyR\": unconditional case 1")) << error;
+  }
+  EXPECT_TRUE(Has(KeymapError(R"(key {
+    key: "KeyR" case { when: "L && !true" jamo: "Lㄱ" } })"),
+                  "always-false"));
+  EXPECT_TRUE(Has(AutomatonError(R"(
+    combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" when: " " }
+    combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄴ" when: "L" })"),
+                  "unreachable"));
+  EXPECT_TRUE(Has(AutomatonError(R"(
+    combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" when: ""
+              group: TENSE_BY_DOUBLE_STROKE }
+    combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄴ" when: "L"
+              group: COMPOUND_FINAL_BY_STROKES }
+    combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄴ"
+              group: TENSE_BY_DOUBLE_STROKE })"),
+                  "unreachable"));
 }
 
 TEST(LayoutTest, BaseLoopIsAnError) {

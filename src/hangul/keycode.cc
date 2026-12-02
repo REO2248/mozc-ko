@@ -78,6 +78,15 @@ constexpr KeyInfo kKeys[] = {
     {"Comma", 0x33, ',', '<'},        {"Period", 0x34, '.', '>'},
     {"Slash", 0x35, '/', '?'},        {"IntlRo", 0x73, 0, 0},
     {"Space", 0x39, ' ', ' '},
+    {"Numpad0", 0x52, 0, 0},        {"Numpad1", 0x4F, 0, 0},
+    {"Numpad2", 0x50, 0, 0},        {"Numpad3", 0x51, 0, 0},
+    {"Numpad4", 0x4B, 0, 0},        {"Numpad5", 0x4C, 0, 0},
+    {"Numpad6", 0x4D, 0, 0},        {"Numpad7", 0x47, 0, 0},
+    {"Numpad8", 0x48, 0, 0},        {"Numpad9", 0x49, 0, 0},
+    {"NumpadDecimal", 0x53, 0, 0},  {"NumpadAdd", 0x4E, 0, 0},
+    {"NumpadSubtract", 0x4A, 0, 0}, {"NumpadMultiply", 0x37, 0, 0},
+    {"NumpadDivide", 0xE035, 0, 0}, {"NumpadEnter", 0xE01C, 0, 0},
+    {"NumpadEqual", 0x59, 0, 0},    {"NumpadComma", 0x7E, 0, 0},
     // IME keys (the host normally handles these itself).
     {"KanaMode", 0x70, 0, 0},         {"Convert", 0x79, 0, 0},
     {"NonConvert", 0x7B, 0, 0},       {"Lang1", 0x72, 0, 0},  // 한/영

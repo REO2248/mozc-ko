@@ -139,7 +139,7 @@ test { name: "backspace_by_syllable off (default)"
 test { name: "backspace_by_syllable on"
        keymap: "dubeolsik" options { backspace_by_syllable: true }
        keys: "e k f r BS BS"
-       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜– → –｜–" }
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜– → –｜–｜pass" }
 test { name: "switches combine: 모아치기 + 연타 + lone medial"
        keymap: "dubeolsik"
        options { order: FILL tense_by_double_stroke: true }
