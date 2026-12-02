@@ -1,0 +1,54 @@
+{
+  "tatoeba": {
+    "snapshot_date": "2026-12-03",
+    "files": {
+      "kor.bz2": {
+        "url": "https://downloads.tatoeba.org/exports/per_language/kor/kor_sentences_detailed.tsv.bz2",
+        "sha256": "0974a2c2915d0e8179fe50b0eeacf7e1b1fc81b2a8b709505348466c1cdff85e"
+      },
+      "base.tar.bz2": {
+        "url": "https://downloads.tatoeba.org/exports/sentences_base.tar.bz2",
+        "sha256": "63d61c3e8f9f37e5ddcddac6bf32e460a2e4e3ca86ef1cab595f49a52d5f1847"
+      },
+      "links.tar.bz2": {
+        "url": "https://downloads.tatoeba.org/exports/links.tar.bz2",
+        "sha256": "e541ac06768b04ed2556d3a8e3bc2870f93f5f200271f155f0e64eda3e9c27e8"
+      },
+      "tatoeba-terms.html": {
+        "url": "https://tatoeba.org/en/terms_of_use",
+        "sha256": "58a0cd9fc83cec5bce76a6a5cd62e433ac005dde290eaf457ccdf6f80d9466ac"
+      }
+    }
+  },
+  "kogl": {
+    "snapshot_date": "2026-12-03",
+    "files": {
+      "148832818.html": {
+        "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148832818",
+        "sha256": "65085734a2d78e90ddd8364335e8ac33f30de730e0a6148fd2c8274b08044f16"
+      },
+      "148932326.html": {
+        "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148932326",
+        "sha256": "e973dc880c9bc4660d59814dbdf2b7210364a65547a883406b572d020b3a5d0c"
+      },
+      "kogl-type1.html": {
+        "url": "https://www.kogl.or.kr/info/licenseType1.do",
+        "sha256": "6b40c3874cf8866f61d8d1bab95e5d4bbedae4dd11347288883a1e83cfd425a6"
+      }
+    },
+    "works": [
+      {
+        "id": "148832818",
+        "file": "148832818.html",
+        "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148832818",
+        "notice": "대한민국 정책브리핑 (2017), 올해 도서관 예산 1조원…국민 1인당 장서 2.1권. https://www.korea.kr/news/policyNewsView.do?newsId=148832818"
+      },
+      {
+        "id": "148932326",
+        "file": "148932326.html",
+        "url": "https://www.korea.kr/news/policyNewsView.do?newsId=148932326",
+        "notice": "대한민국 정책브리핑 (2024), 지난해 공공도서관 이용자 2억 200명…전년 대비 14.5%↑. https://www.korea.kr/news/policyNewsView.do?newsId=148932326"
+      }
+    ]
+  }
+}

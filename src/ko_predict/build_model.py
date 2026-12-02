@@ -18,9 +18,13 @@ def jamo_key(word):
 
 
 def count_words(path):
+    return count_lines(path.read_text(encoding="utf-8").splitlines())
+
+
+def count_lines(lines):
     unigrams = Counter()
     bigrams = defaultdict(Counter)
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in lines:
         previous = None
         for token in unicodedata.normalize("NFC", line).split():
             # Punctuation/non-Hangul breaks the bigram chain. Keep the
@@ -34,6 +38,13 @@ def count_words(path):
                 bigrams[previous][word] += 1
             previous = word if token.endswith(word) else None
     return unigrams, bigrams
+
+
+def bundle_model(model, notice):
+    if not notice.decode("utf-8").strip():
+        raise ValueError("NOTICE must contain nonempty UTF-8 text")
+    # KPB1 envelope: magic, little-endian notice byte length, notice, KOP1 model.
+    return struct.pack("<4sI", b"KPB1", len(notice)) + notice + model
 
 
 def build_model(unigrams, bigrams):
@@ -92,16 +103,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--notice", type=Path, help="UTF-8 NOTICE for a distribution bundle")
     args = parser.parse_args()
-    notice = None
-    if args.notice is not None:
-        notice = args.notice.read_bytes()
-        if not notice.decode("utf-8").strip():
-            parser.error("--notice must contain a nonempty UTF-8 notice")
     unigrams, bigrams = count_words(args.input)
     model = build_model(unigrams, bigrams)
-    if notice is not None:
-        # KPB1 envelope: magic, little-endian notice byte length, notice, KOP1 model.
-        model = struct.pack("<4sI", b"KPB1", len(notice)) + notice + model
+    if args.notice is not None:
+        model = bundle_model(model, args.notice.read_bytes())
     args.output.write_bytes(model)
 
 

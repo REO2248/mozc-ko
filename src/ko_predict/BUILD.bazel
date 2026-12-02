@@ -9,14 +9,9 @@ py_binary(
     srcs = ["build_model.py"],
 )
 
-mozc_run_build_tool(
+filegroup(
     name = "data",
-    srcs = {
-        "--input": ["data/seed.txt"],
-        "--notice": ["data/NOTICE"],
-    },
-    outs = {"--output": "korean_prediction_bundle.bin"},
-    tool = ":build_model",
+    srcs = ["korean_prediction_bundle.bin"],
     visibility = ["//visibility:public"],
 )
 
