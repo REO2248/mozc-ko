@@ -124,6 +124,65 @@ TEST(DictionaryTest, KeepsFinalConsonantInWordInitialAliases) {
   }
 }
 
+TEST(DictionaryTest,
+     PreservesExplicitDependentNounReadingsWithoutDerivingAliases) {
+  struct ExceptionCase {
+    std::string_view reading;
+    std::string_view initial;
+    std::string_view text;
+    bool has_explicit_initial_reading;
+  };
+  for (const ExceptionCase& exception : {
+           ExceptionCase{"냥", "양", "兩", true},
+           {"년", "연", "年", true},
+           {"량", "양", "輛", false},
+           {"량", "양", "輌", false},
+           {"량", "양", "辆", false},
+           {"리", "이", "理", true},
+           {"리", "이", "里", true},
+           {"리", "이", "厘", false},
+           {"리", "이", "釐", false},
+       }) {
+    SCOPED_TRACE(exception.text);
+    for (ReadingContext context :
+         {ReadingContext::kAsWritten, ReadingContext::kWordInitial}) {
+      const auto original = dictionary->LookupExact(exception.reading, context);
+      const auto match =
+          std::ranges::find(original, exception.text, &Candidate::text);
+      EXPECT_NE(match, original.end());
+      if (match != original.end()) {
+        EXPECT_FALSE(match->is_variant);
+      }
+    }
+
+    const auto initial = dictionary->LookupExact(exception.initial,
+                                                 ReadingContext::kWordInitial);
+    const auto matches_text = [&](const Candidate& candidate) {
+      return candidate.text == exception.text;
+    };
+    EXPECT_EQ(std::ranges::count_if(initial, matches_text),
+              exception.has_explicit_initial_reading ? 1 : 0);
+    EXPECT_TRUE(std::ranges::none_of(initial, [&](const Candidate& candidate) {
+      return matches_text(candidate) && candidate.is_variant;
+    }));
+  }
+  // 냥쭝 (兩-) is outside the single-character alias rule.
+  for (std::string_view reading : {"냥쭝", "양쭝"}) {
+    EXPECT_TRUE(std::ranges::none_of(
+        dictionary->LookupExact(reading, ReadingContext::kWordInitial),
+        &Candidate::is_variant));
+  }
+}
+
+TEST(DictionaryTest, AppendsSupplementalNyangAfterSourceCandidates) {
+  const auto matches = dictionary->LookupExact("냥");
+  ASSERT_EQ(matches.size(), 3);
+  EXPECT_EQ(matches[0].text, "娘");
+  EXPECT_EQ(matches[1].text, "孃");
+  EXPECT_EQ(matches[2].text, "兩");
+  EXPECT_FALSE(matches[2].is_variant);
+}
+
 TEST(DictionaryTest, PreservesOriginalReadingsAndLabelsInAnnotationLookup) {
   const auto school = dictionary->LookupAnnotations("學");
   ASSERT_EQ(school.size(), 1);
@@ -214,6 +273,39 @@ TEST(BinaryFormatTest, RejectsOutOfBoundsOffsetsAndRecords) {
   invalid[kFirstSymbolRecord] = '\xff';
   invalid[kFirstSymbolRecord + 1] = '\xff';
   EXPECT_FALSE(SymbolTable::Open(invalid));
+}
+
+TEST(BinaryFormatTest, RejectsMalformedUtf8InSymbolKey) {
+  std::string invalid = symbol_data;
+  constexpr size_t kFirstKey = 4 + 4 + 19 * 8;
+  invalid[kFirstKey + 2] =
+      '\x7f';  // Break ㄱ while keeping it first in key order.
+  EXPECT_FALSE(SymbolTable::Open(invalid));
+}
+
+TEST(BinaryFormatTest, RejectsMalformedUtf8InSymbolValue) {
+  const auto matches = symbols->Lookup("ㄱ");
+  ASSERT_FALSE(matches.empty());
+  const size_t offset = matches[0].data() - symbol_data.data();
+  std::string invalid = symbol_data;
+  invalid[offset] = '\xff';
+  EXPECT_FALSE(SymbolTable::Open(invalid));
+}
+
+TEST(BinaryFormatTest, RejectsMalformedUtf8InBothHanjaAnnotationFields) {
+  const auto matches = dictionary->LookupExact("학");
+  ASSERT_FALSE(matches.empty());
+  ASSERT_FALSE(matches[0].annotation.empty());
+  const auto labels = dictionary->LookupAnnotations("學");
+  ASSERT_FALSE(labels.empty());
+  ASSERT_FALSE(labels[0].text.empty());
+  for (std::string_view label : {matches[0].annotation, labels[0].text}) {
+    const size_t offset = label.data() - hanja_data.data();
+    std::string invalid = hanja_data;
+    // Encode an isolated UTF-16 surrogate in the first three bytes.
+    invalid.replace(offset, 3, "\xed\xa0\x80");
+    EXPECT_FALSE(Dictionary::Open(invalid));
+  }
 }
 
 }  // namespace

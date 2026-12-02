@@ -40,7 +40,9 @@ class Table {
 
 enum class ReadingContext {
   kAsWritten,
-  kWordInitial,  // Add eligible single-character 두음법칙 variants.
+  // Add eligible single-character 두음법칙 variants at a linguistic word
+  // onset. Whitespace or the start of a selection alone is insufficient.
+  kWordInitial,
 };
 
 struct Candidate {

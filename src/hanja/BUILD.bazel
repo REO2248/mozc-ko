@@ -40,6 +40,7 @@ cc_library(
     srcs = ["dictionary.cc"],
     hdrs = ["dictionary.h"],
     visibility = ["//visibility:public"],
+    deps = ["//base/strings:unicode"],
 )
 
 cc_test(

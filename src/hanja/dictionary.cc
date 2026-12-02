@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/strings/unicode.h"
+
 namespace mozc::hanja {
 namespace {
 
@@ -65,7 +67,7 @@ std::optional<Table> Table::Open(std::string_view bytes) {
       return std::nullopt;
     }
     const std::string_view key = table.Key(i);
-    if (key <= previous) {
+    if (key <= previous || !strings::IsValidUtf8(key)) {
       return std::nullopt;
     }
     previous = key;
@@ -74,9 +76,13 @@ std::optional<Table> Table::Open(std::string_view bytes) {
       if (values.size() < 2 || values[0] == 0) {
         return std::nullopt;
       }
-      const size_t record_size = 2 + static_cast<unsigned char>(values[0]) +
-                                 static_cast<unsigned char>(values[1]);
-      if (record_size > values.size()) {
+      const size_t text_size = static_cast<unsigned char>(values[0]);
+      const size_t annotation_size = static_cast<unsigned char>(values[1]);
+      const size_t record_size = 2 + text_size + annotation_size;
+      if (record_size > values.size() ||
+          !strings::IsValidUtf8(values.substr(2, text_size)) ||
+          !strings::IsValidUtf8(
+              values.substr(2 + text_size, annotation_size))) {
         return std::nullopt;
       }
       values.remove_prefix(record_size);

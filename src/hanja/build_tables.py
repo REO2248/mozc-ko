@@ -9,6 +9,25 @@ import unicodedata
 
 SYMBOL_KEYS = set("ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㄲㄸㅃㅆ")
 
+# Dependent-noun readings from 한글 맞춤법 §§10–11. Include the
+# corresponding glyph variants present in the source. This applies
+# only to generated aliases, so an attested 이:理 or 연:年 stays intact.
+WORD_INITIAL_EXCEPTIONS = {
+    ("냥", "兩"),
+    ("년", "年"),
+    ("량", "輛"),
+    ("량", "輌"),
+    ("량", "辆"),
+    ("리", "理"),
+    ("리", "里"),
+    ("리", "厘"),
+    ("리", "釐"),
+}
+
+# Project-authored reading correspondence attested by §10. The pinned
+# dictionary has 兩 under 량 and 양, but does not list the unit under 냥.
+SUPPLEMENTAL_READINGS = (("냥", "兩"),)
+
 
 def read_rows(path):
     with path.open(encoding="utf-8") as source:
@@ -73,6 +92,9 @@ def build_dictionary(path):
         if is_ideograph(value) and annotation:
             annotations[value].append((reading, annotation))
 
+    for reading, value in SUPPLEMENTAL_READINGS:
+        readings[reading].setdefault(value, "")
+
     aliases = defaultdict(dict)
     for reading, candidates in readings.items():
         initial = word_initial_reading(reading)
@@ -80,7 +102,11 @@ def build_dictionary(path):
             continue
         primary = readings.get(initial, {})
         for value, annotation in candidates.items():
-            if is_ideograph(value) and value not in primary:
+            if (
+                is_ideograph(value)
+                and value not in primary
+                and (reading, value) not in WORD_INITIAL_EXCEPTIONS
+            ):
                 aliases[initial].setdefault(value, annotation)
 
     primary_table = pack_table({key: rows.items() for key, rows in readings.items()})
