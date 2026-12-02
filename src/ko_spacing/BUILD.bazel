@@ -1,0 +1,42 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
+
+mozc_embed_file(
+    name = "embedded_model",
+    srcs = ["model.bin"],
+    out = "embedded_model.inc",
+    var_name = "kSpacingModel",
+)
+
+cc_library(
+    name = "spacing",
+    srcs = [
+        "spacing.cc",
+        ":embedded_model",
+    ],
+    hdrs = ["spacing.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//base:embedded_file",
+        "//hangul:jamo",
+    ],
+)
+
+cc_test(
+    name = "spacing_test",
+    size = "small",
+    srcs = ["spacing_test.cc"],
+    deps = [
+        ":spacing",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "spacing_benchmark",
+    testonly = True,
+    srcs = ["spacing_benchmark.cc"],
+    deps = [":spacing"],
+)

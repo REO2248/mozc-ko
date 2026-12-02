@@ -1,0 +1,16 @@
+Code: Copyright 2026, mozc-ko contributors. BSD 3-Clause (see ../../LICENSE).
+
+Training and evaluation text: Original Korean text for mozc-ko
+Source: src/ko_predict/corpus/cc0/authored (commit 5d68b7273)
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent any contributor holds rights in this corpus text,
+they dedicate them to the public domain under CC0 1.0 Universal.
+The domain sentences and annotated spacing examples were written individually
+for mozc-ko with AI assistance. They describe generic or fictional situations.
+
+The bundled model.bin was trained solely on the authored domain sentences
+outside the held-out domains. The annotated spacing examples are evaluation
+data. To the extent the mozc-ko contributors hold rights in model.bin, they
+dedicate those rights to the public domain under CC0 1.0 Universal.
