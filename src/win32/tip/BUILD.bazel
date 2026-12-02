@@ -522,7 +522,8 @@ mozc_cc_test(
 
 mozc_cc_test(
     name = "korean_tsf_test",
-    size = "small",
+    size = "medium",
+    timeout = "long",
     srcs = ["korean_tsf_test.cc"],
     features = features_gdi(),
     tags = MOZC_TAGS.WIN_ONLY,

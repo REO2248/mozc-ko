@@ -4,10 +4,13 @@
 #include <inputscope.h>
 #include <msctf.h>
 #include <textstor.h>
+#include <tlhelp32.h>
 #include <wil/com.h>
+#include <wil/resource.h>
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <iostream>
@@ -133,6 +136,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   }
   STDMETHODIMP GetSelection(ULONG index, ULONG count, TS_SELECTION_ACP* out,
                             ULONG* fetched) override {
+    if (fail_selection) return E_FAIL;
     *fetched = 0;
     if (count && (index == TS_DEFAULT_SELECTION || index == 0)) {
       *out = selection;
@@ -299,6 +303,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   bool hold_async = false;
   bool no_layout = false;
   bool read_only = false;
+  bool fail_selection = false;
   InputScope scope = IS_DEFAULT;
   int locks = 0;
   int refused = 0;
@@ -398,10 +403,21 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   }
   TipThreadContext* GetThreadContext() override { return &thread; }
   void PostUIUpdateMessage() override { posted = true; }
+  bool PostKoreanWork() override {
+    work_posted = true;
+    return true;
+  }
+  bool KoreanSuggestionPolicyCurrent() const override {
+    return !simulate_failed_watch || IsKoreanConfigWatchCurrent(nullptr);
+  }
   bool CanDeferKoreanInput(HWND) override { return true; }
   bool PostKoreanReplay(ITfContext*, const KoreanNativeKey& key) override {
     ++replays;
-    native->TypeNative(static_cast<wchar_t>(key.wparam));
+    if (key.wparam == VK_RETURN || key.wparam == VK_SPACE ||
+        (key.wparam >= '0' && key.wparam <= '9')) {
+      native->TypeNative(
+          key.wparam == VK_RETURN ? L'\n' : static_cast<wchar_t>(key.wparam));
+    }
     return false;
   }
   bool CanShowKoreanSuggestion(ITfContext* context,
@@ -430,23 +446,61 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   void UpdateLangbar(bool, uint32_t) override {}
   bool IsLangbarInitialized() const override { return false; }
 
-  void Pump() {
+  void PumpKoreanWork() {
+    if (std::exchange(work_posted, false)) {
+      TipEditSession::ContinueKoreanWork(this, context);
+    }
+  }
+  bool DispatchPostedMessage() {
+    MSG msg{};
+    if (!::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE | PM_QS_POSTMESSAGE)) {
+      return false;
+    }
+    if (msg.hwnd == receiver && msg.message == ReceiptMessage()) {
+      AcceptReceipt(msg);
+    } else {
+      ::DispatchMessageW(&msg);
+    }
+    return true;
+  }
+  void PumpUI() {
     if (std::exchange(posted, false)) {
       TipEditSession::OnLayoutChangedAsync(this, context);
     }
+  }
+  bool PumpReceipts(WPARAM expected = 0) {
     MSG msg{};
-    const UINT receipt = ::RegisterWindowMessageW(kHanjaRendererReceipt);
-    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-      if (msg.hwnd == receiver && msg.message == receipt) {
-        auto state = private_context.korean_state();
-        state->AcceptRendererReceipt(receiver, msg.wParam,
-                                     reinterpret_cast<HWND>(msg.lParam),
-                                     thread.GetFocusRevision());
-        if (state->session.SuggestionPresented()) ++receipts;
-      } else {
-        ::DispatchMessageW(&msg);
+    const UINT receipt = ReceiptMessage();
+    bool acknowledged = false;
+    while (::PeekMessageW(&msg, receiver, receipt, receipt, PM_REMOVE)) {
+      if (AcceptReceipt(msg)) {
+        acknowledged |= msg.wParam == expected;
       }
     }
+    return acknowledged;
+  }
+  static UINT ReceiptMessage() {
+    static const UINT message = ::RegisterWindowMessageW(kHanjaRendererReceipt);
+    return message;
+  }
+  bool AcceptReceipt(const MSG& msg) {
+    auto state = private_context.korean_state();
+    state->AcceptRendererReceipt(receiver, msg.wParam,
+                                 reinterpret_cast<HWND>(msg.lParam),
+                                 thread.GetFocusRevision());
+    if (!state->session.SuggestionPresented() ||
+        state->hanja_visibility_token != msg.wParam) {
+      return false;
+    }
+    ++receipts;
+    return true;
+  }
+  void Pump() {
+    PumpKoreanWork();
+    while (DispatchPostedMessage()) {
+    }
+    PumpUI();
+    PumpReceipts();
   }
 
   ULONG refs_ = 1;
@@ -460,6 +514,8 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   WindowManager* windows = nullptr;
   bool defer_render = false;
   bool posted = false;
+  bool work_posted = false;
+  bool simulate_failed_watch = false;
   std::optional<commands::RendererCommand> pending_render;
   int edits = 0;
   int rendered = 0;
@@ -547,10 +603,35 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
+  bool WaitForPendingLock() {
+    for (int i = 0; i < 32 && !store_->HasPending(); ++i) {
+      if (!service_.DispatchPostedMessage()) break;
+    }
+    return store_->HasPending();
+  }
+  void FinishQueuedKeys(std::vector<double>* lock_wait = nullptr) {
+    for (int i = 0; i < 32 && !State().keys.empty(); ++i) {
+      service_.PumpKoreanWork();
+      if (store_->HasPending()) {
+        if (lock_wait) {
+          const auto start = Clock::now();
+          const auto release = start + std::chrono::microseconds(250);
+          while (Clock::now() < release) YieldProcessor();
+          lock_wait->push_back(
+              std::chrono::duration<double, std::milli>(Clock::now() - start)
+                  .count());
+        }
+        store_->GrantPending();
+      } else if (!State().keys.empty()) {
+        service_.DispatchPostedMessage();
+      }
+    }
+  }
   KoreanContextState& State() {
     return *service_.private_context.korean_state();
   }
 
+  const Clock::time_point fixture_started_ = Clock::now();
   TestService service_;
   wil::com_ptr_nothrow<TextStore> store_;
   wil::com_ptr_nothrow<ITfDocumentMgr> document_;
@@ -655,12 +736,149 @@ TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
   store_->hold_async = true;
   Key(VK_RETURN, 0, false);
   renderer_->HideAllWindows();
-  store_->GrantPending();
+  FinishQueuedKeys();
   service_.Pump();
   EXPECT_EQ(store_->text, L"학");
   EXPECT_EQ(service_.replays, 0);
   EXPECT_FALSE(State().session.HasSuggestions());
   EXPECT_GT(store_->refused, 0);
+}
+
+TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
+  State().session.EnableSuggestions({});
+  Type("gkr");
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  ASSERT_FALSE(State().session.SuggestionArmed());
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_DOWN, 0, false);
+  Key(VK_RETURN, 0, false);
+  ASSERT_EQ(State().keys.size(), 2);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  service_.PumpUI();
+  service_.PumpReceipts();
+  ASSERT_TRUE(State().session.SuggestionArmed());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  FinishQueuedKeys();
+  EXPECT_TRUE(State().keys.empty());
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
+  State().session.EnableSuggestions({});
+  Type("gk");
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key('R', 0, false);
+  Key(VK_TAB, 0, false);
+  ASSERT_EQ(State().keys.size(), 2);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  service_.PumpUI();
+  service_.PumpReceipts();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_EQ(service_.replays, 1);
+}
+
+TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
+  State().session.EnableSuggestions({});
+  Type("gkr");
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  service_.defer_render = true;
+  Key(VK_DOWN);
+  ASSERT_TRUE(State().session.SuggestionArmed());
+  ASSERT_FALSE(State().session.SuggestionPresented());
+  ASSERT_TRUE(service_.pending_render);
+
+  constexpr LPARAM flags = 1 | (0x1c << 16);
+  BOOL eaten = FALSE;
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  renderer_->UpdateLayout(*service_.pending_render);
+  service_.PumpReceipts();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                          flags, &eaten),
+            S_OK);
+  EXPECT_TRUE(eaten);
+  EXPECT_EQ(store_->text, L"학");
+}
+
+TEST_F(KoreanTsfTest, ShiftEnterCommitsWithoutAddingApplicationNewline) {
+  State().session = KoreanSession(KoreanLayout::kDubeolsik);
+  Type("gkr");
+  std::array<BYTE, 256> keyboard{};
+  ASSERT_TRUE(::GetKeyboardState(keyboard.data()));
+  auto shifted = keyboard;
+  shifted[VK_SHIFT] |= 0x80;
+  ASSERT_TRUE(::SetKeyboardState(shifted.data()));
+  const auto restore =
+      wil::scope_exit([&] { ::SetKeyboardState(keyboard.data()); });
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, UnavailableConfigurationWatchSuppressesSuggestions) {
+  EXPECT_FALSE(TipTextService::IsKoreanConfigWatchCurrent(nullptr));
+  EXPECT_FALSE(
+      TipTextService::IsKoreanConfigWatchCurrent(INVALID_HANDLE_VALUE));
+  service_.simulate_failed_watch = true;
+  State().session.EnableSuggestions({.learning = true});
+  Type("gkr");
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().session.HasSuggestions());
+  EXPECT_EQ(service_.receipts, 0);
+}
+
+TEST_F(KoreanTsfTest,
+       UnreadableSelectionDuringEditNotificationDropsSuggestions) {
+  class FailedSelectionNotification final
+      : public ComImplements<ComImplementsTraits, ITfEditSession,
+                             ITfEditRecord> {
+   public:
+    FailedSelectionNotification(TestService* service, TextStore* store)
+        : service_(service), store_(store) {}
+    STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+      store_->fail_selection = true;
+      const HRESULT result =
+          service_->OnEndEdit(service_->context, cookie, this);
+      store_->fail_selection = false;
+      return result;
+    }
+    STDMETHODIMP GetSelectionStatus(BOOL* changed) override {
+      *changed = FALSE;
+      return S_OK;
+    }
+    STDMETHODIMP GetTextAndPropertyUpdates(DWORD, const GUID**, ULONG,
+                                           IEnumTfRanges**) override {
+      return E_NOTIMPL;
+    }
+
+   private:
+    TestService* service_;
+    TextStore* store_;
+  };
+  State().session.EnableSuggestions({});
+  Type("gkr");
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  auto notification =
+      MakeComPtr<FailedSelectionNotification>(&service_, store_.get());
+  HRESULT result = S_OK;
+  ASSERT_EQ(context_->RequestEditSession(service_.client_id, notification.get(),
+                                         TF_ES_SYNC | TF_ES_READWRITE, &result),
+            S_OK);
+  EXPECT_TRUE(FAILED(result));
+  EXPECT_FALSE(State().session.HasSuggestions());
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"학");
 }
 
 TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
@@ -693,17 +911,71 @@ TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
   EXPECT_TRUE(State().recent_hangul_range);
 }
 
+struct CpuTimes {
+  ULONGLONG idle;
+  ULONGLONG total;
+
+  static CpuTimes Read() {
+    FILETIME idle{}, kernel{}, user{};
+    ::GetSystemTimes(&idle, &kernel, &user);
+    const auto ticks = [](FILETIME ft) {
+      return (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) |
+             ft.dwLowDateTime;
+    };
+    return {ticks(idle), ticks(kernel) + ticks(user)};
+  }
+};
+
+int CountBuildWorkers() {
+  wil::unique_handle processes(
+      ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  if (!::Process32FirstW(processes.get(), &entry)) return -1;
+  int count = 0;
+  do {
+    const std::wstring_view name(entry.szExeFile);
+    if (name == L"clang-cl.exe" || name == L"cl.exe" || name == L"link.exe" ||
+        name == L"lld-link.exe" || name == L"MSBuild.exe" ||
+        name == L"wix.exe") {
+      ++count;
+    }
+  } while (::Process32NextW(processes.get(), &entry));
+  return count;
+}
+
 TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
   constexpr int samples = 80;
   constexpr std::string_view word = "gkrry rkdy 123 ";
   std::vector<double> overhead;
   std::vector<double> refused;
+  std::vector<double> with_read;
+  std::vector<double> refused_with_read;
   std::vector<double> paints;
+  std::vector<double> deferred_ui;
+  std::vector<double> lock_wait;
+  SYSTEM_INFO system{};
+  ::GetNativeSystemInfo(&system);
+  MEMORYSTATUSEX memory{.dwLength = sizeof(MEMORYSTATUSEX)};
+  ::GlobalMemoryStatusEx(&memory);
+  const auto millis_since = [](Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - start)
+        .count();
+  };
+  std::cout << "TSF machine logical_cpus=" << system.dwNumberOfProcessors
+            << " memory_load_pct=" << memory.dwMemoryLoad
+            << " build_workers_start=" << CountBuildWorkers()
+            << " fixture_setup_ms=" << millis_since(fixture_started_) << '\n';
   // The shipping sender coalesces commands off the key thread. Drain a sample
   // of its latest commands through the real renderer and measure paint
   // separately from the input path.
   service_.defer_render = true;
-  const auto sample = [&](bool enabled, bool reject, bool probe_render) {
+  struct KeyTiming {
+    double input_ms;
+    double through_read_ms;
+  };
+  const auto sample = [&](bool enabled, bool reject, bool probe_render,
+                          bool first_pass = false) {
     KoreanSuggestionOptions options;
     if (enabled) {
       options.learning = true;
@@ -712,45 +984,64 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
           options.date = options.emoji = options.repair = options.spacing =
               false;
     }
+    const auto init_start = Clock::now();
     State().session.EnableSuggestions(options);
-    std::vector<double> times;
+    if (first_pass) {
+      std::cout << "TSF first pass " << (enabled ? "enabled" : "disabled")
+                << " context_options_ms=" << millis_since(init_start) << '\n';
+    }
+    const size_t original_size = store_->text.size();
+    std::vector<KeyTiming> times;
     for (char c : word) {
       const UINT vk = c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
       store_->deny_sync = reject;
       store_->hold_async = reject;
       const auto start = Clock::now();
       Key(vk, 0, false);
-      if (store_->HasPending()) {
-        const auto release = Clock::now() + std::chrono::microseconds(250);
-        while (Clock::now() < release) {
-          YieldProcessor();
-        }
+      FinishQueuedKeys(&lock_wait);
+      const double input = millis_since(start);
+      EXPECT_TRUE(State().keys.empty());
+      if (service_.posted) {
+        const auto ui_start = Clock::now();
+        service_.PumpUI();
+        if (enabled && !first_pass)
+          deferred_ui.push_back(millis_since(ui_start));
       }
-      store_->GrantPending();
-      service_.Pump();
-      times.push_back(
-          std::chrono::duration<double, std::milli>(Clock::now() - start)
-              .count());
+      times.push_back({input, millis_since(start)});
       if (enabled && probe_render && (c == 'y' || c == '3') &&
           service_.pending_render && service_.pending_render->visible()) {
         const auto draw_start = Clock::now();
+        const WPARAM token = service_.pending_render->application_info()
+                                 .candidate_visibility_token();
         renderer_->UpdateLayout(*service_.pending_render);
         service_.pending_render.reset();
-        service_.Pump();
-        paints.push_back(
-            std::chrono::duration<double, std::milli>(Clock::now() - draw_start)
-                .count());
+        EXPECT_TRUE(token);
+        if (service_.PumpReceipts(token)) {
+          paints.push_back(millis_since(draw_start));
+        }
       }
     }
+    EXPECT_EQ(store_->text.substr(original_size), L"학교 가요 123 ");
     return times;
   };
+  const auto first_enabled = sample(true, false, true, true);
+  const auto first_disabled = sample(false, false, false, true);
+  std::cout << "TSF first key ms enabled=" << first_enabled.front().input_ms
+            << " enabled_through_read=" << first_enabled.front().through_read_ms
+            << " disabled_second_pass=" << first_disabled.front().input_ms
+            << '\n';
+  const auto cpu_before = CpuTimes::Read();
   for (int i = 0; i < samples; ++i) {
     const bool reject = i % 8 == 0;
     const auto first = sample(i % 2 != 0, reject, i % 2 == 0);
     const auto second = sample(i % 2 == 0, reject, i % 2 == 0);
     for (size_t k = 0; k < first.size(); ++k) {
+      const auto enabled = i % 2 == 0 ? second[k] : first[k];
+      const auto disabled = i % 2 == 0 ? first[k] : second[k];
       (reject ? refused : overhead)
-          .push_back(i % 2 == 0 ? second[k] - first[k] : first[k] - second[k]);
+          .push_back(enabled.input_ms - disabled.input_ms);
+      (reject ? refused_with_read : with_read)
+          .push_back(enabled.through_read_ms - disabled.through_read_ms);
     }
   }
   const auto percentile = [](const std::vector<double>& times, size_t pct) {
@@ -767,6 +1058,25 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
   };
   report("sync", overhead);
   report("refused sync then async", refused);
+  report("sync through deferred read", with_read);
+  report("refused sync then async through deferred read", refused_with_read);
+  const auto cpu_after = CpuTimes::Read();
+  if (cpu_after.total > cpu_before.total) {
+    std::cout << "TSF machine warm_cpu_busy_pct="
+              << 100.0 * (1.0 - static_cast<double>(cpu_after.idle -
+                                                    cpu_before.idle) /
+                                    (cpu_after.total - cpu_before.total));
+  }
+  std::cout << " build_workers_end=" << CountBuildWorkers() << '\n';
+  for (auto* times : {&deferred_ui, &lock_wait}) {
+    ASSERT_FALSE(times->empty());
+    std::ranges::sort(*times);
+    std::cout << "TSF "
+              << (times == &deferred_ui ? "deferred read"
+                                        : "injected lock wait")
+              << " ms, n=" << times->size() << " p95=" << percentile(*times, 95)
+              << " p99=" << percentile(*times, 99) << '\n';
+  }
   ASSERT_GT(paints.size(), 1);
   const double first_paint = paints.front();
   paints.erase(paints.begin());

@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "client/client_interface.h"
@@ -65,6 +66,7 @@ struct KoreanNativeKey {
   int32_t focus_revision = 0;
   uint64_t input_revision = 0;
   uint64_t suggestion_generation = 0;
+  uint32_t visible_suggestion_token = 0;
   bool open = false;
   Action action = Action::kKey;
   std::array<BYTE, 256> keyboard{};
@@ -96,6 +98,7 @@ struct KoreanContextState {
 
   void CancelSuggestions() {
     ++suggestion_generation;
+    pending_suggestion.reset();
     session.ResetSuggestionContext();
     suggestion_range.reset();
     suggestion_caret.reset();
@@ -105,6 +108,22 @@ struct KoreanContextState {
     }
     suggestion_window = nullptr;
   }
+
+  struct PendingSuggestion {
+    KoreanSuggestionModel::Query query;
+    std::string preedit;
+    uint64_t input_revision;
+    int32_t focus_revision;
+  };
+  std::optional<PendingSuggestion> pending_suggestion;
+
+  // TSF can run a render receipt between testing a key and delivering it.
+  struct TestedSuggestionKey {
+    WPARAM wparam;
+    LPARAM lparam;
+    uint32_t visible_token;
+  };
+  std::optional<TestedSuggestionKey> tested_suggestion_key;
 
   // A render receipt grants authority for the current rows and focused row.
   // A hidden or reused renderer window revokes it before processing a key.

@@ -26,3 +26,13 @@
 
 学習は現在のプロセスのメモリに保存します。プロセスを終了すると履歴が消えます。
 `KoreanSpacingJoins` を REG_MULTI_SZ で指定すると、その各行に書いたハングルの語句の内部には分かち書き候補が空白を挿入しません。
+
+## TSF の遅延計測
+
+`src` から計測ケースを単独で実行すると、新しいテストプロセスでの初回キーと初回描画、および温間の p95/p99 を確認できます。
+
+```powershell
+bazelisk test //win32/tip:korean_tsf_test --config release_build --nocache_test_results --test_output=all --test_filter=KoreanTsfTest.ReportsAddedComAndRendererLatency
+```
+
+候補無効時と、打鍵修正・学習を含む候補有効時を交互に比較します。同期と同期ロック拒否後のキー処理、後続の読み取りロックまでを含む処理、同じ表示トークンの描画受領をそれぞれ計測します。キー処理と後続の読み取りまでに p95 2 ms／p99 5 ms の追加遅延上限を適用します。ハーネスは OS の TSF 編集セッションとレンダラーを使い、実アプリの OS キー配送とレンダラーのプロセス間転送を代替します。CPU 使用率、メモリ使用率、起動中のビルドワーカー数を結果と一緒に確認してください。

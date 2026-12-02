@@ -314,6 +314,8 @@ class AsyncLayoutChangeEditSessionImpl final
         ->GetInputModeManager()
         ->OnMoveFocusedWindow();
 
+    TipEditSessionImpl::RefreshKoreanSuggestions(text_service_.get(),
+                                                 context_.get(), read_cookie);
     TipEditSessionImpl::UpdateUI(text_service_.get(), context_.get(),
                                  read_cookie);
     return S_OK;

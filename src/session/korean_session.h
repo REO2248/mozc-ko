@@ -100,7 +100,8 @@ class KoreanSession {
                  bool allow_suggestions = false,
                  std::string_view repair_word = {},
                  bool defer_suggestions = false);
-  void RefreshSuggestions(const Output& output);
+  void RefreshSuggestions(KoreanSuggestionModel::Query query,
+                          std::string_view preedit);
   void RevokeSuggestionPresentation() {
     if (suggestions_) suggestions_->presented = false;
   }

@@ -67,6 +67,10 @@ class TipTextService : public IUnknown {
   virtual void PostUIUpdateMessage() = 0;
   virtual bool PostKoreanWork() { return false; }
   virtual bool KoreanSuggestionPolicyCurrent() const { return true; }
+  static bool IsKoreanConfigWatchCurrent(HANDLE watch) {
+    return watch && watch != INVALID_HANDLE_VALUE &&
+           ::WaitForSingleObject(watch, 0) == WAIT_TIMEOUT;
+  }
   virtual bool CanShowKoreanSuggestion(ITfContext*, TfEditCookie) {
     return false;
   }

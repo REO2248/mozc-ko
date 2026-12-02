@@ -1013,6 +1013,12 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     result = TipRangeUtil::GetDefaultSelection(
         context, write_cookie, &selection_range, &active_sel_end);
     if (FAILED(result)) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (current && current->session.suggestion_model()) {
+        *update_ui |= current->session.HasSuggestions();
+        current->CancelSuggestions();
+      }
+#endif
       return result;
     }
     std::vector<InputScope> input_scopes;
@@ -1253,7 +1259,11 @@ HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,
   const HRESULT result = OnEndEditImpl(text_service, context, write_cookie,
                                        edit_record, &update_ui);
   if (update_ui) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    text_service->PostUIUpdateMessage();
+#else
     TipEditSessionImpl::UpdateUI(text_service, context, write_cookie);
+#endif
   }
   return result;
 }
@@ -1367,6 +1377,34 @@ bool TipEditSessionImpl::CanShowKoreanSuggestion(TipTextService* service,
 #endif
 }
 
+void TipEditSessionImpl::RefreshKoreanSuggestions(TipTextService* service,
+                                                  ITfContext* context,
+                                                  TfEditCookie cookie) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  auto state = GetKoreanState(service, context);
+  if (!state || !state->pending_suggestion) return;
+  const auto pending = std::exchange(state->pending_suggestion, std::nullopt);
+  wil::com_ptr_nothrow<ITfRange> caret;
+  TfActiveSelEnd end = TF_AE_NONE;
+  if (state->close.pending || state->retired || state->edit ||
+      state->input_revision != pending->input_revision ||
+      pending->focus_revision !=
+          service->GetThreadContext()->GetFocusRevision() ||
+      !TipStatus::IsOpen(service->GetThreadManager()) ||
+      !TipEditSession::IsFocusedContext(service, context) ||
+      FAILED(
+          TipRangeUtil::GetDefaultSelection(context, cookie, &caret, &end)) ||
+      !SameRange(caret.get(), state->last_caret.get(), cookie) ||
+      !AllowsSuggestionsAt(service, context, caret.get(), cookie)) {
+    state->CancelSuggestions();
+    return;
+  }
+  state->session.RefreshSuggestions(pending->query, pending->preedit);
+  state->suggestion_focus_revision = pending->focus_revision;
+  PublishCompositionSuggestion(*state, cookie);
+#endif
+}
+
 HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                            ITfContext* context,
                                            TfEditCookie cookie,
@@ -1420,8 +1458,15 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
            SUCCEEDED(service->GetThreadManager()->IsThreadFocus(&focused)) &&
            focused && TipEditSession::IsFocusedContext(service, context);
   };
+  const auto same_suggestion_presentation = [&] {
+    return work.visible_suggestion_token != 0 &&
+           work.visible_suggestion_token == state->hanja_visibility_token &&
+           state->CheckSuggestionVisibility(
+               service->renderer_callback_window_handle());
+  };
   const bool had_candidates = state->session.candidates() != nullptr;
   if (!state->edit) {
+    state->pending_suggestion.reset();
     if (key.kind == Kind::kToggle && key.repeat) {
       *eaten = TRUE;
       return S_OK;
@@ -1512,8 +1557,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
     if (state->session.HasSuggestions() &&
         (!allow_suggestions ||
-         (state->CheckSuggestionVisibility(
-              service->renderer_callback_window_handle()) &&
+         (same_suggestion_presentation() &&
           (key.kind == Kind::kEnter ||
            key.candidate_action !=
                KoreanSession::Key::CandidateAction::kNone) &&
@@ -1532,12 +1576,17 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
     const bool still_has_hanja = state->session.HasHanja();
     KoreanSession next = state->session;
+    if (!same_suggestion_presentation()) {
+      next.RevokeSuggestionPresentation();
+    }
     auto output = next.SendKey(key, active, request ? &*request : nullptr,
                                allow_suggestions && same_suggestion_context(),
                                WideToUtf8(repair_word),
                                /*defer_suggestions=*/true);
     if (output.suggestion_ui_only) {
       state->session = std::move(next);
+      state->hanja_visibility_token = 0;
+      state->suggestion_window = nullptr;
       state->suggestion_focus_revision = work.focus_revision;
       if (key.kind == Kind::kRepair &&
           (!state->session.HasSuggestions() ||
@@ -1547,7 +1596,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         output.consumed = false;
       }
       *eaten = output.consumed;
-      UpdateUI(service, context, cookie);
+      service->PostUIUpdateMessage();
       return S_OK;
     }
     if (output.hanja_ui_only) {
@@ -1645,8 +1694,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           if (FAILED(TipRangeUtil::GetDefaultSelection(context, cookie,
                                                        &selection, &end)) ||
               !AllowsSuggestionsAt(service, context, selection.get(), cookie) ||
-              !state->CheckSuggestionVisibility(
-                  service->renderer_callback_window_handle()) ||
+              !same_suggestion_presentation() ||
               !IsSuggestionTargetCurrent(*state, selection.get(), cookie,
                                          *output.suggestion_original) ||
               !can_edit_suggestion() || !is_current()) {
@@ -1821,14 +1869,16 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   if (!state->session.HasHanja()) {
     if (output.suggestion_query && same_suggestion_context() &&
         AllowsSuggestionPolicy(service, context)) {
-      state->session.RefreshSuggestions(output);
-      state->suggestion_focus_revision = work.focus_revision;
+      state->pending_suggestion = KoreanContextState::PendingSuggestion{
+          *output.suggestion_query, output.preedit, work.input_revision,
+          work.focus_revision};
     } else if (!same_suggestion_context()) {
       state->CancelSuggestions();
     }
-    const bool shown = PublishCompositionSuggestion(*state, cookie);
-    if (had_candidates || shown) {
-      UpdateUI(service, context, cookie);
+    state->suggestion_range.reset();
+    state->suggestion_caret.reset();
+    if (had_candidates || state->pending_suggestion) {
+      service->PostUIUpdateMessage();
     }
   }
   const auto* model = state->session.suggestion_model();

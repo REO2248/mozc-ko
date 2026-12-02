@@ -134,7 +134,9 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
   auto output = SendCompositionKey(key, active, request);
   if (active) {
     UpdateSuggestions(key, output);
-    if (!defer_suggestions) RefreshSuggestions(output);
+    if (!defer_suggestions && output.suggestion_query) {
+      RefreshSuggestions(*output.suggestion_query, output.preedit);
+    }
   } else {
     ResetSuggestionContext();
   }
@@ -341,12 +343,12 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
   }
 }
 
-void KoreanSession::RefreshSuggestions(const Output& output) {
-  if (!model_ || !output.suggestion_query) return;
-  const auto query = *output.suggestion_query;
+void KoreanSession::RefreshSuggestions(KoreanSuggestionModel::Query query,
+                                       std::string_view preedit) {
+  if (!model_) return;
   ShowSuggestions(query, query == KoreanSuggestionModel::Query::kAfterSpace
                              ? previous_word_
-                             : word_prefix_ + output.preedit);
+                             : word_prefix_ + std::string(preedit));
 }
 
 }  // namespace mozc

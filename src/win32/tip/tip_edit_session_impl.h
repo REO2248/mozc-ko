@@ -82,6 +82,9 @@ class TipEditSessionImpl {
                                 const KoreanNativeKey& work, BOOL* eaten);
   static bool CanShowKoreanSuggestion(TipTextService* service,
                                       ITfContext* context, TfEditCookie cookie);
+  static void RefreshKoreanSuggestions(TipTextService* service,
+                                       ITfContext* context,
+                                       TfEditCookie cookie);
   static HRESULT EndKoreanComposition(
       TipTextService* text_service, ITfContext* context, TfEditCookie cookie,
       const std::shared_ptr<KoreanContextState>& state);

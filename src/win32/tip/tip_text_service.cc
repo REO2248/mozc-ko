@@ -369,6 +369,8 @@ class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
   // This function is called back by the TSF thread manager when an edit
   // request is granted.
   STDMETHODIMP DoEditSession(TfEditCookie edit_cookie) override {
+    TipEditSessionImpl::RefreshKoreanSuggestions(text_service_.get(),
+                                                 context_.get(), edit_cookie);
     TipUiHandler::Update(text_service_.get(), context_.get(), edit_cookie);
     return S_OK;
   }
@@ -1082,12 +1084,15 @@ class TipTextServiceImpl
     if (!::IsWindow(task_window_handle_)) {
       return;
     }
-    PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
+    if (!ui_update_posted_) {
+      ui_update_posted_ =
+          ::PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
+    }
   }
 
   bool KoreanSuggestionPolicyCurrent() const override {
-    return !korean_config_watch_ ||
-           ::WaitForSingleObject(korean_config_watch_, 0) == WAIT_TIMEOUT;
+    return korean_config_loaded_ &&
+           IsKoreanConfigWatchCurrent(korean_config_watch_);
   }
 
   bool CanShowKoreanSuggestion(ITfContext* context,
@@ -1572,13 +1577,16 @@ class TipTextServiceImpl
       return E_FAIL;
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    WatchKoreanConfig();
-    ::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr);
+    if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
+      WatchKoreanConfig();
+    }
 #endif
     return S_OK;
   }
 
   HRESULT UninitTaskWindow() {
+    korean_config_loaded_ = false;
+    ui_update_posted_ = false;
     if (korean_config_watch_) {
       ::FindCloseChangeNotification(korean_config_watch_);
       korean_config_watch_ = nullptr;
@@ -1604,6 +1612,7 @@ class TipTextServiceImpl
         return 0;
       }
       if (message == kUpdateUIMessage) {
+        self->ui_update_posted_ = false;
         self->OnUpdateUI();
         return 0;
       }
@@ -1616,7 +1625,8 @@ class TipTextServiceImpl
   }
 
   void WatchKoreanConfig() {
-    if (korean_config_watch_ && KoreanSuggestionPolicyCurrent()) return;
+    if (KoreanSuggestionPolicyCurrent()) return;
+    const bool had_policy = std::exchange(korean_config_loaded_, false);
     if (!korean_config_watch_ ||
         !::FindNextChangeNotification(korean_config_watch_)) {
       if (korean_config_watch_) {
@@ -1628,11 +1638,19 @@ class TipTextServiceImpl
           FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
       korean_config_watch_ = watch == INVALID_HANDLE_VALUE ? nullptr : watch;
     }
+    if (!korean_config_watch_ && !had_policy) return;
     // Rearm first so a concurrent update during Reload remains observable.
-    config::ConfigHandler::Reload();
-    const auto settings = config::ConfigHandler::GetSharedConfig();
-    if (settings->incognito_mode() ||
-        settings->history_learning_level() != config::Config::DEFAULT_HISTORY) {
+    if (korean_config_watch_) {
+      config::ConfigHandler::Reload();
+      korean_config_loaded_ = true;
+      const auto settings = config::ConfigHandler::GetSharedConfig();
+      if (KoreanSuggestionPolicyCurrent() && !settings->incognito_mode() &&
+          settings->history_learning_level() ==
+              config::Config::DEFAULT_HISTORY) {
+        return;
+      }
+    }
+    {
       for (const auto& [context, wrapper] : private_context_map_) {
         wrapper->get()->korean_state()->CancelSuggestions();
       }
@@ -1817,6 +1835,8 @@ class TipTextServiceImpl
   KoreanReplayKeyboard korean_replay_keyboard_;
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
+  bool korean_config_loaded_ = false;
+  bool ui_update_posted_ = false;
   HWND renderer_callback_window_handle_;
 };
 
