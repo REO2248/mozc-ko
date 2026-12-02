@@ -1,0 +1,8 @@
+exports_files(
+    [
+        "NOTICE",
+        "hanja.txt",
+        "mssymbol.txt",
+    ],
+    visibility = ["//hanja:__pkg__"],
+)
