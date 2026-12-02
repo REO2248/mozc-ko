@@ -1,5 +1,7 @@
 # Original Korean text
 
+This directory documents the earlier combinatorial experiment. The candidate builder now uses the [individually written batches](authored/README.md). Run the earlier measurement with `--audit-legacy-cc0`.
+
 These UTF-8 files are offered under CC0 1.0 Universal. See [NOTICE](NOTICE).
 
 - `train.txt` is the full training corpus. It contains one sentence or connected exchange per line.
@@ -12,5 +14,5 @@ The scenes include 해요체, 합쇼체 and 반말, and cover dates and times, s
 To regenerate the training text after an edit, run the following from the repo root. Use the [National Institute of Korean Language orthography rules](https://www.korean.go.kr/kornorms/m/m_regltn.do) for spacing review.
 
 ```sh
-python src/ko_predict/corpus/build_candidate.py --expand-cc0 --output new-train.txt
+python src/ko_predict/corpus/build_candidate.py --audit-legacy-cc0 --expand-cc0 --output new-train.txt
 ```

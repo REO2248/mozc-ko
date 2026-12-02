@@ -2,6 +2,8 @@
 
 The corpus produces an opt-in candidate for the `src/ko_predict` predictor. The existing `//ko_predict:data` build still produces the seed-based bundle. The candidate uses the existing KOP1 model generator and embeds its own NOTICE in the KPB1 envelope.
 
+The candidate build now reads the [individually written CC0 batches](cc0/authored/README.md). The draft is below the required size. Running the build currently produces an acceptance report and exits with status 1. The earlier combinatorial corpus can be measured with `--audit-legacy-cc0`.
+
 ## Build and check
 
 Use Python 3.11+ from the repository root. Each build takes a new output directory so a failed check cannot leave an older candidate at the expected output path.

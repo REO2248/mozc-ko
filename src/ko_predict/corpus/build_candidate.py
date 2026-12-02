@@ -10,6 +10,7 @@ import struct
 import sys
 
 from check_corpus import Checker, Deduplicator, audit
+from diversity import diversity, diversity_failures
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_model import WORD, build_model, bundle_model, count_lines, count_words, jamo_key
@@ -64,6 +65,35 @@ def cc0_rows():
                "license": CC0, "source": "cc0", "split": "train"}
 
 
+def authored_rows(root):
+    for path in sorted((root / "domains").glob("*.txt")):
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            yield {"text": line, "id": f"{path.stem}/{i}", "group": path.stem,
+                   "license": CC0, "source": "cc0", "split": "train"}
+
+
+def check_spacing_cases(path, checker, seen):
+    hits = []
+    rules = Counter()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, entry in enumerate(lines, 1):
+        fields = entry.split("\t")
+        if len(fields) != 3 or fields[0] not in {"41", "42", "43", "44", "45", "46", "47"}:
+            hits.append({"line": number, "categories": ["rule_annotation"]})
+            continue
+        rule, target, sentence = fields
+        issues = checker.issues(sentence)
+        if not target or target not in sentence:
+            issues.add("annotation_target")
+        if not issues and not seen.add(sentence):
+            issues.add("duplicate")
+        if issues:
+            hits.append({"line": number, "categories": sorted(issues)})
+        else:
+            rules[rule] += 1
+    return {"lines": len(lines), "valid_cases": sum(rules.values()), "rules": dict(rules), "hits": hits}
+
+
 def check_rows(rows, checker):
     seen = Deduplicator()
     report = defaultdict(lambda: {"input_lines": 0, "input_eojeol": 0, "lines": 0,
@@ -114,8 +144,8 @@ def pruned_counts(rows):
     return words, pairs
 
 
-def make_notice(rows):
-    notice = (HERE / "cc0" / "NOTICE").read_text(encoding="utf-8").strip()
+def make_notice(rows, notice_path=HERE / "cc0" / "NOTICE"):
+    notice = notice_path.read_text(encoding="utf-8").strip()
     tatoeba = [row for row in rows if row["source"] == "tatoeba"]
     if tatoeba:
         notice += (
@@ -236,6 +266,11 @@ def main():
     parser.add_argument("--with-kogl", action="store_true")
     parser.add_argument("--expand-cc0", action="store_true",
                         help="write the UTF-8 training text to --output instead of building")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--authored-cc0", type=Path, default=HERE / "cc0" / "authored",
+                        help="directory with CC0 domain batches and annotated spacing cases")
+    source.add_argument("--audit-legacy-cc0", action="store_true",
+                        help="report acceptance metrics for the earlier combinatorial corpus")
     args = parser.parse_args()
     if args.cc0_only and args.with_kogl:
         parser.error("--cc0-only and --with-kogl are mutually exclusive")
@@ -243,13 +278,16 @@ def main():
         parser.error("--output must name a new directory")
 
     checker = Checker()
-    rows = list(cc0_rows())
+    authored = None if args.audit_legacy_cc0 else args.authored_cc0
+    rows = list(authored_rows(authored) if authored else cc0_rows())
     original = "".join(row["text"] + "\n" for row in rows)
     if args.expand_cc0:
         write_text(args.output, original)
         return
-    if original.encode("utf-8") != (HERE / "cc0" / "train.txt").read_bytes():
+    if not authored and original.encode("utf-8") != (HERE / "cc0" / "train.txt").read_bytes():
         parser.error("cc0/train.txt must match the expansion of scenes.txt and messages.txt")
+    metrics = diversity([row["text"] for row in rows])
+    domain_count = len({row["group"] for row in rows if authored or "register" in row})
     if not args.cc0_only:
         rows.extend(load_external("tatoeba"))
     if args.with_kogl:
@@ -258,20 +296,29 @@ def main():
     seen = Deduplicator()
     for row in clean:
         seen.add(row["text"])
-    reports = audit([HERE / "cc0" / "spacing.txt", HERE / "cc0" / "evaluation.txt"], checker, seen)
+    auxiliary = [HERE / "cc0" / "evaluation.txt"]
+    spacing = {"valid_cases": 0, "hits": []}
+    if authored:
+        spacing = check_spacing_cases(authored / "spacing.tsv", checker, seen)
+    else:
+        auxiliary.append(HERE / "cc0" / "spacing.txt")
+    reports = audit(auxiliary, checker, seen)
     train = [row for row in clean if row["split"] == "train"]
     evaluate = [row for row in clean if row["split"] == "evaluation"]
     evaluation_lines = (HERE / "cc0" / "evaluation.txt").read_text(encoding="utf-8").splitlines()
     written = Counter()
     for row in train:
         written[row["source"]] += len(row["text"].split())
-    report = {"sources": sources, "training_eojeol": dict(written), "auxiliary": reports}
+    failures = diversity_failures(metrics, domain_count, spacing["valid_cases"])
+    report = {"sources": sources, "training_eojeol": dict(written), "auxiliary": reports,
+              "cc0_diversity": {**metrics, "domains": domain_count, "failed_checks": failures},
+              "cc0_annotated_spacing": spacing}
     args.output.mkdir(parents=True)
     report_path = args.output / "report.json"
     write_text(report_path, json_text(report))
-    if (any(source["hits"] for source in sources.values())
-            or any(f["flagged_lines"] for f in reports) or written["cc0"] < 50_000):
-        parser.exit(1, f"Candidate corpus failed the zero-hit / minimum-size gate. See {report_path}\n")
+    if (failures or spacing["hits"] or any(source["hits"] for source in sources.values())
+            or any(f["flagged_lines"] for f in reports)):
+        parser.exit(1, f"Candidate corpus failed the acceptance gate. See {report_path}\n")
 
     model = build_model(*pruned_counts(train))
     words, successors, nodes = decode_model(model)
@@ -281,7 +328,8 @@ def main():
     if report["model_audit"]["categories"]:
         parser.exit(1, f"Decoded candidate model failed the zero-hit gate. See {report_path}\n")
 
-    notice = make_notice(train)
+    notice_path = (authored or HERE / "cc0") / "NOTICE"
+    notice = make_notice(train, notice_path)
     bundle = bundle_model(model, notice.encode("utf-8"))
     report["candidate"] = {"bundle_bytes": len(bundle), "model_bytes": len(model),
                            "nodes": nodes, "vocabulary": len(words),

@@ -9,10 +9,11 @@ import tempfile
 import unittest
 
 from build_candidate import (
-    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows,
+    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows, check_spacing_cases,
     decode_model, make_notice, pruned_counts,
 )
-from check_corpus import Checker, audit, normalize
+from check_corpus import Checker, Deduplicator, audit, normalize
+from diversity import diversity, diversity_failures
 from import_sources import kogl_candidates, replay, tatoeba_candidates, verify
 
 
@@ -61,6 +62,40 @@ class CheckerTest(unittest.TestCase):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_corpus_diversity_detects_reused_clauses_and_near_duplicates(self):
+        rows = [
+            "수레 아래에 있던 종이가 바람에 세게 날려서, 장갑을 주웠어요.",
+            "수레 아래에 있던 종이가 바람에 세게 날려서, 창문을 닫았습니다.",
+            "수레 아래에 있던 종이가 바람에 세게 날려서, 바구니가 엎어졌어.",
+            "처음 만든 그릇을 깨끗한 물에 씻어서 마른 수건으로 닦았어요.",
+            "처음 만든 그릇을 깨끗한 물에 씻어서 젖은 수건으로 닦았어요.",
+        ]
+        metrics = diversity(rows)
+        self.assertEqual(metrics["max_clause_reuse"], 3)
+        self.assertEqual(metrics["clauses_used_more_than_twice"], 1)
+        self.assertEqual(metrics["near_duplicate_lines"], 1)
+        self.assertIn("near_duplicate_rate", diversity_failures(metrics, 32, 1000))
+
+    def test_eojeol_type_normalization_and_boundaries(self):
+        metrics = diversity(["같이 가요!", "같이 가요?", "2.8리터씩 써요."])
+        self.assertEqual(metrics["eojeol_tokens"], 6)
+        self.assertEqual(metrics["eojeol_types"], 4)
+        self.assertEqual(metrics["max_clause_reuse"], 2)
+        self.assertEqual(metrics["near_duplicate_lines"], 1)
+
+    def test_spacing_case_annotations_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "spacing.tsv"
+            path.write_text(
+                "42\t쓸 수\t어제 남은 도구를 쓸 수 있어요.\n"
+                "43\t세 장\t종이 두 장을 꺼냈어요.\n"
+                "41\t어제\t어제 남은 도구를 쓸 수 있어요.\n"
+                "99\t오늘\t오늘 들어와요.\n", encoding="utf-8")
+            report = check_spacing_cases(path, Checker(), Deduplicator())
+        self.assertEqual(report["rules"], {"42": 1})
+        self.assertEqual([hit["categories"] for hit in report["hits"]],
+                         [["annotation_target"], ["duplicate"], ["rule_annotation"]])
+
     def test_cc0_expansion_and_provenance(self):
         rows = list(cc0_rows())
         raw = b"".join((row["text"] + "\n").encode("utf-8") for row in rows)
