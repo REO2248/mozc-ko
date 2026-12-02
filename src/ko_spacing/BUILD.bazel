@@ -1,0 +1,68 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_test")
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
+
+mozc_embed_file(
+    name = "embedded_model",
+    srcs = ["model.bin"],
+    out = "embedded_model.inc",
+    var_name = "kSpacingModel",
+)
+
+cc_library(
+    name = "model_checksum",
+    srcs = ["model_checksum.cc"],
+    hdrs = ["model_checksum.h"],
+)
+
+cc_library(
+    name = "spacing",
+    srcs = [
+        "mixed_spacing.cc",
+        "mixed_spacing.h",
+        "spacing.cc",
+        ":embedded_model",
+    ],
+    hdrs = ["spacing.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":model_checksum",
+        "//base:embedded_file",
+        "//hangul:jamo",
+    ],
+)
+
+cc_test(
+    name = "spacing_test",
+    size = "small",
+    srcs = [
+        "spacing_test.cc",
+        ":embedded_model",
+    ],
+    deps = [
+        ":model_checksum",
+        ":spacing",
+        "//base:embedded_file",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+py_test(
+    name = "evaluate_test",
+    size = "small",
+    srcs = [
+        "evaluate.py",
+        "evaluate_test.py",
+        "train.py",
+    ],
+    imports = ["."],
+)
+
+cc_binary(
+    name = "spacing_benchmark",
+    testonly = True,
+    srcs = ["spacing_benchmark.cc"],
+    deps = [":spacing"],
+)
