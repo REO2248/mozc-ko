@@ -90,6 +90,7 @@ mozc_cc_library(
         "//ko_rewriter:number",
         "//ko_spacing:spacing",
         "//ko_typo:corrector",
+        "//ko_typo:keyboard_geometry",
         "@com_google_absl//absl/status:statusor",
     ],
 )

@@ -43,7 +43,13 @@ KoreanSession::KoreanSession(KoreanLayout layout)
     : layout_(LoadLayout(layout)), engine_(layout_) {}
 
 void KoreanSession::EnableSuggestions(KoreanSuggestionOptions options) {
-  model_ = std::make_shared<KoreanSuggestionModel>(layout_, std::move(options));
+  model_.reset();
+  if (options.completion || options.next_word || options.typo ||
+      options.number || options.date || options.emoji || options.repair ||
+      options.spacing) {
+    model_ =
+        std::make_shared<KoreanSuggestionModel>(layout_, std::move(options));
+  }
   ResetSuggestionContext();
 }
 
@@ -61,8 +67,8 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
   if (IsComposing() || conversion_) {
     return true;
   }
-  if (suggestions_ && suggestions_->presented &&
-      (active || suggestions_->host)) {
+  if (!key.shift && suggestions_ && suggestions_->presented &&
+      active != suggestions_->repair) {
     using Action = Key::CandidateAction;
     const auto action = key.candidate_action;
     if (action == Action::kTab || action == Action::kCancel ||
@@ -98,7 +104,8 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
 KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
                                              const HanjaRequest* request,
                                              bool allow_suggestions,
-                                             std::string_view repair_word) {
+                                             std::string_view repair_word,
+                                             bool defer_suggestions) {
   using Kind = Key::Kind;
   if (key.kind == Kind::kModifier || key.kind == Kind::kKeyUp) {
     return SendCompositionKey(key, active, request);
@@ -118,7 +125,7 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
     return {{.preedit = Preedit(), .consumed = shown},
             .suggestion_ui_only = true};
   }
-  if ((active || SuggestionFromHost()) && suggestions_) {
+  if (suggestions_ && active != SuggestionIsRepair()) {
     if (auto output = HandleSuggestionKey(key)) {
       return std::move(*output);
     }
@@ -127,6 +134,7 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
   auto output = SendCompositionKey(key, active, request);
   if (active) {
     UpdateSuggestions(key, output);
+    if (!defer_suggestions) RefreshSuggestions(output);
   } else {
     ResetSuggestionContext();
   }
@@ -206,6 +214,7 @@ bool KoreanSession::ShowSuggestions(KoreanSuggestionModel::Query query,
                       : std::string(word),
       .rows = std::make_shared<const std::vector<Candidate>>(std::move(rows)),
       .host = from_host,
+      .repair = query == KoreanSuggestionModel::Query::kRepair,
   });
   return true;
 }
@@ -221,7 +230,7 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
   using Kind = Key::Kind;
   using Action = Key::CandidateAction;
   auto& suggestions = *suggestions_;
-  if (!suggestions.presented) {
+  if (!suggestions.presented || key.shift) {
     return std::nullopt;
   }
   const auto action = key.candidate_action;
@@ -240,6 +249,7 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
             size;
       }
       suggestions.armed = true;
+      suggestions.presented = false;
     }
     return Output{{.preedit = Preedit()}, .suggestion_ui_only = true};
   }
@@ -256,7 +266,8 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
                 .suggestion_original = suggestions.original};
   if (model_->options().learning && !suggestions.host) {
     output.suggestion_learning = KoreanSuggestionModel::Learning{
-        previous_word_, row.text, row.completion};
+        previous_word_, row.text, row.completion,
+        KoreanSuggestionModel::HistoryGeneration()};
   }
   Reset();
   accepted_word_ = output.commit;
@@ -280,8 +291,10 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     }
     if (model_->options().learning && !word.empty() &&
         !previous_word_.empty()) {
-      output.suggestion_learning =
-          KoreanSuggestionModel::Learning{previous_word_, word};
+      output.suggestion_learning = KoreanSuggestionModel::Learning{
+          .previous = previous_word_,
+          .word = word,
+          .history_generation = KoreanSuggestionModel::HistoryGeneration()};
     }
     if (word.empty()) {
       word = accepted_word_;
@@ -289,7 +302,7 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     ResetSuggestionContext();
     if (key.kind == Kind::kSpace) {
       previous_word_ = word;
-      ShowSuggestions(Query::kAfterSpace, word);
+      output.suggestion_query = Query::kAfterSpace;
     }
     return;
   }
@@ -323,9 +336,17 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     if (truncated_strokes_) {
       strokes_.clear();
     }
-    ShowSuggestions(
-        output.preedit.empty() ? Query::kNumberOrDate : Query::kWord, word);
+    output.suggestion_query =
+        output.preedit.empty() ? Query::kNumberOrDate : Query::kWord;
   }
+}
+
+void KoreanSession::RefreshSuggestions(const Output& output) {
+  if (!model_ || !output.suggestion_query) return;
+  const auto query = *output.suggestion_query;
+  ShowSuggestions(query, query == KoreanSuggestionModel::Query::kAfterSpace
+                             ? previous_word_
+                             : word_prefix_ + output.preedit);
 }
 
 }  // namespace mozc

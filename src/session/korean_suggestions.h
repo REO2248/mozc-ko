@@ -5,6 +5,7 @@
 #define MOZC_SESSION_KOREAN_SUGGESTIONS_H_
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -14,6 +15,7 @@
 
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
+#include "ko_typo/keyboard_geometry.h"
 
 namespace mozc {
 
@@ -33,6 +35,7 @@ struct KoreanSuggestionOptions {
   bool repair = true;
   bool spacing = true;
   bool learning = false;
+  ko_typo::KeyboardGeometry keyboard = ko_typo::KeyboardGeometry::kAnsi;
   // An explicitly configured term protects the joins between its characters.
   std::vector<std::string> joined_terms;
   std::chrono::microseconds budget{1500};
@@ -45,6 +48,7 @@ class KoreanSuggestionModel {
     std::string previous;
     std::string word;
     bool accepted_completion = false;
+    std::optional<uint64_t> history_generation;
   };
 
   KoreanSuggestionModel(std::shared_ptr<const hangul::CompiledLayout> layout,
@@ -57,6 +61,7 @@ class KoreanSuggestionModel {
       std::span<const hangul::KeyStroke> strokes = {}) const;
   void Learn(const Learning& learning) const;
   static bool ClearHistory();
+  static uint64_t HistoryGeneration();
 
  private:
   struct Impl;

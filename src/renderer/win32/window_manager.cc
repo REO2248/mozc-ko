@@ -306,22 +306,6 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
   // in terms of visual effect on DWM-enabled desktop.
   main_window_->SendMessageW(WM_NCACTIVATE, FALSE);
 
-  if (positioned && app_info.candidate_visibility_token() &&
-      main_window_->IsWindowVisible()) {
-    const HWND receiver =
-        WinUtil::DecodeWindowHandle(app_info.receiver_handle());
-    const HWND window = main_window_->m_hWnd;
-    const uint32_t token = app_info.candidate_visibility_token();
-    if (receiver && ::SetPropW(window, kHanjaVisibleReceiver, receiver) &&
-        ::SetPropW(window, kHanjaVisibleToken,
-                   reinterpret_cast<HANDLE>(static_cast<uintptr_t>(token)))) {
-      static const UINT message =
-          ::RegisterWindowMessageW(kHanjaRendererReceipt);
-      ::PostMessageW(receiver, message, token,
-                     reinterpret_cast<LPARAM>(window));
-    }
-  }
-
   bool cascading_visible = false;
 
   if (candidate_window.has_sub_candidate_window() &&
@@ -421,6 +405,23 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
       main_window_->Invalidate();
     }
     cascading_window_->ShowWindow(SW_HIDE);
+  }
+
+  // A shown HWND can still contain the previous selection until WM_PAINT.
+  const uint32_t token = app_info.candidate_visibility_token();
+  if (positioned && token && main_window_->IsWindowVisible() &&
+      ::RedrawWindow(main_window_->m_hWnd, nullptr, nullptr, RDW_UPDATENOW)) {
+    const HWND receiver =
+        WinUtil::DecodeWindowHandle(app_info.receiver_handle());
+    const HWND window = main_window_->m_hWnd;
+    if (receiver && ::SetPropW(window, kHanjaVisibleReceiver, receiver) &&
+        ::SetPropW(window, kHanjaVisibleToken,
+                   reinterpret_cast<HANDLE>(static_cast<uintptr_t>(token)))) {
+      static const UINT message =
+          ::RegisterWindowMessageW(kHanjaRendererReceipt);
+      ::PostMessageW(receiver, message, token,
+                     reinterpret_cast<LPARAM>(window));
+    }
   }
 }
 

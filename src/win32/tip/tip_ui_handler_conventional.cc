@@ -354,6 +354,13 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   }
   const auto korean = private_context->korean_state();
   korean->hanja_visibility_token = 0;
+  korean->session.RevokeSuggestionPresentation();
+  korean->suggestion_window = nullptr;
+  if (korean->session.HasSuggestions() &&
+      !text_service->CanShowKoreanSuggestion(context, read_cookie)) {
+    korean->CancelSuggestions();
+    return;
+  }
   const auto* rows = korean->session.candidates();
   if (!rows || korean->retired || korean->close.pending) {
     return;
@@ -483,7 +490,8 @@ class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
     bool no_layout = false;
     UpdateCommand(text_service_.get(), context_.get(), edit_cookie, &command,
                   &no_layout);
-    if (!no_layout || !command.visible()) {
+    if ((!no_layout || !command.visible()) &&
+        !text_service_->DispatchRendererCommand(command)) {
       Win32RendererClient::OnUpdated(command);
     }
     return S_OK;
@@ -558,7 +566,8 @@ bool TipUiHandlerConventional::Update(TipTextService* text_service,
   RendererCommand command;
   bool no_layout = false;
   UpdateCommand(text_service, context, read_cookie, &command, &no_layout);
-  if (!no_layout || !command.visible()) {
+  if ((!no_layout || !command.visible()) &&
+      !text_service->DispatchRendererCommand(command)) {
     Win32RendererClient::OnUpdated(command);
   }
   return true;

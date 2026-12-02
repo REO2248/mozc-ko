@@ -123,6 +123,11 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     }
     return {.kind = Kind::kBoundary};
   }
+  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+  if (shift && (vk == VK_TAB || vk == VK_RETURN || vk == VK_UP ||
+                vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT)) {
+    return {.kind = Kind::kBoundary, .shift = true};
+  }
   switch (vk) {
     case VK_BACK:
       return {.kind = Kind::kBackspace};
@@ -161,7 +166,6 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
   if (vk >= VK_F1 && vk <= VK_F24) {
     return {.kind = Kind::kBoundary};
   }
-  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
   const bool is_digit = !shift && ((vk >= '1' && vk <= '9') ||
                                    (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9));
   return {.kind = Kind::kPhysical,
@@ -184,16 +188,18 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   }
   const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles(),
                                 state->right_ctrl_converts(), is_key_down);
-  if (TipStatus::IsDisabledContext(context) ||
-      TipStatus::IsEmptyContext(context)) {
-    return S_OK;
-  }
-  TF_STATUS status = {};
-  if (SUCCEEDED(context->GetStatus(&status)) &&
-      (status.dwDynamicFlags & TF_SD_READONLY)) {
-    return S_OK;
-  }
   auto korean = state->korean_state();
+  TF_STATUS status = {};
+  if (TipStatus::IsDisabledContext(context) ||
+      TipStatus::IsEmptyContext(context) ||
+      (SUCCEEDED(context->GetStatus(&status)) &&
+       (status.dwDynamicFlags & TF_SD_READONLY))) {
+    if (korean->session.HasSuggestions()) {
+      korean->CancelSuggestions();
+      text_service->PostUIUpdateMessage();
+    }
+    return S_OK;
+  }
   if (korean->abandoned && korean->keys.empty() && !korean->replay_pending) {
     if (is_key_down) {
       TipEditSession::SubmitKorean(text_service, context, false);
@@ -201,6 +207,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   const bool open = TipEditSession::KoreanModeForNewKey(text_service, context);
+  korean->CheckSuggestionVisibility(
+      text_service->renderer_callback_window_handle());
   if (korean->keys.empty() && !korean->close.pending &&
       !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
     if (key.kind != KoreanSession::Key::Kind::kModifier &&
@@ -222,6 +230,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       .lparam = lparam,
       .focus_revision = text_service->GetThreadContext()->GetFocusRevision(),
       .input_revision = korean->input_revision,
+      .suggestion_generation = korean->suggestion_generation,
       .open = open};
   work.keyboard_valid = ::GetKeyboardState(work.keyboard.data());
   return TipEditSession::OnKoreanKey(text_service, context, work, eaten);

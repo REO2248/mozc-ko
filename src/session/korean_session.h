@@ -83,6 +83,7 @@ class KoreanSession {
     bool suggestion_ui_only = false;
     std::optional<std::string> suggestion_original;
     std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
+    std::optional<KoreanSuggestionModel::Query> suggestion_query;
   };
 
   static constexpr size_t kHanjaPageSize = 9;
@@ -97,7 +98,12 @@ class KoreanSession {
   Output SendKey(const Key& key, bool active,
                  const HanjaRequest* request = nullptr,
                  bool allow_suggestions = false,
-                 std::string_view repair_word = {});
+                 std::string_view repair_word = {},
+                 bool defer_suggestions = false);
+  void RefreshSuggestions(const Output& output);
+  void RevokeSuggestionPresentation() {
+    if (suggestions_) suggestions_->presented = false;
+  }
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
@@ -107,7 +113,12 @@ class KoreanSession {
   bool HasHanja() const { return conversion_.has_value(); }
   bool HasSuggestions() const { return suggestions_.has_value(); }
   bool SuggestionArmed() const { return suggestions_ && suggestions_->armed; }
-  bool SuggestionFromHost() const { return suggestions_ && suggestions_->host; }
+  bool SuggestionIsRepair() const {
+    return suggestions_ && suggestions_->repair;
+  }
+  bool SuggestionPresented() const {
+    return suggestions_ && suggestions_->presented;
+  }
   void CancelSuggestions() { suggestions_.reset(); }
   void ResetSuggestionContext();
   bool SuggestNumberOrDate(std::string_view word);
@@ -152,6 +163,7 @@ class KoreanSession {
     bool presented = false;
     bool armed = false;
     bool host = false;
+    bool repair = false;
   };
   Output SendCompositionKey(const Key& key, bool active,
                             const HanjaRequest* request);

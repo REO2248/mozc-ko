@@ -4,6 +4,7 @@
 #include "session/korean_suggestions.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <mutex>
@@ -34,6 +35,7 @@ constexpr size_t kMaxWordBytes = 3 * ko_spacing::kMaxSyllables;
 
 struct PredictionState {
   std::mutex mutex;
+  std::atomic<uint64_t> history_generation{0};
   std::unique_ptr<ko_predict::Predictor> predictor =
       ko_predict::Predictor::FromModel(
           std::string(LoadEmbeddedFile(kPredictionModel)));
@@ -125,8 +127,9 @@ struct KoreanSuggestionModel::Impl {
       static const auto vocabulary =
           ko_typo::Vocabulary::FromTsv(LoadEmbeddedFile(kTypoVocabulary));
       if (vocabulary) {
-        corrector =
-            std::make_unique<ko_typo::Corrector>(std::move(layout), vocabulary);
+        corrector = std::make_unique<ko_typo::Corrector>(
+            std::move(layout), vocabulary, hangul::Options(),
+            ko_typo::CorrectorOptions{.keyboard = options.keyboard});
       }
     }
     if (options.spacing) {
@@ -147,15 +150,26 @@ KoreanSuggestionModel::~KoreanSuggestionModel() = default;
 std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
     Query query, std::string_view text,
     std::span<const hangul::KeyStroke> strokes) const {
-  const auto deadline = Clock::now() + options_.budget;
+  const auto start = Clock::now();
+  const auto deadline = start + options_.budget;
   const auto expired = [&] { return Clock::now() >= deadline; };
   if (text.size() > kMaxWordBytes || expired()) {
     return {};
   }
   std::vector<KoreanSuggestion> rows;
+  // Reserve time and up to two rows for corrections before consulting the
+  // other sources. Display completions first and deduplicate replacements.
+  std::vector<ko_typo::Candidate> corrections;
+  if (query == Query::kWord && impl_->corrector && !strokes.empty()) {
+    const auto typo_deadline = start + options_.budget * 3 / 4;
+    corrections =
+        impl_->corrector->SearchUnknown(strokes, text, typo_deadline, 2)
+            .candidates;
+  }
+  const size_t limit = kMaxRows - corrections.size();
   const auto add = [&](std::string word, std::string_view annotation,
                        bool completion = false) {
-    if (rows.size() < kMaxRows && !expired() && word != text &&
+    if (rows.size() < limit && !expired() && word != text &&
         std::ranges::find(rows, word, &KoreanSuggestion::text) == rows.end()) {
       rows.push_back({std::move(word), std::string(annotation), completion});
     }
@@ -218,21 +232,21 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
       if (options_.date && !expired()) {
         add_words(RelativeDateCandidates(text), "날짜·시간");
       }
-      if (options_.spacing && !expired() && rows.size() < kMaxRows) {
+      if (options_.spacing && !expired() && rows.size() < limit) {
         const size_t before_spacing = rows.size();
         AddSpacing(text, options_.joined_terms, rows);
         if (expired()) {
           rows.resize(before_spacing);
         }
       }
-      if (options_.emoji && !expired()) {
+      if (options_.emoji && !expired() && rows.size() < limit) {
         const auto emoji = ko_rewriter::LookupEmoji(text);
-        const size_t limit = std::min(kMaxRows, rows.size() + 3);
+        const size_t emoji_limit = std::min(limit, rows.size() + 3);
         // Give different meanings room before filling rows with variants of
         // the same emoji.
         for (const bool include_variants : {false, true}) {
           for (const auto& candidate : emoji) {
-            if (rows.size() == limit || expired()) {
+            if (rows.size() == emoji_limit || expired()) {
               break;
             }
             if (IsEmojiVariant(candidate.value) == include_variants) {
@@ -241,16 +255,13 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
           }
         }
       }
-      if (impl_->corrector && !expired() && !strokes.empty() &&
-          rows.size() < kMaxRows) {
-        auto result = impl_->corrector->SearchUnknown(
-            strokes, text, deadline,
-            std::min<size_t>(2, kMaxRows - rows.size()));
-        for (auto& row : result.candidates) {
-          add(std::move(row.word), "오타 수정");
-        }
-      }
       break;
+  }
+  for (auto& row : corrections) {
+    if (std::ranges::find(rows, row.word, &KoreanSuggestion::text) ==
+        rows.end()) {
+      rows.push_back({std::move(row.word), "오타 수정"});
+    }
   }
   return rows;
 }
@@ -262,6 +273,10 @@ void KoreanSuggestionModel::Learn(const Learning& learning) const {
   auto& state = Prediction();
   std::unique_lock lock(state.mutex, std::try_to_lock);
   if (!lock || !state.predictor) {
+    return;
+  }
+  if (learning.history_generation &&
+      *learning.history_generation != state.history_generation.load()) {
     return;
   }
   const auto now = std::time(nullptr);
@@ -284,7 +299,12 @@ bool KoreanSuggestionModel::ClearHistory() {
   if (state.predictor) {
     state.predictor->ClearHistory();
   }
+  ++state.history_generation;
   return true;
+}
+
+uint64_t KoreanSuggestionModel::HistoryGeneration() {
+  return Prediction().history_generation.load();
 }
 
 }  // namespace mozc
