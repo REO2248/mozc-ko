@@ -164,6 +164,12 @@ def run_wix4(args) -> None:
       '-out', args.output,
       '-src', args.wxs_path,
   ]
+  if branding == 'Mozc':
+    commands += [
+        '-define', f'HanjaDataPath={pathlib.Path(args.hanja_data).resolve()}',
+        '-define', f'SymbolDataPath={pathlib.Path(args.symbol_data).resolve()}',
+        '-define', f'HanjaNoticePath={pathlib.Path(args.hanja_notice).resolve()}',
+    ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
     mozc_tip64x = pathlib.Path(args.mozc_tip64x).resolve()
@@ -192,6 +198,9 @@ def main():
   parser.add_argument('--custom_action', type=str)
   parser.add_argument('--icon_path', type=str)
   parser.add_argument('--credit_file', type=str)
+  parser.add_argument('--hanja_data', type=str)
+  parser.add_argument('--symbol_data', type=str)
+  parser.add_argument('--hanja_notice', type=str)
   parser.add_argument('--qt_core_dll', type=str)
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)

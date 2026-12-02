@@ -124,6 +124,9 @@ HRESULT TipLangBar::InitLangBar(TipLangBarCallback* text_service) {
 #else
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kDirect, IDS_DIRECT,
          IDI_DIRECT},
+        {kTipLangBarItemTypeSeparator, 0, 0, 0},
+        {kTipLangBarItemTypeDefault, TipLangBarCallback::kClearHanjaHistory,
+         IDS_CLEAR_HANJA_HISTORY, 0},
 #endif
     };
 

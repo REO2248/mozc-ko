@@ -35,18 +35,30 @@
 #include <wil/resource.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "base/file_util.h"
+#include "base/mmap.h"
+#include "base/system_util.h"
 #include "base/util.h"
 #include "base/win32/com.h"
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
+#include "config/config_handler.h"
+#include "hanja/dictionary.h"
+#include "hanja/history.h"
 #include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/conversion_mode_util.h"
 #include "win32/base/input_state.h"
@@ -112,6 +124,188 @@ bool PlaceKoreanCaret(ITfContext* context, TfEditCookie cookie,
              context, cookie, &selection, &active_end)) &&
          TipRangeUtil::IsRangeCovered(cookie, selection.get(), caret);
 }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+struct HanjaData {
+  HanjaData() {
+    const std::string folder = SystemUtil::GetServerDirectory();
+    if (auto file = Mmap::Map(FileUtil::JoinPath(folder, "hanja.bin"));
+        file.ok()) {
+      dictionary_file = std::move(*file);
+      dictionary = hanja::Dictionary::Open(dictionary_file.string_view());
+    }
+    if (auto file = Mmap::Map(FileUtil::JoinPath(folder, "symbols.bin"));
+        file.ok()) {
+      symbol_file = std::move(*file);
+      symbols = hanja::SymbolTable::Open(symbol_file.string_view());
+    }
+  }
+
+  Mmap dictionary_file;
+  Mmap symbol_file;
+  std::optional<hanja::Dictionary> dictionary;
+  std::optional<hanja::SymbolTable> symbols;
+};
+
+bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
+  std::vector<InputScope> scopes;
+  return range &&
+         SUCCEEDED(TipRangeUtil::GetInputScopes(range, cookie, &scopes)) &&
+         TipInputModeManager::AllowsKoreanInput(scopes) &&
+         std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
+}
+
+config::Config::HistoryLearningLevel HanjaHistoryLevel() {
+  config::ConfigHandler::Reload();
+  const auto settings = config::ConfigHandler::GetSharedConfig();
+  return settings->incognito_mode() ? config::Config::NO_HISTORY
+                                    : settings->history_learning_level();
+}
+
+bool SameRange(ITfRange* range, ITfRange* other, TfEditCookie cookie) {
+  LONG start = 0;
+  LONG end = 0;
+  return range && other &&
+         SUCCEEDED(
+             range->CompareStart(cookie, other, TF_ANCHOR_START, &start)) &&
+         SUCCEEDED(range->CompareEnd(cookie, other, TF_ANCHOR_END, &end)) &&
+         start == 0 && end == 0;
+}
+
+constexpr bool IsHangulSyllable(wchar_t c) {
+  return c >= 0xac00 && c <= 0xd7a3;
+}
+constexpr bool IsCompatibilityConsonant(wchar_t c) {
+  return c >= 0x3131 && c <= 0x314e;
+}
+
+bool ReadHanjaRange(ITfRange* range, TfEditCookie cookie, std::wstring* text) {
+  // Read one extra unit so arbitrary selections cannot turn a key event into
+  // an unbounded text-store read, or match just a prefix of the selection.
+  wchar_t buffer[KoreanSession::kMaxHanjaReading + 1];
+  wil::com_ptr_nothrow<ITfRange> view;
+  if (!range || FAILED(range->Clone(&view))) {
+    return false;
+  }
+  text->clear();
+  while (text->size() < std::size(buffer)) {
+    ULONG read = 0;
+    const ULONG remaining = std::size(buffer) - text->size();
+    if (FAILED(
+            view->GetText(cookie, TF_TF_MOVESTART, buffer, remaining, &read)) ||
+        read > remaining) {
+      return false;
+    }
+    if (read == 0) {
+      BOOL empty = FALSE;
+      return SUCCEEDED(view->IsEmpty(cookie, &empty)) && empty;
+    }
+    text->append(buffer, read);
+  }
+  return false;
+}
+
+// Extend a collapsed end or current composition to the start of its Hangul
+// word. The extra unit lets us reject words that exceed the lookup bound.
+bool ExtendToHangulWord(ITfRange* range, TfEditCookie cookie, LONG end_offset,
+                        std::wstring* original) {
+  LONG moved = 0;
+  if (end_offset &&
+      (FAILED(range->ShiftStart(cookie, end_offset, &moved, nullptr)) ||
+       moved != end_offset ||
+       FAILED(range->Collapse(cookie, TF_ANCHOR_START)))) {
+    return false;
+  }
+  if (FAILED(range->Collapse(cookie, TF_ANCHOR_END)) ||
+      FAILED(range->ShiftStart(cookie,
+                               -LONG(KoreanSession::kMaxHanjaReading + 1),
+                               &moved, nullptr))) {
+    return false;
+  }
+  wchar_t buffer[KoreanSession::kMaxHanjaReading + 1];
+  ULONG read = 0;
+  if (FAILED(range->GetText(cookie, 0, buffer, std::size(buffer), &read)) ||
+      read == 0 || read != static_cast<ULONG>(-moved) ||
+      read > std::size(buffer)) {
+    return false;
+  }
+  const std::wstring_view text(buffer, read);
+  size_t start = text.size();
+  if (IsCompatibilityConsonant(text.back())) {
+    --start;
+  } else {
+    while (start > 0 && IsHangulSyllable(text[start - 1])) {
+      --start;
+    }
+  }
+  if (start == text.size() ||
+      text.size() - start > KoreanSession::kMaxHanjaReading ||
+      // A preceding Hangul word already in the document may be too long.
+      // For a live composition the caller can still try its own syllable.
+      (start > 0 && (FAILED(range->ShiftStart(cookie, static_cast<LONG>(start),
+                                              &moved, nullptr)) ||
+                     moved != static_cast<LONG>(start)))) {
+    return false;
+  }
+  original->assign(text.substr(start));
+  return true;
+}
+
+bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
+                    TfEditCookie cookie, ITfRange** target,
+                    std::wstring* original) {
+  wil::com_ptr_nothrow<ITfRange> range;
+  if (auto active_composition = state.composition) {
+    wil::com_ptr_nothrow<ITfRange> composition;
+    std::wstring preedit;
+    if (FAILED(active_composition->GetRange(&composition)) ||
+        !ReadHanjaRange(composition.get(), cookie, &preedit) ||
+        preedit != Utf8ToWide(state.session.Preedit()) ||
+        FAILED(composition->Clone(&range))) {
+      return false;
+    }
+    if (!ExtendToHangulWord(range.get(), cookie, 0, original) ||
+        !original->ends_with(preedit)) {
+      range = std::move(composition);
+      *original = std::move(preedit);
+    }
+  } else {
+    BOOL empty = FALSE;
+    if (FAILED(selection->IsEmpty(cookie, &empty))) {
+      return false;
+    }
+    if (empty) {
+      range = state.recent_hangul_range;
+      const auto last_caret = state.last_caret;
+      const std::wstring expected = state.recent_hangul;
+      if (!range || !SameRange(selection, last_caret.get(), cookie) ||
+          !ReadHanjaRange(range.get(), cookie, original) ||
+          *original != expected) {
+        return false;
+      }
+    } else if (FAILED(selection->Clone(&range)) ||
+               !ReadHanjaRange(range.get(), cookie, original)) {
+      return false;
+    }
+  }
+  if (original->empty() || !AllowsHanjaAt(range.get(), cookie)) {
+    return false;
+  }
+  *target = range.detach();
+  return true;
+}
+
+bool IsHanjaTargetCurrent(const KoreanContextState& state, ITfRange* selection,
+                          TfEditCookie cookie) {
+  const auto range = state.hanja_range;
+  const auto previous_selection = state.hanja_selection;
+  const std::wstring expected = state.hanja_original;
+  std::wstring text;
+  return range && SameRange(selection, previous_selection.get(), cookie) &&
+         AllowsHanjaAt(range.get(), cookie) &&
+         ReadHanjaRange(range.get(), cookie, &text) && text == expected;
+}
+#endif  // !GOOGLE_JAPANESE_INPUT_BUILD
 
 HRESULT SetReadingProperties(ITfContext* context, ITfRange* range,
                              const std::string& reading_string_utf8,
@@ -591,6 +785,18 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   if (state && !state->editing && !state->pending_caret) {
+    if (state->session.candidates() && !state->edit) {
+      wil::com_ptr_nothrow<ITfRange> selection;
+      TfActiveSelEnd end = TF_AE_NONE;
+      if (FAILED(TipRangeUtil::GetDefaultSelection(context, write_cookie,
+                                                   &selection, &end)) ||
+          !AllowsHanjaAt(selection.get(), write_cookie) ||
+          !IsHanjaTargetCurrent(*state, selection.get(), write_cookie)) {
+        state->CancelHanja();
+        ++state->input_revision;
+        *update_ui = true;
+      }
+    }
     BOOL moved = FALSE;
     if (SUCCEEDED(edit_record->GetSelectionStatus(&moved)) && moved) {
       wil::com_ptr_nothrow<ITfRange> selection;
@@ -601,6 +807,7 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
            !TipRangeUtil::IsRangeCovered(write_cookie, selection.get(),
                                          state->last_caret.get()))) {
         ++state->input_revision;
+        state->ClearRecentHangul();
         // The host moved the caret while a retry was pending. Retain the
         // text already visible in the original range and discard stale work.
         if (state->edit) {
@@ -762,7 +969,13 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
     state->preedit_start.reset();
     state->pending_caret.reset();
     state->edit.reset();
+    const bool had_candidates = state->session.candidates() != nullptr;
+    state->CancelHanja();
+    state->ClearRecentHangul();
     state->session.Reset();
+    if (had_candidates) {
+      text_service->PostUIUpdateMessage();
+    }
     state->abandoned = false;
     state->close = {};
   }
@@ -838,9 +1051,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   state->editing = true;
   const auto editing = wil::scope_exit([&] { state->editing = false; });
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
   using Kind = KoreanSession::Key::Kind;
+  const bool had_candidates = state->session.candidates() != nullptr;
   if (!state->edit) {
-    if (key.kind == Kind::kHanja || (key.kind == Kind::kToggle && key.repeat)) {
+    if (key.kind == Kind::kToggle && key.repeat) {
       *eaten = TRUE;
       return S_OK;
     }
@@ -857,8 +1072,81 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (!is_current()) {
       return S_OK;
     }
+    const bool valid_hanja_target =
+        !had_candidates ||
+        (active && AllowsHanjaAt(selection.get(), cookie) &&
+         IsHanjaTargetCurrent(*state, selection.get(), cookie));
+    if (!is_current()) {
+      return S_OK;
+    }
+    if (!valid_hanja_target) {
+      state->CancelHanja();
+      UpdateUI(service, context, cookie);
+      if (!is_current()) {
+        return S_OK;
+      }
+      if (active && (key.kind == Kind::kEnter || key.kind == Kind::kSpace ||
+                     key.candidate_action !=
+                         KoreanSession::Key::CandidateAction::kNone)) {
+        *eaten = TRUE;
+        return S_OK;
+      }
+    }
+
+    std::optional<KoreanSession::HanjaRequest> request;
+    std::string reading;
+    if (active && key.kind == Kind::kHanja && !key.repeat &&
+        !state->session.candidates() &&
+        TipEditSession::IsFocusedContext(service, context) &&
+        AllowsHanjaAt(selection.get(), cookie)) {
+      wil::com_ptr_nothrow<ITfRange> range;
+      wil::com_ptr_nothrow<ITfRange> source_selection;
+      std::wstring original;
+      if (FindHanjaRange(*state, selection.get(), cookie, &range, &original) &&
+          SUCCEEDED(selection->Clone(&source_selection)) && is_current()) {
+        state->hanja_range = std::move(range);
+        state->hanja_selection = std::move(source_selection);
+        state->hanja_original = std::move(original);
+        reading = WideToUtf8(state->hanja_original);
+        static const HanjaData data;
+        const auto level =
+            IsCompatibilityConsonant(state->hanja_original.front())
+                ? config::Config::NO_HISTORY
+                : HanjaHistoryLevel();
+        request.emplace(KoreanSession::HanjaRequest{
+            .reading = reading,
+            .dictionary = data.dictionary ? &*data.dictionary : nullptr,
+            .symbols = data.symbols ? &*data.symbols : nullptr,
+            .history = level == config::Config::NO_HISTORY
+                           ? nullptr
+                           : std::make_shared<const hanja::History>(
+                                 hanja::History::Load()),
+            .learn = level == config::Config::DEFAULT_HISTORY});
+      }
+    }
+    if (!is_current()) {
+      return S_OK;
+    }
     KoreanSession next = state->session;
-    auto output = next.SendKey(key, active);
+    auto output = next.SendKey(key, active, request ? &*request : nullptr);
+    if (output.hanja_ui_only) {
+      state->session = std::move(next);
+      if (!state->session.candidates()) {
+        state->CancelHanja();
+      }
+      *eaten = output.consumed;
+      if (had_candidates || state->session.candidates()) {
+        UpdateUI(service, context, cookie);
+      }
+      return S_OK;
+    }
+    if (had_candidates && !output.hanja_commit) {
+      state->CancelHanja();
+      UpdateUI(service, context, cookie);
+      if (!is_current()) {
+        return S_OK;
+      }
+    }
     // Enter/space in a protected scope must act as ordinary host keys.
     state->edit = std::make_shared<KoreanEdit>(
         std::move(next), std::move(output), !!state->composition);
@@ -922,6 +1210,37 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         }
         state->composition.reset();
       }
+      return Result::kApplied;
+    }
+
+    if (output.hanja_commit && step == Step::kReplace) {
+      // A retry may run after a different TSF edit. Revalidate both the
+      // selection and original text immediately before touching the store.
+      wil::com_ptr_nothrow<ITfRange> selection;
+      TfActiveSelEnd active_end = TF_AE_NONE;
+      auto range = state->hanja_range;
+      if (!TipEditSession::IsFocusedContext(service, context) ||
+          FAILED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
+                                                   &active_end)) ||
+          !AllowsHanjaAt(selection.get(), cookie) ||
+          !IsHanjaTargetCurrent(*state, selection.get(), cookie) ||
+          state->hanja_original != Utf8ToWide(output.hanja_commit->original) ||
+          !is_current()) {
+        *eaten = TRUE;
+        state->CancelHanja();
+        return Result::kInvalidated;
+      }
+      const std::wstring text = Utf8ToWide(output.commit);
+      if (text != state->hanja_original &&
+          FAILED(range->SetText(cookie, 0, text.data(), text.size()))) {
+        return Result::kRetry;
+      }
+      *eaten = TRUE;
+      if (!is_current()) {
+        return Result::kInvalidated;
+      }
+      state->pending_caret = range;
+      state->ClearRecentHangul();
       return Result::kApplied;
     }
 
@@ -1011,7 +1330,14 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       state->edit.reset();
       state->preedit_start.reset();
       state->pending_caret.reset();
-      state->session.Reset();
+      if (output.hanja_commit && !edit->applied_text()) {
+        state->CancelHanja();
+      } else {
+        state->session.Reset();
+      }
+      if (had_candidates) {
+        UpdateUI(service, context, cookie);
+      }
     }
     return S_OK;
   }
@@ -1020,6 +1346,31 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   state->edit.reset();
   state->preedit_start.reset();
   *eaten = output.consumed;
+  state->ClearRecentHangul();
+  if (output.hanja_commit) {
+    state->CancelHanja();
+    if (!output.hanja_commit->choices.empty() &&
+        HanjaHistoryLevel() == config::Config::DEFAULT_HISTORY) {
+      hanja::History::Save(output.hanja_commit->choices);
+    }
+    UpdateUI(service, context, cookie);
+  } else if (output.consumed && !output.toggle && output.preedit.empty() &&
+             !output.commit.empty() && state->last_caret) {
+    const std::wstring committed = Utf8ToWide(output.commit);
+    const bool space = committed.back() == L' ';
+    const size_t end = committed.size() - space;
+    if (end > 0 && (IsHangulSyllable(committed[end - 1]) ||
+                    IsCompatibilityConsonant(committed[end - 1]))) {
+      wil::com_ptr_nothrow<ITfRange> range;
+      std::wstring original;
+      if (SUCCEEDED(state->last_caret->Clone(&range)) &&
+          ExtendToHangulWord(range.get(), cookie, space ? -1 : 0, &original) &&
+          AllowsHanjaAt(range.get(), cookie) && is_current()) {
+        state->recent_hangul_range = std::move(range);
+        state->recent_hangul = std::move(original);
+      }
+    }
+  }
   if (output.toggle) {
     state->changing_mode = true;
     const auto restore = wil::scope_exit([&] { state->changing_mode = false; });
@@ -1030,6 +1381,9 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
   }
   return S_OK;
+#else
+  return E_NOTIMPL;
+#endif
 }
 
 HRESULT TipEditSessionImpl::EndKoreanComposition(
@@ -1061,11 +1415,17 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
       return ended;
     }
   }
+  const bool had_candidates = state->session.candidates() != nullptr;
   ++state->revision;
   state->composition.reset();
+  state->CancelHanja();
+  state->ClearRecentHangul();
   state->session.Reset();
   state->abandoned = false;
   state->close = {};
+  if (had_candidates) {
+    UpdateUI(service, context, cookie);
+  }
   return S_OK;
 }
 

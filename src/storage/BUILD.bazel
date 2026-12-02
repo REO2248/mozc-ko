@@ -154,7 +154,10 @@ mozc_cc_library(
     name = "encrypted_string_storage",
     srcs = ["encrypted_string_storage.cc"],
     hdrs = ["encrypted_string_storage.h"],
-    visibility = ["//prediction:__pkg__"],
+    visibility = [
+        "//hanja:__pkg__",
+        "//prediction:__pkg__",
+    ],
     deps = [
         "//base:encryptor",
         "//base:file_stream",

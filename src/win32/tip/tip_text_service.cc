@@ -59,6 +59,7 @@
 #include "base/win32/hresult.h"
 #include "base/win32/hresultor.h"
 #include "base/win32/win_util.h"
+#include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
 #include "win32/tip/korean_replay_keyboard.h"
@@ -965,6 +966,19 @@ class TipTextServiceImpl
 
   // TipLangBarCallback
   STDMETHODIMP OnMenuSelect(ItemId menu_id) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (menu_id == TipLangBarCallback::kClearHanjaHistory) {
+      const HWND owner = ::GetFocus();
+      if (::MessageBoxW(owner, L"Clear Hanja selection history?", L"mozc-ko",
+                        MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) ==
+              IDOK &&
+          !hanja::History::Clear()) {
+        ::MessageBoxW(owner, L"Could not clear Hanja selection history.",
+                      L"mozc-ko", MB_OK | MB_ICONERROR);
+      }
+      return S_OK;
+    }
+#endif
     switch (menu_id) {
       case TipLangBarCallback::kDirect:
       case TipLangBarCallback::kHiragana:
@@ -1576,7 +1590,11 @@ class TipTextServiceImpl
       return;
     }
     wil::com_ptr_nothrow<ITfContext> context;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (FAILED(document_manager->GetTop(&context))) {
+#else
     if (FAILED(document_manager->GetBase(&context))) {
+#endif
       return;
     }
     if (!context) {

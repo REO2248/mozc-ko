@@ -4,5 +4,5 @@ exports_files(
         "hanja.txt",
         "mssymbol.txt",
     ],
-    visibility = ["//hanja:__pkg__"],
+    visibility = ["//hanja:__pkg__", "//win32/installer:__pkg__"],
 )

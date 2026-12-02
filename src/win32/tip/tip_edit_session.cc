@@ -138,7 +138,11 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
            RequestKoreanKeyAsync(service_.get(), context_.get(), state_))) {
         return S_OK;
       }
+      const bool had_candidates = state_->session.candidates() != nullptr;
       state_->AbandonEdit();
+      if (had_candidates) {
+        service_->PostUIUpdateMessage();
+      }
     }
 
     if (async_) {
@@ -987,7 +991,8 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
     service->PostKoreanWork();
     return true;
   }
-  if (!state->composition && !state->edit) {
+  if (!state->composition && !state->edit && !state->session.candidates()) {
+    state->ClearRecentHangul();
     return true;
   }
   if (!state->close.pending) {

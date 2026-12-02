@@ -46,16 +46,22 @@ package(default_visibility = ["//visibility:private"])
 
 mozc_cc_library(
     name = "korean_session",
-    srcs = ["korean_session.cc"],
+    srcs = [
+        "korean_hanja.cc",
+        "korean_session.cc",
+    ],
     hdrs = [
         "korean_edit.h",
         "korean_session.h",
     ],
     visibility = ["//win32/tip:__pkg__"],
     deps = [
+        "//base/strings:unicode",
         "//hangul:engine",
         "//hangul:keycode",
         "//hangul:layout",
+        "//hanja:dictionary",
+        "//hanja:history",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -64,9 +70,17 @@ mozc_cc_test(
     name = "korean_session_test",
     size = "small",
     srcs = ["korean_session_test.cc"],
+    data = [
+        "//hanja:hanja_data",
+        "//hanja:symbol_data",
+    ],
     deps = [
         ":korean_session",
+        "//hanja:dictionary",
+        "//hanja:history",
         "//testing:gunit_main",
+        "//testing:mozctest",
+        "@rules_cc//cc/runfiles",
     ],
 )
 
