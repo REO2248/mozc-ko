@@ -132,8 +132,11 @@ bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
          std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
 }
 
-config::Config::HistoryLearningLevel HanjaHistoryLevel() {
-  config::ConfigHandler::Reload();
+config::Config::HistoryLearningLevel HanjaHistoryLevel(
+    TipTextService* service) {
+  if (!service->KoreanSuggestionPolicyCurrent()) {
+    config::ConfigHandler::Reload();
+  }
   const auto settings = config::ConfigHandler::GetSharedConfig();
   return settings->incognito_mode() ? config::Config::NO_HISTORY
                                     : settings->history_learning_level();
@@ -234,8 +237,25 @@ std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
   std::wstring text;
   if (!ReadHanjaRange(range.get(), cookie, &text)) return {};
 
-  // If the shift ended at a region boundary or at the read cap, the outer
-  // token may be incomplete. Keep only tokens that have an observed boundary.
+  // A separator beyond the nearest word already proves that it is complete.
+  // Check the actual document edge only when the nearest word touches the far
+  // edge of our range. A region boundary or the read cap can clip a word.
+  constexpr std::wstring_view kSeparators = L" \t\r\n\u3000";
+  const size_t outer = left ? text.find_first_of(kSeparators)
+                            : text.find_last_of(kSeparators);
+  const size_t near_word = left ? text.find_last_not_of(kSeparators)
+                                : text.find_first_not_of(kSeparators);
+  if (near_word == text.npos) return {};
+  const bool observed_boundary =
+      outer != text.npos && (left ? outer < near_word : outer > near_word);
+  if (observed_boundary) {
+    if (left) {
+      text.erase(0, outer);
+    } else {
+      text.resize(outer + 1);
+    }
+    return WideToUtf8(text);
+  }
   wil::com_ptr_nothrow<ITfContext> context;
   wil::com_ptr_nothrow<ITfRange> edge;
   LONG comparison = 1;
@@ -250,16 +270,7 @@ std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
             : range->CompareEnd(cookie, edge.get(), TF_ANCHOR_END, &comparison);
     if (FAILED(compared)) comparison = 1;
   }
-  if (comparison != 0) {
-    const auto boundary = left ? text.find_first_of(L" \t\r\n\u3000")
-                               : text.find_last_of(L" \t\r\n\u3000");
-    if (boundary == text.npos) return {};
-    if (left) {
-      text.erase(0, boundary);
-    } else {
-      text.resize(boundary + 1);
-    }
-  }
+  if (comparison != 0) return {};
   return WideToUtf8(text);
 }
 
@@ -1564,11 +1575,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         const auto tables = service->GetKoreanHanjaTables();
         TF_STATUS status{};
         const bool allow_personalization =
-            SUCCEEDED(context->GetStatus(&status)) &&
+            tables.dictionary && SUCCEEDED(context->GetStatus(&status)) &&
             (status.dwDynamicFlags & TF_SD_READONLY) == 0 &&
             !IsCompatibilityConsonant(state->hanja_original.front());
         const auto level =
-            allow_personalization ? HanjaHistoryLevel()
+            allow_personalization ? HanjaHistoryLevel(service)
                                   : config::Config::NO_HISTORY;
         if (level != config::Config::NO_HISTORY) {
           left_context = ReadHanjaContext(range.get(), cookie, TF_ANCHOR_START);
@@ -1666,6 +1677,20 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   const auto& output = edit->output;
   using Step = KoreanEdit::Step;
   using Result = KoreanEdit::Result;
+  const auto finish_composition = [&]() -> Result {
+    const auto composition = state->composition;
+    if (!composition) return Result::kApplied;
+    TipCompositionUtil::ClearDisplayAttributes(context, composition.get(),
+                                               cookie);
+    if (!is_current()) return Result::kInvalidated;
+    state->ending = true;
+    const HRESULT ended = composition->EndComposition(cookie);
+    state->ending = false;
+    if (!is_current()) return Result::kInvalidated;
+    if (FAILED(ended)) return Result::kRetry;
+    state->composition.reset();
+    return Result::kApplied;
+  };
   const auto result = edit->Run(
       [&](Step step) -> Result {
         if (!is_current()) {
@@ -1704,25 +1729,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               return Result::kRetry;
             }
           }
-          if (state->composition) {
-            auto old = state->composition;
-            TipCompositionUtil::ClearDisplayAttributes(context, old.get(),
-                                                       cookie);
-            if (!is_current()) {
-              return Result::kInvalidated;
-            }
-            state->ending = true;
-            const HRESULT ended = old->EndComposition(cookie);
-            state->ending = false;
-            if (!is_current()) {
-              return Result::kInvalidated;
-            }
-            if (FAILED(ended)) {
-              return Result::kRetry;
-            }
-            state->composition.reset();
-          }
-          return Result::kApplied;
+          return finish_composition();
         }
 
         if (output.suggestion_original && step == Step::kReplace) {
@@ -1770,6 +1777,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             return Result::kInvalidated;
           }
           const std::wstring text = Utf8ToWide(output.commit);
+          // The target may cover both committed prefix and live preedit. End
+          // the composition before writing a range that crosses its boundary.
+          const auto finished = finish_composition();
+          if (finished != Result::kApplied) return finished;
+          if (!can_edit_hanja() || !is_current()) return Result::kInvalidated;
           if (text != state->hanja_original &&
               FAILED(range->SetText(cookie, 0, text.data(), text.size()))) {
             return Result::kRetry;
@@ -1946,7 +1958,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   if (output.hanja_commit) {
     const auto committed = state->hanja_range;
     if (output.hanja_commit->history && !output.hanja_commit->choices.empty() &&
-        HanjaHistoryLevel() == config::Config::DEFAULT_HISTORY &&
+        HanjaHistoryLevel(service) == config::Config::DEFAULT_HISTORY &&
         AllowsHanjaAt(committed.get(), cookie) && can_edit_hanja() &&
         is_current()) {
       output.hanja_commit->history->Save(output.hanja_commit->choices);

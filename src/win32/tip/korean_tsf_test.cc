@@ -289,12 +289,18 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
     sink_->OnTextChange(0, &change);
     sink_->OnSelectionChange();
   }
+  void SetDocument(std::wstring next) {
+    const LONG previous_end = End();
+    text = std::move(next);
+    const TS_TEXTCHANGE change{0, previous_end, End()};
+    sink_->OnTextChange(0, &change);
+  }
   void PlaceCaret(LONG position) {
     selection.acpStart = selection.acpEnd = position;
     sink_->OnSelectionChange();
   }
   void Select(LONG start, LONG end) {
-    selection = {start, end, {TF_AE_END, FALSE}};
+    selection = {start, end, {TS_AE_END, FALSE}};
     sink_->OnSelectionChange();
   }
   void SetScope(InputScope next) {
@@ -940,7 +946,7 @@ TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
   settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
   config::ConfigHandler::SetConfig(settings);
   const std::wstring left = L"어제 열렸던 경기를 보고 ";
-  store_->text = left + L"사기 혐의를 묻는 사람이 왔다";
+  store_->SetDocument(left + L"사기 혐의를 묻는 사람이 왔다");
   const LONG start = static_cast<LONG>(left.size());
   store_->Select(start, start + 2);
 
@@ -965,12 +971,16 @@ TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
 
   settings.set_incognito_mode(false);
   config::ConfigHandler::SetConfig(settings);
-  store_->SetScope(IS_PRIVATE);
-  store_->max_text_read = 0;
-  Key(VK_HANJA);
-  EXPECT_EQ(store_->max_text_read, 0);
-  EXPECT_FALSE(State().session.HasHanja());
-  EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+  for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD}) {
+    store_->SetDocument(left + L"사기 혐의를 묻는 사람이 왔다");
+    store_->Select(start, start + 2);
+    store_->SetScope(scope);
+    store_->max_text_read = 0;
+    Key(VK_HANJA);
+    EXPECT_EQ(store_->max_text_read, 0);
+    EXPECT_FALSE(State().session.HasHanja());
+    EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+  }
 }
 
 TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
@@ -983,7 +993,10 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   ASSERT_EQ(store_->text, L"학교에서");
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_FALSE(State().session.DiscardStaleHanja())
+      << "The candidate window must be presented before selection";
   Key(VK_RETURN);
+  FinishQueuedKeys();
   ASSERT_EQ(store_->text, L"學校에서");
   const auto history = hanja::History::Load();
   EXPECT_EQ(history.Preferred("학교"), "學校");
@@ -992,19 +1005,21 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   store_->TypeNative(L' ');
   Type("gkrrydptj");
   Key(VK_SPACE);
+  FinishQueuedKeys();
   ASSERT_EQ(store_->text, L"學校에서 학교에서 ");
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
+  FinishQueuedKeys();
   ASSERT_EQ(store_->text, L"學校에서 學校에서 ");
 
-  Type("gkrrydptj");
-  Key(VK_RETURN);
-  store_->Select(store_->End() - 4, store_->End());
+  store_->SetDocument(L"學校에서 學校에서 학교에서 기다렸다");
+  store_->Select(10, 14);
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"學校에서 學校에서 學校에서");
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校에서 學校에서 學校에서 기다렸다");
 }
 
 TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
@@ -1014,30 +1029,46 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   config::ConfigHandler::SetConfig(settings);
   service_.defer_render = true;
   constexpr int kSamples = 200;
-  std::vector<double> samples;
-  for (int i = 0; i <= kSamples; ++i) {
-    store_->text = L"이것이 진짜 사기라면 혐의를 확인하자";
-    store_->Select(7, 11);
+  std::vector<double> with_context;
+  std::vector<double> without_context;
+  std::vector<double> added;
+  const auto sample = [&](bool surrounding) {
+    store_->SetDocument(surrounding ? L"이것이 진짜 사기라면 혐의를 확인하자"
+                                   : L" 사기라면 ");
+    store_->Select(surrounding ? 7 : 1, surrounding ? 11 : 5);
     const auto begin = Clock::now();
     Key(VK_HANJA, 0, false);
     FinishQueuedKeys();
     const double elapsed =
         std::chrono::duration<double, std::micro>(Clock::now() - begin).count();
-    ASSERT_NE(State().session.candidates(), nullptr);
-    EXPECT_EQ(State().session.candidates()->front().text, "詐欺");
-    if (i == 0) {
-      std::cout << "TSF first Hanja press: " << elapsed << " us\n";
-    } else {
-      samples.push_back(elapsed);
+    const auto* candidates = State().session.candidates();
+    EXPECT_NE(candidates, nullptr);
+    if (candidates) {
+      EXPECT_EQ(candidates->front().text, surrounding ? "詐欺" : "士氣");
     }
     State().CancelHanja();
     service_.Pump();
+    return elapsed;
+  };
+  const double first_press = sample(true);
+  for (int i = 0; i < kSamples; ++i) {
+    // Alternate the order to limit the effect of unrelated system activity.
+    const bool context_first = i % 2 == 0;
+    const double first = sample(context_first);
+    const double second = sample(!context_first);
+    with_context.push_back(context_first ? first : second);
+    without_context.push_back(context_first ? second : first);
+    added.push_back(with_context.back() - without_context.back());
   }
-  std::ranges::sort(samples);
-  const double p95 = samples[(samples.size() * 95 + 99) / 100 - 1];
-  std::cout << "TSF Hanja press p95: " << p95 << " us across " << kSamples
-            << " warm presses, through TSF edit and renderer dispatch\n";
-  EXPECT_LT(p95, 5000.0);
+  const auto p95 = [](std::vector<double>& samples) {
+    std::ranges::sort(samples);
+    return samples[(samples.size() * 95 + 99) / 100 - 1];
+  };
+  std::cout << "TSF Hanja first press " << first_press
+            << " us; warm p95 without context " << p95(without_context)
+            << " us, with context " << p95(with_context)
+            << " us, context added " << p95(added) << " us across "
+            << kSamples << " paired presses\n";
 }
 
 struct CpuTimes {

@@ -144,6 +144,7 @@
       <ComponentRef Id="MozcHanjaData" />
       <ComponentRef Id="MozcSymbolData" />
       <ComponentRef Id="MozcHanjaNotice" />
+      <ComponentRef Id="MozcHanjaContextNotice" />
       <ComponentRef Id="MozcTIP64" />
       <?if $(var.MozcTIP64ArmPath) != "" and $(var.MozcTIP64XPath) != "" ?>
         <ComponentRef Id="MozcTIP64Arm" />
@@ -356,6 +357,8 @@
         <Directory Id="DocumentsDir" Name="documents">
           <Component Id="MozcHanjaNotice">
             <File Id="hanja_notice.txt" Name="hanja_notice.txt" Source="$(var.HanjaNoticePath)" Vital="yes" />
+          </Component>
+          <Component Id="MozcHanjaContextNotice">
             <File Id="hanja_context_notice.txt" Name="hanja_context_notice.txt" Source="$(var.ContextNoticePath)" Vital="yes" />
           </Component>
           <Component Id="CreditsEn">

@@ -26,7 +26,21 @@ analysis and unpersonalized dictionary order. The held-out sentences use
 both repeated cue words and new context. The results describe performance
 on this authored set.
 `//win32/tip:korean_tsf_test` measures warm key presses in a Windows TSF
-test host with a live text store and captured renderer commands.
+test host with a live text store and captured renderer commands. The
+benchmark alternates the same target with and without neighboring words
+and reports the p95 of the paired differences. Both paths use the same
+dictionary, morphology model, and history policy.
+
+The M5 held-out run found the expected first span in 61 of 64 examples.
+Among 45 labelled homophone cases, top-1 changed from 19 to 34 and top-3
+from 37 to 42. A release-build session test measured 22.7 µs p95 across
+2,496 warm conversion starts.
+
+In the Windows TSF run, end-to-end p95 was 22.21 ms without neighboring
+words and 27.04 ms with neighboring words. The paired extra-cost p95 was
+14.58 ms in that run and 5.37–9.18 ms in three isolated test invocations
+on the same machine while other builds were active. These measurements
+did not establish the 5 ms paired latency target.
 
 ## Dictionary and symbol tables
 

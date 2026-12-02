@@ -450,7 +450,10 @@ TEST_F(KoreanHanjaTest, AuthoredContextHasAtLeast200DictionaryHomophones) {
     request.right_context = context;
     Open(reading);
     request.right_context = {};
-    if (session.candidate_reading() != reading) Open({});
+    for (size_t i = 0;
+         i < reading.size() && session.candidate_reading() != reading; ++i) {
+      Open({});
+    }
     ASSERT_EQ(session.candidate_reading(), reading);
     ASSERT_NE(session.candidates(), nullptr);
     EXPECT_EQ(session.candidates()->front().text, spelling);
