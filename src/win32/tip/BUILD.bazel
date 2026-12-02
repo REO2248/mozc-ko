@@ -233,6 +233,7 @@ mozc_cc_library(
         "//base/win32:hresultor",
         "//base/win32:wide_char",
         "//config:config_handler",
+        "//config:korean_config",
         "//hanja:history",
         "//protocol:commands_cc_proto",
         "//win32/base:msctf_dll",  # buildcleaner: keep
@@ -689,7 +690,10 @@ mozc_cc_library(
         "//base/win32:wide_char",
         "//client",
         "//client:client_interface",
+        "//config:config_handler",
+        "//config:korean_config",
         "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
         "//session:korean_session",
         "//win32/base:config_snapshot",
         "//win32/base:deleter",

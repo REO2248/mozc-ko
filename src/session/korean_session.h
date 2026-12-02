@@ -90,6 +90,8 @@ class KoreanSession {
   static constexpr size_t kMaxHanjaReading = 32;
 
   explicit KoreanSession(KoreanLayout layout);
+  // Apply at a composition boundary. The caller owns the document preedit.
+  void SetInputMethod(KoreanLayout layout, const hangul::Options& options);
   void EnableSuggestions(KoreanSuggestionOptions options);
 
   // TSF's test-key callback can request a subsequent key callback for an

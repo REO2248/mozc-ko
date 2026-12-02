@@ -107,6 +107,7 @@ mozc_cc_test(
         ":korean_session",
         "//base:encryptor",
         "//base:process_mutex",
+        "//hangul:layout_cc_proto",
         "//hanja:dictionary",
         "//hanja:history",
         "//testing:gunit_main",

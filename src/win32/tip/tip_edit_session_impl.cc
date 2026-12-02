@@ -160,8 +160,9 @@ bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
 config::Config::HistoryLearningLevel HanjaHistoryLevel() {
   config::ConfigHandler::Reload();
   const auto settings = config::ConfigHandler::GetSharedConfig();
-  return settings->incognito_mode() ? config::Config::NO_HISTORY
-                                    : settings->history_learning_level();
+  return settings->incognito_mode() || !settings->korean_config().hanja_learning()
+             ? config::Config::NO_HISTORY
+             : settings->history_learning_level();
 }
 
 bool SameRange(ITfRange* range, ITfRange* other, TfEditCookie cookie) {
@@ -498,7 +499,9 @@ bool PublishCompositionSuggestion(KoreanContextState& state,
 bool AllowsSuggestionPolicy(TipTextService* service, ITfContext* context) {
   TF_STATUS status{};
   const auto settings = config::ConfigHandler::GetSharedConfig();
-  return service->KoreanSuggestionPolicyCurrent() &&
+  const auto* private_context = service->GetPrivateContext(context);
+  return private_context && private_context->KoreanSuggestionSettingsCurrent() &&
+         service->KoreanSuggestionPolicyCurrent() &&
          SUCCEEDED(context->GetStatus(&status)) &&
          (status.dwDynamicFlags & TF_SD_READONLY) == 0 &&
          !settings->incognito_mode() &&

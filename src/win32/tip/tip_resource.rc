@@ -153,6 +153,7 @@ BEGIN
     IDS_DIRECT              "英字入力"
     IDS_HIRAGANA            "韓国語入力"
     IDS_CLEAR_HANJA_HISTORY "漢字変換の履歴を消去"
+    IDS_KOREAN_SETTINGS     "韓国語設定"
 #endif
     IDS_PROPERTY            "プロパティ"
     IDS_DICTIONARY          "辞書ツール"
@@ -199,6 +200,7 @@ BEGIN
     IDS_DIRECT              "English"
     IDS_HIRAGANA            "Korean"
     IDS_CLEAR_HANJA_HISTORY "Clear Hanja history"
+    IDS_KOREAN_SETTINGS     "Korean settings"
 #endif
     IDS_PROPERTY            "Properties"
     IDS_DICTIONARY          "Dictionary Tool"
@@ -225,6 +227,13 @@ BEGIN
     IDS_CANDIDATE_WINDOW             "mozc-ko Candidate Window"
 #endif
 END
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+STRINGTABLE LANGUAGE LANG_KOREAN, SUBLANG_KOREAN
+BEGIN
+    IDS_KOREAN_SETTINGS     "한국어 설정"
+END
+#endif
 
 #endif    // Japanese resources
 /////////////////////////////////////////////////////////////////////////////

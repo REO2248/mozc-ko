@@ -192,13 +192,23 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   if (!state || (lparam & TipEditSession::kKoreanReplay)) {
     return S_OK;
   }
-  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles(),
-                                state->right_ctrl_converts(), is_key_down);
   auto korean = state->korean_state();
   std::optional<KoreanContextState::TestedSuggestionKey> tested_key;
   if (is_key_down) {
     tested_key = std::exchange(korean->tested_suggestion_key, std::nullopt);
   }
+  const bool already_tested = !test && tested_key &&
+                              tested_key->wparam == wparam &&
+                              tested_key->lparam == lparam;
+  if (is_key_down && !already_tested) {
+    const bool had_suggestions = korean->session.HasSuggestions();
+    state->ApplyKoreanInputSettings();
+    if (had_suggestions && !korean->session.HasSuggestions()) {
+      text_service->PostUIUpdateMessage();
+    }
+  }
+  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles(),
+                                state->right_ctrl_converts(), is_key_down);
   TF_STATUS status = {};
   if (TipStatus::IsDisabledContext(context) ||
       TipStatus::IsEmptyContext(context) ||
@@ -221,8 +231,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
                                text_service->renderer_callback_window_handle())
                                ? korean->hanja_visibility_token
                                : 0;
-  if (!test && tested_key && tested_key->wparam == wparam &&
-      tested_key->lparam == lparam) {
+  if (already_tested) {
     visible_token = tested_key->visible_token;
   }
   if (korean->keys.empty() && !korean->close.pending &&

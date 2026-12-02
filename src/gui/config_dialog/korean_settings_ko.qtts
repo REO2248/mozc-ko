@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<!-- Copyright 2026, mozc-ko contributors. SPDX-License-Identifier: BSD-3-Clause -->
+<TS version="2.1" language="ko" sourcelanguage="en">
+<context>
+    <name>KoreanSettingsPage</name>
+    <message>
+        <source>Keyboard</source>
+        <translation>키보드</translation>
+    </message>
+    <message>
+        <source>Hangul layout</source>
+        <translation>한글 자판</translation>
+    </message>
+    <message>
+        <source>두벌식</source>
+        <translation>두벌식</translation>
+    </message>
+    <message>
+        <source>세벌식 390</source>
+        <translation>세벌식 390</translation>
+    </message>
+    <message>
+        <source>세벌식 최종</source>
+        <translation>세벌식 최종</translation>
+    </message>
+    <message>
+        <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
+        <translation>한/영 키로 한글과 영문을 전환하고, 한자 키로 한자를 변환합니다.</translation>
+    </message>
+    <message>
+        <source>Hangul composition</source>
+        <translation>한글 조합</translation>
+    </message>
+    <message>
+        <source>Layout default</source>
+        <translation>자판 기본값</translation>
+    </message>
+    <message>
+        <source>Jamo input order</source>
+        <translation>자모 입력 순서</translation>
+    </message>
+    <message>
+        <source>Initial, vowel, final</source>
+        <translation>초성 → 중성 → 종성</translation>
+    </message>
+    <message>
+        <source>Fill empty positions (모아치기)</source>
+        <translation>빈 자리 채우기 (모아치기)</translation>
+    </message>
+    <message>
+        <source>Compatibility jamo (ㄱ)</source>
+        <translation>호환 자모 (ㄱ)</translation>
+    </message>
+    <message>
+        <source>Conjoining jamo (with fillers)</source>
+        <translation>결합 자모 (채움 문자 포함)</translation>
+    </message>
+    <message>
+        <source>Standalone jamo while typing</source>
+        <translation>입력 중 단독 자모 형식</translation>
+    </message>
+    <message>
+        <source>Standalone jamo on commit</source>
+        <translation>확정할 때 단독 자모 형식</translation>
+    </message>
+    <message>
+        <source>Same as while typing</source>
+        <translation>입력 중과 동일</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>끄기</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>켜기</translation>
+    </message>
+    <message>
+        <source>Move the final consonant to the next syllable</source>
+        <translation>받침을 다음 음절로 옮기기 (도깨비불)</translation>
+    </message>
+    <message>
+        <source>Double-tap for tense consonants</source>
+        <translation>같은 키를 두 번 눌러 된소리 입력</translation>
+    </message>
+    <message>
+        <source>Combine two keys into a compound final</source>
+        <translation>두 타로 겹받침 입력</translation>
+    </message>
+    <message>
+        <source>Combine two keys into a compound vowel</source>
+        <translation>두 타로 복모음 입력</translation>
+    </message>
+    <message>
+        <source>Combine consonants without an initial (2-set)</source>
+        <translation>초성 없이 자음을 받침으로 결합 (두벌식)</translation>
+    </message>
+    <message>
+        <source>Allow a final after a lone vowel (2-set)</source>
+        <translation>중성만 있는 음절에 받침 입력 (두벌식)</translation>
+    </message>
+    <message>
+        <source>Backspace deletes a whole syllable</source>
+        <translation>Backspace로 음절 전체 지우기</translation>
+    </message>
+    <message>
+        <source>Also use Right Alt to switch Korean/English</source>
+        <translation>오른쪽 Alt 키로도 한/영 전환</translation>
+    </message>
+    <message>
+        <source>Also use Right Ctrl for Hanja conversion</source>
+        <translation>오른쪽 Ctrl 키로도 한자 변환</translation>
+    </message>
+    <message>
+        <source>Suggestions</source>
+        <translation>추천 후보</translation>
+    </message>
+    <message>
+        <source>Word completion</source>
+        <translation>단어 자동 완성</translation>
+    </message>
+    <message>
+        <source>Next-word suggestions</source>
+        <translation>다음 단어 추천</translation>
+    </message>
+    <message>
+        <source>Typo correction suggestions</source>
+        <translation>오타 교정 후보</translation>
+    </message>
+    <message>
+        <source>Number formats</source>
+        <translation>숫자 표기</translation>
+    </message>
+    <message>
+        <source>Dates and times</source>
+        <translation>날짜와 시간</translation>
+    </message>
+    <message>
+        <source>Emoji</source>
+        <translation>이모지</translation>
+    </message>
+    <message>
+        <source>Wrong input mode correction</source>
+        <translation>잘못된 입력 모드 교정</translation>
+    </message>
+    <message>
+        <source>Word spacing suggestions</source>
+        <translation>띄어쓰기 교정 후보</translation>
+    </message>
+    <message>
+        <source>History and privacy</source>
+        <translation>기록 및 개인정보 보호</translation>
+    </message>
+    <message>
+        <source>Learn from Korean input for suggestions</source>
+        <translation>추천을 위해 한글 입력 학습</translation>
+    </message>
+    <message>
+        <source>Remember Hanja selections</source>
+        <translation>한자 선택 기록 저장</translation>
+    </message>
+    <message>
+        <source>Incognito mode</source>
+        <translation>시크릿 모드</translation>
+    </message>
+    <message>
+        <source>Clear Korean history…</source>
+        <translation>한국어 입력 기록 지우기…</translation>
+    </message>
+    <message>
+        <source>Restore Korean settings to their defaults?</source>
+        <translation>한국어 설정을 기본값으로 되돌리시겠습니까?</translation>
+    </message>
+    <message>
+        <source>Korean</source>
+        <translation>한국어</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>시스템</translation>
+    </message>
+    <message>
+        <source>Default IME</source>
+        <translation>기본 입력기</translation>
+    </message>
+    <message>
+        <source>Check the default IME at startup</source>
+        <translation>시작할 때 기본 입력기 확인</translation>
+    </message>
+    <message>
+        <source>Disable the keyboard layout shortcut (Ctrl+Shift)</source>
+        <translation>키보드 배열 전환 단축키(Ctrl+Shift) 끄기</translation>
+    </message>
+    <message>
+        <source>Administration</source>
+        <translation>관리</translation>
+    </message>
+    <message>
+        <source>Dictionary preloading and UAC settings</source>
+        <translation>사전 미리 읽기 및 사용자 계정 컨트롤 설정</translation>
+    </message>
+    <message>
+        <source>Settings…</source>
+        <translation>설정…</translation>
+    </message>
+    <message>
+        <source>mozc-ko Settings</source>
+        <translation>mozc-ko 설정</translation>
+    </message>
+    <message>
+        <source>Restore defaults</source>
+        <translation>기본값 복원</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>확인</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>취소</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>적용</translation>
+    </message>
+    <message>
+        <source>Could not save settings.</source>
+        <translation>설정을 저장하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Clear learned Korean suggestions and Hanja selections?</source>
+        <translation>학습한 한국어 추천 후보와 한자 선택 기록을 지우시겠습니까?</translation>
+    </message>
+    <message>
+        <source>Could not clear Korean history.</source>
+        <translation>한국어 입력 기록을 지우지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Could not clear all Korean history.</source>
+        <translation>한국어 입력 기록을 모두 지우지 못했습니다.</translation>
+    </message>
+</context>
+</TS>

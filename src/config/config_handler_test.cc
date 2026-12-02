@@ -31,8 +31,11 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
@@ -49,6 +52,8 @@
 #include "base/port.h"
 #include "base/system_util.h"
 #include "base/thread.h"
+#include "config/korean_config.h"
+#include "hangul/layout.pb.h"
 #include "protocol/config.pb.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -70,6 +75,70 @@ class ConfigHandlerTest : public testing::TestWithTempUserProfile {
  private:
   std::string default_config_filename_;
 };
+
+TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
+  const auto directory = testing::MakeTempDirectoryOrDie();
+  ConfigHandler::SetConfigFileNameForTesting(
+      FileUtil::JoinPath(directory.path(), "korean_config"));
+  Config settings = ConfigHandler::GetCopiedConfig();
+  EXPECT_FALSE(settings.has_korean_config());
+  EXPECT_FALSE(settings.korean_config().typo());
+  auto* korean = settings.mutable_korean_config();
+  korean->set_layout(KoreanConfig::SEBEOLSIK_FINAL);
+  auto* options = korean->mutable_engine_options();
+  options->set_order(hangul::Options::FILL);
+  options->set_move_final(false);
+  options->set_isolated_jamo(hangul::Options::CONJOINING);
+  options->set_commit_isolated_jamo(hangul::Options::COMPAT);
+  options->set_tense_by_double_stroke(true);
+  options->set_non_choseong_combine(false);
+  options->set_lone_vowel_takes_final(true);
+  options->set_backspace_by_syllable(true);
+  options->set_compound_final_by_strokes(false);
+  // Leave the compound vowel override absent to follow the layout.
+  korean->set_right_alt_toggles(false);
+  korean->set_right_ctrl_converts(false);
+  korean->set_completion(false);
+  korean->set_next_word(false);
+  korean->set_typo(true);
+  korean->set_number(false);
+  korean->set_date(false);
+  korean->set_emoji(false);
+  korean->set_repair(false);
+  korean->set_spacing(false);
+  korean->set_learning(true);
+  korean->set_hanja_learning(false);
+  korean->set_clear_history_token("clear-request");
+  ConfigHandler::SetConfig(settings);
+  ConfigHandler::Reload();
+  const Config loaded = ConfigHandler::GetCopiedConfig();
+  EXPECT_EQ(korean->SerializeAsString(),
+            loaded.korean_config().SerializeAsString());
+  EXPECT_FALSE(
+      loaded.korean_config().engine_options().has_compound_vowel_by_strokes());
+}
+
+TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
+  const auto read = [](const wchar_t* name) -> std::optional<uint32_t> {
+    const std::wstring_view key(name);
+    if (key == L"KoreanLayout") return 1;
+    if (key == L"KoreanNextWord") return 0;
+    if (key == L"KoreanTypo") return 1;
+    if (key == L"RightCtrlConverts") return 0;
+    return std::nullopt;
+  };
+  KoreanConfig settings;
+  settings.set_typo(false);
+  const auto merged = WithKoreanRegistryDefaults(settings, read);
+  EXPECT_EQ(merged.layout(), KoreanConfig::SEBEOLSIK_390);
+  EXPECT_FALSE(merged.right_ctrl_converts());
+  EXPECT_TRUE(merged.right_alt_toggles());
+  EXPECT_FALSE(merged.next_word());
+  EXPECT_FALSE(merged.typo());
+  EXPECT_TRUE(merged.completion());
+  EXPECT_FALSE(merged.has_completion());
+  EXPECT_FALSE(settings.has_layout());
+}
 
 TEST_F(ConfigHandlerTest, SetConfig) {
   Config input;

@@ -45,6 +45,8 @@
 namespace mozc {
 namespace gui {
 
+class KoreanSettingsPage;
+
 class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   Q_OBJECT;
 
@@ -88,6 +90,12 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   void ConvertFromProto(const config::Config& config);
   bool Update();
   void Reload();
+#if defined(_WIN32) && !defined(GOOGLE_JAPANESE_INPUT_BUILD)
+  void SetupKoreanSettings();
+  bool UpdateKoreanSettings();
+  void ClearKoreanHistory();
+  KoreanSettingsPage* korean_settings_page_ = nullptr;
+#endif
 
   std::unique_ptr<client::ClientInterface> client_;
   std::string custom_keymap_table_;

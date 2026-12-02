@@ -62,6 +62,7 @@
 #include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
 #include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
@@ -1642,18 +1643,23 @@ class TipTextServiceImpl
     // Rearm first so a concurrent update during Reload remains observable.
     if (korean_config_watch_) {
       config::ConfigHandler::Reload();
-      korean_config_loaded_ = true;
-      const auto settings = config::ConfigHandler::GetSharedConfig();
-      if (KoreanSuggestionPolicyCurrent() && !settings->incognito_mode() &&
-          settings->history_learning_level() ==
-              config::Config::DEFAULT_HISTORY) {
-        return;
+      korean_config_loaded_ = TipPrivateContext::ClearKoreanHistoryIfRequested();
+    }
+    const auto settings = config::ConfigHandler::GetSharedConfig();
+    const auto korean = config::ReadKoreanConfig(*settings);
+    const bool allowed = KoreanSuggestionPolicyCurrent() &&
+                         !settings->incognito_mode() &&
+                         settings->history_learning_level() ==
+                             config::Config::DEFAULT_HISTORY;
+    bool update_ui = false;
+    for (const auto& [context, wrapper] : private_context_map_) {
+      update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
+      if (!allowed) {
+        wrapper->get()->korean_state()->CancelSuggestions();
+        update_ui = true;
       }
     }
-    {
-      for (const auto& [context, wrapper] : private_context_map_) {
-        wrapper->get()->korean_state()->CancelSuggestions();
-      }
+    if (update_ui) {
       PostUIUpdateMessage();
     }
   }

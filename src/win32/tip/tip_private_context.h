@@ -52,6 +52,10 @@
 #include "win32/base/surrogate_pair_observer.h"
 
 namespace mozc {
+namespace config {
+class KoreanConfig;
+}  // namespace config
+
 namespace win32 {
 namespace tsf {
 
@@ -192,6 +196,10 @@ class TipPrivateContext {
   ~TipPrivateContext();
 
   void EnsureInitialized();
+  bool RefreshKoreanConfig(const config::KoreanConfig& settings);
+  void ApplyKoreanInputSettings();
+  bool KoreanSuggestionSettingsCurrent() const;
+  static bool ClearKoreanHistoryIfRequested();
   client::ClientInterface* GetClient();
   SurrogatePairObserver* GetSurrogatePairObserver();
   TipUiElementManager* GetUiElementManager();
@@ -209,6 +217,7 @@ class TipPrivateContext {
   InputBehavior* mutable_input_behavior();
 
  private:
+  void ApplyKoreanSuggestionSettings();
   class InternalState;
   std::unique_ptr<InternalState> state_;
 };

@@ -644,6 +644,36 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   std::string original_config_;
 };
 
+TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
+  Key('R', 0x13);
+  ASSERT_EQ(State().session.Preedit(), "ㄱ");
+
+  auto settings = config::ConfigHandler::GetCopiedConfig();
+  auto* korean = settings.mutable_korean_config();
+  korean->set_layout(config::KoreanConfig::SEBEOLSIK_390);
+  korean->set_completion(false);
+  korean->set_right_alt_toggles(false);
+  korean->mutable_engine_options()->set_backspace_by_syllable(true);
+  config::ConfigHandler::SetConfig(settings);
+  config::ConfigHandler::Reload();
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+      config::ConfigHandler::GetSharedConfig()->korean_config()));
+  ASSERT_NE(State().session.suggestion_model(), nullptr);
+  EXPECT_FALSE(State().session.suggestion_model()->options().completion);
+
+  Key('K', 0x25);  // Still the two-set vowel in this composition.
+  EXPECT_EQ(State().session.Preedit(), "가");
+  EXPECT_FALSE(service_.private_context.right_alt_toggles());
+  Key(VK_RETURN);
+  Key('K', 0x25);  // The same key is an initial in 390.
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
+  Key('F', 0x21);
+  EXPECT_EQ(State().session.Preedit(), "가");
+  Key(VK_BACK);
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"가");
+}
+
 TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
   State().session.EnableSuggestions({});
   Type("gkr");
