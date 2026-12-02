@@ -17,11 +17,13 @@ constexpr UINT kNext = WM_APP + 38;
 thread_local KoreanReplayKeyboard keyboard;
 thread_local KoreanReplayKeyboard::State original;
 thread_local bool applied;
+thread_local int mouse_submissions;
 
 LRESULT CALLBACK TestMessageHook(int code, WPARAM flags, LPARAM parameter) {
   if (code == HC_ACTION && (flags & PM_REMOVE)) {
     auto& message = *reinterpret_cast<MSG*>(parameter);
     keyboard.Restore(&message);
+    ObserveKoreanClick(message, [] { ++mouse_submissions; });
     if (message.message == kCarrier) {
       applied = keyboard.Apply(original);
       message.message = WM_KEYDOWN;
@@ -74,6 +76,39 @@ TEST(KoreanReplayKeyboardTest, MessagePumpExposesOriginalCtrlShiftAndAltGr) {
   EXPECT_GE(::GetKeyState(VK_CONTROL), 0);
   EXPECT_GE(::GetKeyState(VK_SHIFT), 0);
   EXPECT_GE(::GetKeyState(VK_RMENU), 0);
+}
+
+TEST(KoreanReplayKeyboardTest, DragMessagesRetainOrderWhileCommitIsPending) {
+  MSG event{};
+  ::PeekMessageW(&event, nullptr, 0, 0, PM_NOREMOVE);
+  const HHOOK hook = ::SetWindowsHookExW(WH_GETMESSAGE, TestMessageHook,
+                                         nullptr, ::GetCurrentThreadId());
+  struct Unhook {
+    HHOOK hook;
+    ~Unhook() {
+      if (hook) {
+        ::UnhookWindowsHookEx(hook);
+      }
+    }
+  } cleanup{hook};
+  ASSERT_TRUE(hook);
+
+  mouse_submissions = 0;
+  const auto thread = ::GetCurrentThreadId();
+  ASSERT_TRUE(::PostThreadMessageW(thread, WM_LBUTTONDOWN, MK_LBUTTON, 1));
+  ASSERT_TRUE(::PostThreadMessageW(thread, WM_MOUSEMOVE, MK_LBUTTON, 2));
+  ASSERT_TRUE(::PostThreadMessageW(thread, WM_LBUTTONUP, 0, 3));
+  for (UINT expected : {WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_LBUTTONUP}) {
+    ASSERT_GT(::GetMessageW(&event, nullptr, WM_MOUSEFIRST, WM_MOUSELAST), 0);
+    EXPECT_EQ(event.message, expected);
+    EXPECT_EQ(event.wParam, expected == WM_LBUTTONUP ? 0u : MK_LBUTTON);
+    EXPECT_EQ(event.lParam, expected == WM_LBUTTONDOWN ? 1
+                            : expected == WM_MOUSEMOVE ? 2
+                                                       : 3);
+    // This fake submission never completes. Mouse delivery remains independent
+    // of the old edit session, including when the TSF context is disconnected.
+    EXPECT_EQ(mouse_submissions, 1);
+  }
 }
 
 }  // namespace

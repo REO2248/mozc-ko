@@ -161,10 +161,15 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   auto korean = state->korean_state();
+  if (korean->abandoned && korean->keys.empty() && !korean->replay_pending) {
+    if (is_key_down) {
+      TipEditSession::SubmitKorean(text_service, context, false);
+    }
+    return S_OK;
+  }
   const bool open = TipEditSession::KoreanModeForNewKey(text_service, context);
   if (korean->keys.empty() && !korean->close.pending &&
-      !korean->replay_pending && !korean->session.NeedsKey(key, open) &&
-      !text_service->KoreanWorkBlocked(context, UINT64_MAX)) {
+      !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
     return S_OK;
   }
   if (test) {

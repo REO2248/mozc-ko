@@ -587,6 +587,9 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   auto state = GetKoreanState(text_service, context);
   auto composition = state ? state->composition : nullptr;
+  if (state && state->abandoned) {
+    return S_OK;
+  }
   if (state && !state->editing && !state->pending_caret) {
     BOOL moved = FALSE;
     if (SUCCEEDED(edit_record->GetSelectionStatus(&moved)) && moved) {
@@ -760,6 +763,7 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
     state->pending_caret.reset();
     state->edit.reset();
     state->session.Reset();
+    state->abandoned = false;
     state->close = {};
   }
   return composition ? TipCompositionUtil::ClearDisplayAttributes(
@@ -1060,6 +1064,7 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
   ++state->revision;
   state->composition.reset();
   state->session.Reset();
+  state->abandoned = false;
   state->close = {};
   return S_OK;
 }

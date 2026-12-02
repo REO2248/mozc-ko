@@ -56,24 +56,35 @@ namespace tsf {
 class TipUiElementManager;
 
 struct KoreanNativeKey {
-  enum class Action { kKey, kClose, kSetMode, kModeChanged, kMouse };
+  enum class Action { kKey, kClose, kSetMode, kModeChanged };
   KoreanSession::Key key{KoreanSession::Key::Kind::kModifier};
   HWND window = nullptr;
   WPARAM wparam = 0;
   LPARAM lparam = 0;
   int32_t focus_revision = 0;
   uint64_t input_revision = 0;
-  uint64_t order = 0;
   bool open = false;
   Action action = Action::kKey;
-  MSG mouse{};
   std::array<BYTE, 256> keyboard{};
   bool keyboard_valid = false;
-  bool delivery_ready = false;
+  KoreanEditAttempts attempts;
+  bool consumed = false;
 };
 
 struct KoreanContextState {
   explicit KoreanContextState(KoreanLayout layout) : session(layout) {}
+
+  void AbandonEdit() {
+    edit.reset();
+    preedit_start.reset();
+    pending_caret.reset();
+    last_caret.reset();
+    session.Reset();
+    // Keep the identity only for a later EndComposition. Its visible text
+    // belongs to the host and must never be replaced by a new syllable.
+    abandoned = !!composition;
+    close = {};
+  }
 
   KoreanSession session;
   wil::com_ptr_nothrow<ITfComposition> composition;
@@ -85,7 +96,6 @@ struct KoreanContextState {
   std::deque<KoreanNativeKey> keys;
   uint64_t revision = 0;
   uint64_t input_revision = 0;
-  uint64_t close_order = 0;
   bool editing = false;
   bool starting = false;
   bool ending = false;
@@ -94,6 +104,7 @@ struct KoreanContextState {
   bool replay_pending = false;
   bool retired = false;
   bool changing_mode = false;
+  bool abandoned = false;
 };
 
 class TipPrivateContext {

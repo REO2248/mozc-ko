@@ -22,16 +22,22 @@ bool DeliverKoreanKey(TrySync try_sync, Defer defer) {
   return defer();
 }
 
-// Keep a completed native action at the head until the host has accepted it.
-// A delivery retry must not call the edit again.
-template <typename AcceptNative>
-bool DeliverKoreanNative(bool& pending, AcceptNative accept) {
-  if (pending && !accept()) {
-    return false;
+// A refused lock and a failed edit both spend an attempt. Once exhausted,
+// the caller hands an untouched native key back and retires the edit.
+class KoreanEditAttempts {
+ public:
+  bool Take() {
+    if (!remaining_) {
+      return false;
+    }
+    --remaining_;
+    return true;
   }
-  pending = false;
-  return true;
-}
+  bool exhausted() const { return remaining_ == 0; }
+
+ private:
+  int remaining_ = 2;
+};
 
 // Keep the boundary pending after a rejected lock or failed EndComposition.
 // Post at most one automatic retry per boundary. A later event can still

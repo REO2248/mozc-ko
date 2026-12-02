@@ -10,6 +10,34 @@
 
 namespace mozc::win32::tsf {
 
+// Observe the start of a mouse action without participating in delivery.
+// Windows owns the order of button, move and capture messages.
+template <typename Submit>
+void ObserveKoreanClick(const MSG& message, Submit submit) {
+  switch (message.message) {
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+    case WM_XBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDBLCLK:
+    case WM_NCLBUTTONDOWN:
+    case WM_NCRBUTTONDOWN:
+    case WM_NCMBUTTONDOWN:
+    case WM_NCXBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+    case WM_NCRBUTTONDBLCLK:
+    case WM_NCMBUTTONDBLCLK:
+    case WM_NCXBUTTONDBLCLK:
+      submit();
+      break;
+    default:
+      break;
+  }
+}
+
 // TranslateMessage and the host read the message queue's keyboard state.
 // Apply the original modifiers only while the replayed message is processed.
 class KoreanReplayKeyboard {

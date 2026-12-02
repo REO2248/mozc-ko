@@ -61,10 +61,8 @@ class TipTextService : public IUnknown {
 
   // Sends UI update message to the renderer.
   virtual void PostUIUpdateMessage() = 0;
-  virtual void PostKoreanWork() {}
+  virtual bool PostKoreanWork() { return false; }
   virtual bool CanDeferKoreanInput(HWND) { return false; }
-  virtual uint64_t NextKoreanOrder() { return 0; }
-  virtual bool KoreanWorkBlocked(ITfContext*, uint64_t) { return false; }
   virtual bool PostKoreanReplay(ITfContext*, const KoreanNativeKey&) {
     return false;
   }

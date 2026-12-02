@@ -92,6 +92,24 @@ bool MatchesKoreanFocus(TipTextService* service, ITfContext* context,
          TipEditSession::IsFocusedContext(service, context);
 }
 
+bool RequestKoreanKeyAsync(TipTextService* service, ITfContext* context,
+                           const std::shared_ptr<KoreanContextState>& state);
+
+void FinishKoreanKey(TipTextService* service, ITfContext* context,
+                     const std::shared_ptr<KoreanContextState>& state) {
+  const KoreanNativeKey key = std::move(state->keys.front());
+  state->keys.pop_front();
+  if (key.action == KoreanNativeKey::Action::kKey && !key.consumed &&
+      key.window && key.window == ::GetFocus() &&
+      state->input_revision == key.input_revision &&
+      MatchesKoreanFocus(service, context, key)) {
+    state->replay_pending = service->PostKoreanReplay(context, key);
+  }
+  if (!state->keys.empty() || state->retired) {
+    service->PostKoreanWork();
+  }
+}
+
 class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
  public:
   KoreanKeyEditSession(TipTextService* service, ITfContext* context,
@@ -108,91 +126,85 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
       return S_OK;
     }
     auto& key = state_->keys.front();
-    using Action = KoreanNativeKey::Action;
-    const bool focused =
-        MatchesKoreanFocus(service_.get(), context_.get(), key) &&
-        state_->input_revision == key.input_revision;
-    HRESULT result = S_OK;
-    if (!key.delivery_ready) {
-      if (state_->close.pending && !state_->edit) {
-        result = TipEditSessionImpl::EndKoreanComposition(
-            service_.get(), context_.get(), cookie, state_);
-        if (FAILED(result)) {
-          state_->key_requested = false;
-          service_->PostKoreanWork();
-          return E_PENDING;
-        }
-      }
-      if (key.action != Action::kKey) {
-        const bool mode = key.action == Action::kSetMode ||
-                          key.action == Action::kModeChanged;
-        if (!mode || !key.open) {
-          state_->close.pending = true;
-          state_->close_order = key.order;
-          result = TipEditSessionImpl::EndKoreanComposition(
-              service_.get(), context_.get(), cookie, state_);
-        }
-        if (SUCCEEDED(result) && mode &&
-            MatchesKoreanFocus(service_.get(), context_.get(), key)) {
-          if (key.action == Action::kSetMode) {
-            state_->changing_mode = true;
-            if (!TipStatus::SetIMEOpen(service_->GetThreadManager(),
-                                       service_->GetClientID(), key.open)) {
-              result = E_PENDING;
-            }
-            state_->changing_mode = false;
-          } else {
-            service_->GetThreadContext()
-                ->GetInputModeManager()
-                ->OnChangeKoreanOpenClose(key.open);
-            service_->PostUIUpdateMessage();
-          }
-        }
-        eaten_ = key.action != Action::kMouse;
-      } else if (key.key.kind == KoreanSession::Key::Kind::kModifier ||
-                 key.key.kind == KoreanSession::Key::Kind::kKeyUp) {
-        eaten_ = FALSE;
-      } else if (focused || state_->edit ||
-                 (state_->composition &&
-                  state_->input_revision == key.input_revision)) {
-        result = TipEditSessionImpl::ApplyKoreanKey(
-            service_.get(), context_.get(), cookie, key.key, key.open, &eaten_);
-      }
-      if (FAILED(result)) {
-        state_->key_requested = false;
-        service_->PostKoreanWork();
+    const HRESULT result = Apply(cookie, key);
+    key.consumed = key.consumed || eaten_;
+    state_->key_requested = false;
+    if (FAILED(result)) {
+      if (!async_) {
         return E_PENDING;
       }
-      key.delivery_ready = async_ && !eaten_ && key.window &&
-                           (focused || key.action == Action::kMouse);
+      if (!key.attempts.exhausted() &&
+          (service_->PostKoreanWork() ||
+           RequestKoreanKeyAsync(service_.get(), context_.get(), state_))) {
+        return S_OK;
+      }
+      state_->AbandonEdit();
     }
 
-    const bool deliver =
-        key.delivery_ready &&
-        ((key.action == Action::kMouse && ::IsWindow(key.window)) ||
-         (focused && key.window == ::GetFocus() &&
-          MatchesKoreanFocus(service_.get(), context_.get(), key)));
-    key.delivery_ready = deliver;
-    const bool delivered = DeliverKoreanNative(key.delivery_ready, [&] {
-      state_->replay_pending = service_->PostKoreanReplay(context_.get(), key);
-      return state_->replay_pending;
-    });
-    state_->key_requested = false;
-    if (!delivered) {
-      service_->PostKoreanWork();
-      return E_PENDING;
+    if (async_) {
+      FinishKoreanKey(service_.get(), context_.get(), state_);
+    } else {
+      state_->keys.pop_front();
+      if (!state_->keys.empty()) {
+        service_->PostKoreanWork();
+      }
     }
-    state_->keys.pop_front();
-    if (!state_->replay_pending &&
-        (!state_->keys.empty() || state_->close.pending || state_->retired)) {
-      service_->PostKoreanWork();
-    }
-    return result;
+    return S_OK;
   }
   BOOL eaten() const { return eaten_; }
   bool ran() const { return ran_; }
 
  private:
+  HRESULT Apply(TfEditCookie cookie, const KoreanNativeKey& key) {
+    using Action = KoreanNativeKey::Action;
+    const bool focused =
+        MatchesKoreanFocus(service_.get(), context_.get(), key);
+    if (state_->close.pending && !state_->edit) {
+      const HRESULT result = TipEditSessionImpl::EndKoreanComposition(
+          service_.get(), context_.get(), cookie, state_);
+      if (FAILED(result)) {
+        return result;
+      }
+    }
+    if (key.action != Action::kKey) {
+      const bool mode =
+          key.action == Action::kSetMode || key.action == Action::kModeChanged;
+      eaten_ = TRUE;
+      if (!mode || !key.open) {
+        state_->close.pending = true;
+        const HRESULT result = TipEditSessionImpl::EndKoreanComposition(
+            service_.get(), context_.get(), cookie, state_);
+        if (FAILED(result)) {
+          return result;
+        }
+      }
+      if (mode && focused) {
+        if (key.action == Action::kSetMode) {
+          state_->changing_mode = true;
+          const bool changed = TipStatus::SetIMEOpen(
+              service_->GetThreadManager(), service_->GetClientID(), key.open);
+          state_->changing_mode = false;
+          return changed ? S_OK : E_FAIL;
+        }
+        service_->GetThreadContext()
+            ->GetInputModeManager()
+            ->OnChangeKoreanOpenClose(key.open);
+        service_->PostUIUpdateMessage();
+      }
+      return S_OK;
+    }
+
+    if (state_->abandoned ||
+        key.key.kind == KoreanSession::Key::Kind::kModifier ||
+        key.key.kind == KoreanSession::Key::Kind::kKeyUp ||
+        (!state_->edit && (state_->input_revision != key.input_revision ||
+                           (!focused && !state_->composition)))) {
+      return S_OK;
+    }
+    return TipEditSessionImpl::ApplyKoreanKey(
+        service_.get(), context_.get(), cookie, key.key, key.open, &eaten_);
+  }
+
   wil::com_ptr_nothrow<TipTextService> service_;
   wil::com_ptr_nothrow<ITfContext> context_;
   std::shared_ptr<KoreanContextState> state_;
@@ -203,34 +215,31 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
 
 bool RequestKoreanKeyAsync(TipTextService* service, ITfContext* context,
                            const std::shared_ptr<KoreanContextState>& state) {
-  if (state->key_requested || state->replay_pending || state->keys.empty() ||
-      service->KoreanWorkBlocked(context, state->keys.front().order)) {
+  if (state->key_requested || state->replay_pending || state->keys.empty()) {
     return true;
   }
-  auto edit = MakeComPtr<KoreanKeyEditSession>(service, context, state, true);
-  if (!edit) {
-    return false;
-  }
-  state->key_requested = true;
-  HRESULT edit_result = E_FAIL;
-  const HRESULT result =
-      context->RequestEditSession(service->GetClientID(), edit.get(),
-                                  TF_ES_ASYNC | TF_ES_READWRITE, &edit_result);
-  if (FAILED(result) || FAILED(edit_result)) {
-    state->key_requested = false;
-    if (result == TF_E_DISCONNECTED || edit_result == TF_E_DISCONNECTED) {
-      ++state->revision;
-      state->keys.clear();
-      state->edit.reset();
-      state->preedit_start.reset();
-      state->composition.reset();
-      state->session.Reset();
-      state->close = {};
+  while (state->keys.front().attempts.Take()) {
+    auto edit = MakeComPtr<KoreanKeyEditSession>(service, context, state, true);
+    if (!edit) {
+      break;
+    }
+    state->key_requested = true;
+    HRESULT edit_result = E_FAIL;
+    const HRESULT request = context->RequestEditSession(
+        service->GetClientID(), edit.get(), TF_ES_ASYNC | TF_ES_READWRITE,
+        &edit_result);
+    if (SUCCEEDED(request) && SUCCEEDED(edit_result)) {
       return true;
     }
-    return false;
+    state->key_requested = false;
+    if (request == TF_E_DISCONNECTED || edit_result == TF_E_DISCONNECTED) {
+      ++state->revision;
+      state->composition.reset();
+      break;
+    }
   }
-  return true;
+  state->AbandonEdit();
+  return false;
 }
 
 class EndKoreanCompositionEditSession final
@@ -252,7 +261,11 @@ class EndKoreanCompositionEditSession final
     state_->close.requested = false;
     const HRESULT result = TipEditSessionImpl::EndKoreanComposition(
         service_.get(), context_.get(), cookie, state_);
-    if (FAILED(result) && state_->close.Retry() && !state_->retired) {
+    if (FAILED(result) &&
+        !(state_->close.Retry() && service_->PostKoreanWork())) {
+      state_->AbandonEdit();
+    }
+    if (state_->retired && !state_->close.pending) {
       service_->PostKoreanWork();
     }
     return result;
@@ -866,15 +879,12 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
     return S_OK;
   }
   state->keys.push_back(key);
-  state->keys.back().order = service->NextKoreanOrder();
   BOOL applied = FALSE;
-  const bool native = key.action == KoreanNativeKey::Action::kKey ||
-                      key.action == KoreanNativeKey::Action::kMouse;
+  const bool native = key.action == KoreanNativeKey::Action::kKey;
   *eaten = DeliverKoreanKey(
       [&]() -> std::optional<bool> {
         if (state->keys.size() != 1 || state->key_requested ||
-            state->replay_pending || state->editing ||
-            service->KoreanWorkBlocked(context, state->keys.front().order)) {
+            state->replay_pending || state->editing) {
           return std::nullopt;
         }
         auto edit =
@@ -894,24 +904,27 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         return std::nullopt;
       },
       [&] {
-        if (native && (!key.keyboard_valid ||
-                       !service->CanDeferKoreanInput(key.window))) {
-          if (!applied) {
-            state->keys.pop_back();
-            // No carrier exists. Let the host have its original message and
-            // still finish any displayable composition in the old store.
-            if (state->keys.empty()) {
-              state->edit.reset();
-              state->preedit_start.reset();
-              SubmitKorean(service, context, true);
-            }
-            return false;
-          }
-          // Text already changed. Continue only the remaining TSF work.
+        const bool can_defer =
+            !native ||
+            (key.keyboard_valid && service->CanDeferKoreanInput(key.window));
+        if (can_defer && state->keys.size() > 1) {
+          // The queued head owns its callback and retry budget.
+          service->PostKoreanWork();
+          return true;
         }
-        service->PostKoreanWork();
-        RequestKoreanKeyAsync(service, context, state);
-        return true;
+        if (can_defer && RequestKoreanKeyAsync(service, context, state)) {
+          return true;
+        }
+        // The original message is still in the caller's hands. Never eat it
+        // when no callback can finish the edit or deliver an untouched key.
+        state->keys.pop_back();
+        if (state->keys.empty()) {
+          state->AbandonEdit();
+          if (!can_defer) {
+            SubmitKorean(service, context, false);
+          }
+        }
+        return applied != FALSE;
       });
   return S_OK;
 }
@@ -943,7 +956,17 @@ void TipEditSession::ContinueKoreanWork(TipTextService* service,
   if (!state) {
     return;
   }
-  RequestKoreanKeyAsync(service, context, state);
+  if (state->abandoned && !state->key_requested && !state->replay_pending &&
+      !state->keys.empty() &&
+      state->keys.front().action == KoreanNativeKey::Action::kKey) {
+    // The host owns this range now. Drain native keys without asking the
+    // refusing text store for another lock.
+    FinishKoreanKey(service, context, state);
+    return;
+  }
+  if (!RequestKoreanKeyAsync(service, context, state)) {
+    FinishKoreanKey(service, context, state);
+  }
   if (state->close.pending && state->keys.empty()) {
     SubmitKorean(service, context, false);
   }
@@ -959,7 +982,6 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
     if (state->keys.back().action != KoreanNativeKey::Action::kClose) {
       KoreanNativeKey boundary;
       boundary.action = KoreanNativeKey::Action::kClose;
-      boundary.order = service->NextKoreanOrder();
       state->keys.push_back(boundary);
     }
     service->PostKoreanWork();
@@ -970,7 +992,6 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
   }
   if (!state->close.pending) {
     state->close.pending = true;
-    state->close_order = service->NextKoreanOrder();
     state->close.retried = false;
   }
   if (state->close.requested || state->editing || state->edit) {
@@ -990,13 +1011,12 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
   if (request == TF_E_DISCONNECTED || edit_result == TF_E_DISCONNECTED) {
     ++state->revision;
     state->composition.reset();
-    state->session.Reset();
-    state->close = {};
+    state->AbandonEdit();
     return true;
   }
   if (FAILED(request) || FAILED(edit_result)) {
-    if (state->close.Retry()) {
-      service->PostKoreanWork();
+    if (!(state->close.Retry() && service->PostKoreanWork())) {
+      state->AbandonEdit();
     }
     return false;
   }
