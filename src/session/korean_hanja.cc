@@ -23,6 +23,15 @@ using Candidate = KoreanSession::Candidate;
 // consonant. Each accepted syllable occupies three UTF-8 bytes.
 constexpr size_t kSyllableBytes = 3;
 
+bool IsModernHangul(std::string_view reading) {
+  for (char32_t c : Utf8AsChars32(reading)) {
+    if (c < 0xac00 || c > 0xd7a3) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void PromotePreferred(const hanja::History& history, std::string_view reading,
                       std::vector<Candidate>& rows) {
   const auto preferred = history.Preferred(reading);
@@ -89,9 +98,7 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
   if (!rows.empty()) {
     conversion.learn = false;
     conversion.history.reset();
-  } else if (std::ranges::all_of(
-                 Utf8AsChars32(request.reading),
-                 [](char32_t c) { return c >= 0xac00 && c <= 0xd7a3; })) {
+  } else if (IsModernHangul(request.reading)) {
     rows = LookupHanja(request.reading);
     if (rows.empty() && request.reading.size() > kSyllableBytes) {
       conversion.per_character = true;
@@ -144,13 +151,17 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   if (conversion.per_character) {
     conversion.offset += kSyllableBytes;
     if (AdvanceHanja()) {
-      return {{.preedit = Preedit()}, .hanja_ui_only = true};
+      Output output;
+      output.preedit = Preedit();
+      output.hanja_ui_only = true;
+      return output;
     }
   }
 
-  Output output{{.commit = std::move(conversion.replacement)},
-                .hanja_commit = HanjaCommit{std::move(conversion.original),
-                                            std::move(conversion.choices)}};
+  Output output;
+  output.commit = std::move(conversion.replacement);
+  output.hanja_commit.emplace(std::move(conversion.original),
+                              std::move(conversion.choices));
   Reset();
   return output;
 }
@@ -159,16 +170,19 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
     const Key& key, bool active, const HanjaRequest* request) {
   using Kind = Key::Kind;
   using Action = Key::CandidateAction;
-  const auto ui = [&] {
-    return Output{{.preedit = Preedit()}, .hanja_ui_only = true};
+  const auto ui = [&](bool consumed = true) {
+    Output output;
+    output.preedit = Preedit();
+    output.consumed = consumed;
+    output.hanja_ui_only = true;
+    return output;
   };
   if (key.kind == Kind::kHanja) {
     if (!active || key.repeat) {
       if (!active) {
         CancelHanja();
       }
-      return Output{{.preedit = Preedit(), .consumed = false},
-                    .hanja_ui_only = true};
+      return ui(false);
     }
     if (!conversion_) {
       if (request) {
