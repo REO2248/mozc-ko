@@ -1,0 +1,4 @@
+01 1 train | 학교! 책,을:JKO 학교!,에서:JKB 길,로:JKB 집,으로:JKB 학교!,로:JKB 학교!,가:JKS
+01 2 train | 걸어=걷:VV+어:EC 도와=돕:VV+아:EC 몰라=모르:VV+아:EF 지어=짓:VV+어:EC
+01 3 train | 갔=가:VV+았:EP,다:EF,.:SF 써=쓰:VV+어:EF 파래=파랗:VA+아:EF 가:VV,다:EF,.:SF
+01 4 test | 모형!,의:JKG 설명!,을:JKO 읽:VV,다:EF

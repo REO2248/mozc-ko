@@ -1,0 +1,95 @@
+# domain line split | context-specific annotation, one field per whitespace token
+06 4 train | 바위턱 아래,에서:JKB 올라오:VV,는:ETM 일행!,이:JKS 있:VV,기에:EC 좁:VA,은:ETM 구간!,을:JKO 비켜=비키:VV+어:EC 주:VX,었:EP,습니다:EF,.:SF
+06 5 train | 내리막,이:JKS 얼:VV,어:EC 있:VX,는지:EC 막대기 끝,으로:JKB 가볍:VA,게:EC 찍:VV,어:EC 볼래=보:VX+ㄹ래:EF,?:SF
+06 6 train | 가파른=가파르:VA+ㄴ:ETM 오솔길,을:JKO 무리!,해서=하:XSV+아서:EC 택할=택하:VV+ㄹ:ETM 필요! 없이:MAG 넓:VA,은:ETM 능선! 쪽,으로:JKB 우회!,하:XSV,면:EC 돼요=되:VV+어요:EF,.:SF
+06 7 train | 보온병!,을:JKO 배낭! 한가운데,에:JKB 넣:VV,고:EC 옷,으로:JKB 둘러싸:VV,니:EC 비탈,을:JKO 지날=지나:VV+ㄹ:ETM 때,도:JX 덜:MAG 흔들렸=흔들리:VV+었:EP,어:EF,.:SF
+06 8 train | 올라가:VV,는:ETM 동안 본=보:VV+ㄴ:ETM 작:VA,은:ETM 쉼터,에:JKB 다시:MAG 들르:VV,기로:EC 했=하:VX+였:EP,습니다:EF,.:SF
+06 9 train | 해 뜨:VV,기:ETN 전!,에:JKB 출발!,했=하:XSV+였:EP,는데:EC,도:JX 골짜기,에:JKB 들어서:VV,자마자:EC 땀,이:JKS 났=나:VV+았:EP,어:EF,.:SF 목,에:JKB 두른=두르:VV+ㄴ:ETM 손수건,으로:JKB 이마,를:JKO 닦:VV,고:EC 한동안 천천히:MAG 걸=걷:VV,었:EP,지:EF,.:SF
+06 10 train | 들머리,에:JKB 안내도!,가:JKS 두:MM 개!:NNB,나:JX 붙:VV,어:EC 있:VX,던데:EC 색!,이:JKS 바랜=바래:VV+ㄴ:ETM 쪽,은:JX 계단!,이:JKS 생기:VV,기:ETN 전!,의:JKG 길,을:JKO 그려=그리:VV+어:EC 놓:VX,은:ETM 것:NNB 같:VA,아요:EF,.:SF
+06 11 train | 낮:VA,은:ETM 봉우리 하나:NR,만:JX 넘:VV,으면:EC 정상!,인=이:VCP+ㄴ:ETM 줄:NNB 알:VV,았:EP,는데:EC 그:MM 위,로:JKB 비슷:XR,한=하:XSA+ㄴ:ETM 봉우리,가:JKS 세:MM 개!:NNB,나:JX 이어=잇:VV+어:EC,져=지:VX+어:EC 있:VX,었:EP,습니다:EF,.:SF
+06 12 train | 먼저:MAG 올라간=올라가:VV+ㄴ:ETM 친구!,가:JKS 계곡!,에:JKB 안개,가:JKS 자욱:XR,하:XSA,다고:EC 알려=알리:VV+어:EC 줬=주:VX+었:EP,어요:EF,.:SF 안개,가:JKS 걷힐=걷히:VV+ㄹ:ETM 때,까지:JX 산! 아래,에서:JKB 기다렸=기다리:VV+었:EP,어요:EF,.:SF
+06 13 train | 밑창,에:JKB 붙:VV,은:ETM 솔방울 좀:MAG 떼=떼:VV+어:EC 줄래=주:VX+ㄹ래:EF,?:SF
+06 14 train | 여기:NP 공기!,가:JKS 제법:MAG 서늘:XR,하:XSA,네:EF,.:SF
+06 15 train | 오르막,에서:JKB 재킷,을:JKO 벗:VV,다가:EC 시계!,가:JKS 소매,에:JKB 걸려=걸리:VV+어:EC 빠졌=빠지:VV+었:EP,나:EC 봐요=보:VX+아요:EF,.:SF 아까:MAG 지나온=지나오:VV+ㄴ:ETM 나무 계단!,까지:JX 같이:MAG 돌아가=돌아가:VV+아:EC 주:VX,시:EP,겠:EP,어요:EF,?:SF
+06 16 train | 안내! 지도!,에:JKB,는:JX 샘,이:JKS 표시!,되:XSV,어:EC 있:VX,으나:EC 봄,에:JKB,도:JX 물,이:JKS 마를=마르:VV+ㄹ:ETM 때,가:JKS 있:VV,으므로:EC 식수!,는:JX 출발! 전!,에:JKB 필요!,한=하:XSA+ㄴ:ETM 양!,만큼:JKB 챙기:VV,시:EP,기:ETN 바랍니다=바라:VV+ㅂ니다:EF,.:SF
+06 17 train | 배낭! 덮개,를:JKO 거꾸로:MAG 씌워=씌우:VV+어:EC 손잡이 틈,으로:JKB 빗물,이:JKS 들어갔=들어가:VV+았:EP,네:EF,.:SF
+06 18 train | 다행히:MAG 구급! 주머니,에:JKB 든=들:VV+ㄴ:ETM 거즈,는:JX 안:MAG 젖:VV,었:EP,어:EF,.:SF
+06 19 train | 눈 위,에:JKB 찍힌=찍히:VV+ㄴ:ETM 발자국,을:JKO 무심코:MAG 따라갔=따라가:VV+았:EP,더니:EC 바위 아래 막다른=막다르:VA+ㄴ:ETM 곳,으로:JKB 이어=잇:VV+어:EC,져서=지:VX+어서:EC 방금:MAG 지났=지나:VV+았:EP,던:ETM 갈림목,으로:JKB 되돌아왔=되돌아오:VV+았:EP,어:EF,.:SF
+06 20 train | 여기:NP 바위 위,에서:JKB 내려다보:VV,니까:EC 아까:MAG 버스,에서:JKB 내려=내리:VV+어:EC 몸,을:JKO 풀:VV,던:ETM 공터,가:JKS 손톱,만:JX 하:VA,게:EC 보여요=보이:VV+어요:EF,.:SF
+06 21 train | 제가=저:NP+가:JKS 주차장!,에서:JKB 등산화!,에:JKB 묻:VV,은:ETM 흙,을:JKO 털:VV 테=터:NNB+이:VCP,니:EC 먼저:MAG 도착!,한=하:XSV+ㄴ:ETM 분:NNB,들:XSN,한테:JKB 차!,에:JKB 있:VV,는:ETM 보리차,를:JKO 나눠=나누:VV+어:EC 주:VX,실래=시:EP+ㄹ래:EF,요:JX,?:SF
+06 22 train | 햇볕,에:JKB 달아오른=달아오르:VV+ㄴ:ETM 쇠 난간!,을:JKO 맨:XPN,손,으로:JKB 잡:VV,으니:EC 너무:MAG 뜨거워=뜨겁:VA+어:EF,.:SF 배낭!,에서:JKB 장갑! 좀:MAG 꺼내:VV,야:EC,겠:EP,어:EF,.:SF
+06 23 train | 계곡! 옆 평평:XR,한=하:XSA+ㄴ:ETM 바위,에:JKB 앉:VV,아:EC 눈,을:JKO 감:VV,으니:EC 물,이:JKS 가까운=가깝:VA+은:ETM 데:NNB,서:JKB,는:JX 졸졸:MAG 흐르:VV,고:EC 멀리:MAG,서:JKB,는:JX 콸콸:MAG 쏟아지:VV,는:ETM 소리,가:JKS 들리:VV,더라고:EF,.:SF
+06 24 train | 높이 차!,가:JKS 500:SN,미터:NNB,쯤:XSN 되:VV,는:ETM 코스,래=이:VCP+래:EF,.:SF 첫:MM 오르막,부터:JX 힘들:VA,면:EC 세:MM 번째:NNB 갈림길,에서:JKB 짧:VA,은:ETM 코스,로:JKB 돌아올까=돌아오:VV+ㄹ까:EF,?:SF
+06 25 train | 능선! 너머,에:JKB,는:JX 바람,이:JKS 거세:VA,고:EC 길,이:JKS 좁:VA,으니:EC 모자!,가:JKS 날아가:VV,지:EC 않:VX,게:EC 단단히:MAG 쓰:VV,고:EC 앞사람,과:JC 간격!,을:JKO 두:VV,십시오:EF,.:SF
+06 26 train | 이쪽:NP 로프,는:JX 느슨:XR,하:XSA,니:EC 기대:VV,지:EC 마십시오=말:VX+십시오:EF,.:SF 굽이,를:JKO 돌:VV,면:EC 고정! 난간!,이:JKS 나오:VV,니:EC 거기:NP,서:JKB 경치!,를:JKO 보셔도=보:VV+시:EP+어도:EC 됩니다=되:VV+ㅂ니다:EF,.:SF
+06 27 train | 뒤,에서:JKB 땅,을:JKO 톡톡:MAG 두드리:VV,는:ETM 소리,가:JKS 나:VV,서:EC 돌아봤=돌아보:VV+았:EP,어요:EF,.:SF
+07 4 train | 자전거! 앞바퀴,가:JKS 틈,에:JKB 끼:VV,지:EC 않:VX,도록:EC 배수구!,를:JKO 비스듬히:MAG 지나가=지나가:VV+아:EF,.:SF
+07 5 train | 휠,을:JKO 돌렸=돌리:VV+었:EP,을:ETM 때 브레이크 패드,에:JKB 닿:VV,는:ETM 소리,가:JKS 나:VV,면:EC 정비소!,에서:JKB 간격!,을:JKO 봐=보:VV+아:EC 달:VX,라고:EC 하:VV,세요=시:EP+어요:EF,.:SF
+07 6 train | 비,가:JKS 그친=그치:VV+ㄴ:ETM 직후!,에:JKB,는:JX 횡단보도! 도색! 위,에서:JKB 핸들,을:JKO 갑자기:MAG 꺾:VV,지:EC 마십시오=말:VX+십시오:EF,.:SF
+07 7 train | 뒷바구니,에:JKB 넣:VV,어:EC 둔=두:VX+ㄴ:ETM 덮개,를:JKO 가지:VV,고:EC 나왔=나오:VV+았:EP,니:EF,?:SF
+07 8 train | 안장! 높이,를:JKO 조금:MAG 올렸=올리:VV+었:EP,더니:EC 페달,이:JKS 가장:MAG 낮:VA,은:ETM 곳,에:JKB 올=오:VV+ㄹ:ETM 때 무릎,이:JKS 거의:MAG 펴=펴:VV+어:EC,졌=지:VX+었:EP,습니다:EF,.:SF
+07 9 train | 안개,가:JKS 짙:VA,어:EC 자전거! 도로!,의:JKG 중앙선!,도:JX 거의:MAG 안:MAG 보였=보이:VV+었:EP,어요:EF,.:SF
+07 10 train | 속도!,를:JKO 줄여=줄이:VV+어:EC 달리:VV,다가:EC 첫:MM 번째:NNB 오르막,으로:JKB 하천변! 자전거! 도로!,를:JKO 빠져나왔=빠져나오:VV+았:EP,어요:EF,.:SF
+07 11 train | 집 앞,에서:JKB 출발!,하:XSV,려는데:EC 왼쪽 신발,이:JKS 페달,에:JKB 자꾸:MAG 걸렸=걸리:VV+었:EP,어:EF,.:SF 뒤집:VV,어:EC 보:VX,니:EC 밑창,에:JKB 작:VA,은:ETM 돌,이:JKS 끼:VV,어:EC 있:VX,었:EP,지:EF,.:SF
+07 12 train | 수리대!,에:JKB 자전거!,를:JKO 올리:VV,시:EP,기:ETN 전!,에:JKB 짐받이,에:JKB 있:VV,는:ETM 물건!,을:JKO 모두:MAG 내려=내리:VV+어:EC 주:VX,십시오:EF,.:SF 고정대!,가:JKS 잠기:VV,더라도:EC 무게,가:JKS 한쪽,으로:JKB 쏠리:VV,면:EC 위험!,합니다=하:XSA+ㅂ니다:EF,.:SF
+07 13 train | 우리:NP,는:JX 늦:VA,게:EC 출발!,했=하:XSV+였:EP,습니다:EF,.:SF 먼저:MAG 도착!,한=하:XSV+ㄴ:ETM 사람,들:XSN,은:JX 다리 밑,에:JKB 자전거!,를:JKO 세워=세우:VV+어:EC 놓:VX,고:EC 따뜻:XR,한=하:XSA+ㄴ:ETM 차!,를:JKO 마시:VV,며:EC 지나가:VV,는:ETM 배,를:JKO 바라보:VV,고:EC 있:VX,었:EP,습니다:EF,.:SF
+07 14 train | 뒷바람 덕!,에:JKB 금방:MAG 왔=오:VV+았:EP,어:EF,.:SF
+07 15 train | 헬멧 안쪽,의:JKG 두꺼운=두껍:VA+은:ETM 패드,를:JKO 빼:VV,니:EC 턱끈,을:JKO 같:VA,은:ETM 길이,로:JKB 매:VV,도:EC 헬멧,이:JKS 옆,으로:JKB 흔들려요=흔들리:VV+어요:EF,.:SF
+07 16 train | 다리,를:JKO 건너:VV,자:EC 깃발,은:JX 여전히:MAG 강! 쪽,으로:JKB 펄럭였=펄럭이:VV+었:EP,지만:EC 자전거!,를:JKO 타:VV,고:EC 가:VV,는:ETM 제게=저:NP+에게:JKB,는:JX 맞바람,이:JKS 불:VV,었:EP,습니다:EF,.:SF
+07 17 train | 포장!,이:JKS 군데군데:MAG 끊긴=끊기:VV+ㄴ:ETM 길,을:JKO 지나:VV,는데:EC 짐받이 옆,에:JKB 단=달:VV+ㄴ:ETM 가방,이:JKS 덜컹거리:VV,더니:EC 뒷바퀴,에:JKB 닿:VV,았:EP,어:EF,.:SF
+07 18 train | 교차로! 신호!,가:JKS 바뀔=바뀌:VV+ㄹ:ETM 시점!,을:JKO 짐작!,해서=하:XSV+아서:EC 속도!,를:JKO 높이:VV,지:EC 마세요=말:VX+시:EP+어요:EF,.:SF 오른쪽,에서:JKB 합류!,하:XSV,는:ETM 차!,는:JX 가로수!,에:JKB 가려=가리:VV+어:EC 늦:VA,게:EC 보일=보이:VV+ㄹ:ETM 수:NNB 있:VV,습니다:EF,.:SF
+07 19 train | 바닥,에:JKB 철사! 하나:NR 떨어져=떨어지:VV+어:EC 있:VX,던데:EC 앞서:MAG 지나간=지나가:VV+ㄴ:ETM 사람,들:XSN,한테:JKB,도:JX 그쪽:NP,에서:JKB 펑크,가:JKS 나:VV,지:EC 않:VX,았:EP,는지:EC 물어볼까요=물어보:VV+ㄹ까요:EF,?:SF
+07 20 train | 언덕,이:JKS 짧:VA,아:EC 보여서=보이:VV+어서:EC 기어,를:JKO 그대로:MAG 뒀=두:VV+었:EP,는데:EC 꼭대기,를:JKO 몇:MM 미터:NNB 남기:VV,고:EC 페달,이:JKS 거의:MAG 안:MAG 돌아갔=돌아가:VV+았:EP,어:EF,.:SF
+07 21 train | 줄지어=줄짓:VV+어:EC 달리:VV,면:EC 뒤,에서:JKB,는:JX 바닥,이:JKS 잘:MAG 안:MAG 보이:VV,니:EC 물웅덩이,나:JC 턱,을:JKO 먼저:MAG 본=보:VV+ㄴ:ETM 사람,이:JKS 뒤,에:JKB 알려=알리:VV+어:EC 주:VX,세요=시:EP+어요:EF,.:SF
+07 22 train | 평지!,에서:JKB 서로:MAG 대화!,할=하:XSV+ㄹ:ETM 수:NNB 있:VV,을:ETM 만큼:NNB 속도!,를:JKO 맞추:VV,는:ETM 연습!,을:JKO 했=하:VV+였:EP,습니다:EF,.:SF
+07 23 train | 앞사람,을:JKO 따라잡:VV,으려고:EC 무리!,하:XSV,다가:EC 턱,을:JKO 뒤늦:VA,게:EC 발견!,하:XSV,는:ETM 일,이:JKS 줄:VV,었:EP,습니다:EF,.:SF
+07 24 train | 핸들 양쪽,에:JKB 단=달:VV+ㄴ:ETM 거울 중!:NNB 오른쪽 것:NNB,만:JX 자꾸:MAG 돌아가요=돌아가:VV+아요:EF,.:SF 집,에:JKB 가:VV,면:EC 나사!,를:JKO 더:MAG 단단히:MAG 조여=조이:VV+어:EC 보:VX,려고:EC,요:JX,.:SF
+07 25 train | 오늘 저녁,에:JKB 자전거!,를:JKO 찾:VV,으러:EC 갈게=가:VV+ㄹ게:EF,.:SF 앞쪽 펜더,를:JKO 손,으로:JKB 흔들:VV,었:EP,을:ETM 때,도:JX 바퀴,에:JKB 닿:VV,지:EC 않:VX,는지:EC 매장!,에서:JKB 보:VV,고:EC 싶:VX,어:EF,.:SF
+07 26 train | 바람,을:JKO 넣:VV,고:EC 밸브,에서:JKB 펌프,를:JKO 빼:VV,는:ETM 순간! 짧:VA,게:EC 새:VV,는:ETM 소리,가:JKS 났=나:VV+았:EP,는데:EC 공기압!,은:JX 거의:MAG 떨어지:VV,지:EC 않:VX,은:ETM 것:NNB 같:VA,습니다:EF,.:SF
+07 27 train | 장터,에서:JKB 산=사:VV+ㄴ:ETM 양배추,를:JKO 가방,에:JKB 넣:VV,고:EC 달리:VV,는데:EC 턱,을:JKO 지날=지나:VV+ㄹ:ETM 때,마다:JX 등 뒤,에서:JKB 양배추,가:JKS 덜컹거렸=덜컹거리:VV+었:EP,어:EF,.:SF
+08 4 train | 말라=마르:VV+아:EC 보이:VV,는:ETM 가지,를:JKO 잘랐=자르:VV+았:EP,는데:EC 단면!,이:JKS 연:XR,한=하:XSA+ㄴ:ETM 초록색!,이:VCP,면:EC 살:VV,아:EC 있:VX,는:ETM 거:NNB,예요=이:VCP+에요:EF,.:SF
+08 5 train | 바람,에:JKB 쓰러진=쓰러지:VV+ㄴ:ETM 지지대!,를:JKO 세울=세우:VV+ㄹ:ETM 겸!:NNB 옆 화분!,의:JKG 배수구!,도:JX 들여다볼게=들여다보:VV+ㄹ게:EF,.:SF
+08 6 train | 씨앗,을:JKO 너무:MAG 깊이:MAG 묻:VV,으면:EC 싹,이:JKS 흙,을:JKO 뚫:VV,고:EC 올라오:VV,기:ETN 어렵:VA,습니다:EF,.:SF
+08 7 train | 시든=시들:VV+ㄴ:ETM 꽃,만:JX 골라=고르:VV+아:EC 따:VV,고:EC 어제 받:VV,아:EC 둔=두:VX+ㄴ:ETM 물,을:JKO 화분!,마다:JX 골고루:MAG 주:VV,었:EP,어:EF,.:SF
+08 8 train | 한꺼번에:MAG 심:VV,은:ETM 상추 중!:NNB,에서:JKB 어느:MM 줄,부터:JX 솎:VV,을까요:EF,?:SF
+08 9 train | 밤,에:JKB 베란다 문!,을:JKO 열:VV,어:EC 뒀=두:VX+었:EP,더니:EC 들어오:VV,는:ETM 공기!,가:JKS 차가웠=차갑:VA+었:EP,나:EC 봐=보:VX+아:EF,.:SF 아침,에:JKB 보:VV,니:EC 바깥쪽 바질 잎,만:JX 종이,처럼:JKB 오그라들:VV,었:EP,어:EF,.:SF
+08 10 train | 부추,를:JKO 무딘=무디:VA+ㄴ:ETM 날,로:JKB 자르:VV,면:EC 잎 끝,이:JKS 짓이겨=짓이기:VV+어:EC,져=지:VX+어:EC 금방:MAG 마를=마르:VV+ㄹ:ETM 수:NNB 있:VV,으니:EC 날,이:JKS 잘:MAG 드는=들:VV+는:ETM 가위,를:JKO 사용!,해=하:XSV+아:EC 주:VX,십시오:EF,.:SF
+08 11 train | 돌,을:JKO 들어내:VV,고:EC 보:VX,니:EC 아래,에:JKB 하얀=하얗:VA+ㄴ:ETM 뿌리,가:JKS 촘촘:XR,했=하:XSA+였:EP,어요:EF,.:SF 옆,에:JKB 있:VV,던:ETM 허브,가:JKS 화단! 경계!,를:JKO 넘:VV,어:EC 여기:NP,까지:JX 자란=자라:VV+ㄴ:ETM 모양!,이:VCP,에요:EF,.:SF
+08 12 train | 화단!,에:JKB 물,을:JKO 주:VV,다가:EC 분사기!,에서:JKB 물줄기,가:JKS 갑자기:MAG 약:XR,해=하:XSA+아:EC,졌=지:VX+었:EP,습니다:EF,.:SF
+08 13 train | 돌아보:VV,니:EC 모서리,에서:JKB 호스,가:JKS 꺾여=꺾이:VV+어:EC 있:VX,었:EP,습니다:EF,.:SF
+08 14 train | 달팽이 또:MAG 왔=오:VV+았:EP,네:EF,.:SF
+08 15 train | 잔디 위,에:JKB 둔=두:VV+ㄴ:ETM 빈=비:VV+ㄴ:ETM 통!,을:JKO 들:VV,었:EP,더니:EC 햇빛,을:JKO 못:MAG 받:VV,은:ETM 자리,만:JX 둥글:VA,게:EC 누렇:VA,게:EC 변해=변하:VV+어:EC 있:VX,었:EP,어요:EF,.:SF
+08 16 train | 분갈이,한=하:XSV+ㄴ:ETM 화분!,은:JX 바로:MAG 볕,에:JKB 내놓:VV,지:EC 마시=말:VX+시:EP,고:EC 며칠 동안 밝:VA,은:ETM 그늘,에:JKB 두:VV,십시오:EF,.:SF
+08 17 train | 접시,에:JKB 담:VV,아:EC 둔=두:VX+ㄴ:ETM 토마토,에서:JKB 달큼:XR,한=하:XSA+ㄴ:ETM 향!,이:JKS 나:VV,서:EC 소금,도:JX 치:VV,기:ETN 전!,에:JKB 하나:NR 집:VV,어:EC 먹:VV,었:EP,어:EF,.:SF
+08 18 train | 마른=마르:VA+ㄴ:ETM 흙,에:JKB 물,을:JKO 조금씩:MAG 붓:VV,고:EC 화분! 밑구멍,으로:JKB 흘러나올=흘러나오:VV+ㄹ:ETM 때,까지:JX 얼마나:MAG 걸리:VV,는지:EC 재=재:VV+어:EC 봤=보:VX+았:EP,습니다:EF,.:SF
+08 19 train | 낮:VA,은:ETM 돌담 밑,에:JKB 심:VV,은:ETM 바위솔,이:JKS 잘:MAG 퍼지:VV,더라:EF,.:SF 어제 흙,으로:JKB 메운=메우:VV+ㄴ:ETM 틈,에:JKB 벌써:MAG 작:VA,은:ETM 싹,이:JKS 보였=보이:VV+었:EP,어:EF,.:SF
+08 20 train | 고추,가:JKS 몇:MM 개!:NNB,나:JX 달렸=달리:VV+었:EP,는데:EC 지지대!,가:JKS 자꾸:MAG 흔들려요=흔들리:VV+어요:EF,.:SF 뿌리,가:JKS 다치:VV,지:EC 않:VX,도록:EC 밭 가장자리,에:JKB 말뚝,을:JKO 하나:NR 더:MAG 박:VV,아:EC 보:VX,려고:EC,요:JX,.:SF
+08 21 train | 덩굴,이:JKS 뻗:VV,는:ETM 콩,은:JX 지지대! 가까이,에:JKB 심:VV,고:EC 키,가:JKS 낮:VA,은:ETM 품종!,은:JX 그늘,에:JKB 가리:VV,지:EC 않:VX,도록:EC 앞줄,에:JKB 심:VV,었:EP,습니다:EF,.:SF
+08 22 train | 모래 섞인=섞이:VV+ㄴ:ETM 흙,은:JX 주먹,을:JKO 펴:VV,자마자:EC 부서졌=부서지:VV+었:EP,고:EC 마당,에서:JKB 막:MAG 파=파:VV+아:EC 온=오:VX+ㄴ:ETM 흙,은:JX 손바닥,에:JKB 달라붙:VV,었:EP,습니다:EF,.:SF
+08 23 train | 저녁,에:JKB,는:JX 모기,가:JKS 많:VA,으니까:EC 내일! 아침,에:JKB 조금:MAG 일찍:MAG 나올래=나오:VV+ㄹ래:EF,?:SF 해,가:JKS 높이:MAG 뜨:VV,기:ETN 전!,에:JKB 둘:NR,이:JKS 물,을:JKO 주:VV,면:EC 다섯:MM 이랑,도:JX 금방:MAG 끝나=끝나:VV+아:EF,.:SF
+08 24 train | 비 맞:VV,은:ETM 흙 포대!,가:JKS 무거워=무겁:VA+어:EC,져서=지:VX+어서:EC 혼자,서:JKB,는:JX 들:VV,지:EC 못하:VX,겠:EP,어요:EF,.:SF 입구!,만:JX 조금:MAG 벌려서=벌리:VV+어서:EC 필요!,한=하:XSA+ㄴ:ETM 만큼:NNB 삽,으로:JKB 떠=뜨:VV+어:EC 갈게요=가:VX+ㄹ게요:EF,.:SF
+08 25 train | 씨앗 봉투!,를:JKO 열:VV,었:EP,더니:EC 안쪽,에:JKB 비닐,이:JKS 한:MM 겹:NNB 더:MAG 있:VV,었:EP,어:EF,.:SF 세:VA,게:EC 잡아당기:VV,다가:EC 그:MM 안,에:JKB 들:VV,었:EP,던:ETM 씨앗,을:JKO 거의:MAG 다:MAG 쏟:VV,았:EP,지:EF,.:SF
+08 26 train | 들어오:VV,실=시:EP+ㄹ:ETM 때 신발,에:JKB 붙:VV,은:ETM 흙,은:JX 통로! 앞,에서:JKB 털:VV,어:EC 주:VX,시:EP,고:EC 작:VA,은:ETM 모종!,이:JKS 심긴=심기:VV+ㄴ:ETM 흰=희:VA+ㄴ:ETM 선! 안쪽,으로:JKB,는:JX 발,을:JKO 들이:VV,지:EC 마십시오=말:VX+십시오:EF,.:SF
+09 4 train | 늘:MAG 앉:VV,던:ETM 창턱,에:JKB 새,가:JKS 내려앉:VV,자:EC 고양이,는:JX 꼬리 끝,만:JX 까딱거리:VV,며:EC 그:MM 자리,에:JKB 얼어붙:VV,었:EP,다:EF,.:SF
+09 5 train | 사료! 통!,을:JKO 열:VV,어:EC 둔=두:VX+ㄴ:ETM 채:NNB,로:JKB 나왔=나오:VV+았:EP,는지:EC 한번:MAG 봐=보:VV+아:EC 줄래=주:VX+ㄹ래:EF,?:SF
+09 6 train | 발톱,을:JKO 손질,하:XSV,려고:EC 수건!,을:JKO 펼치:VV,면:EC 어디:NP,서:JKB 알아채:VV,는지:EC 소파 밑,에:JKB 숨:VV,어:EC 버려=버리:VX+어:EF,.:SF
+09 7 train | 개,가:JKS 방!,에서:JKB 뛰놀:VV,다:EC 물그릇,을:JKO 엎:VV,었:EP,습니다:EF,.:SF 바닥,이:JKS 미끄러워=미끄럽:VA+어:EC,지:VX,지:EC 않:VX,도록:EC 물기,를:JKO 바로:MAG 닦:VV,았:EP,습니다:EF,.:SF
+09 8 train | 입구!,에:JKB 발 닦:VV,을:ETM 천,을:JKO 두:MM 장!:NNB 가져다=가지:VV+어다:EC 놨=놓:VV+았:EP,으니:EC 젖:VV,은:ETM 것:NNB,부터:JX 빨:VV,아:EC 주:VX,세요=시:EP+어요:EF,.:SF
+09 9 train | 토끼,가:JKS 상자! 밖,으로:JKB 코,를:JKO 내밀:VV,었:EP,는데:EC 코끝,에:JKB 마른=마르:VA+ㄴ:ETM 풀씨,가:JKS 붙:VV,어:EC 있:VX,었:EP,어:EF,.:SF 떼:VV,어:EC 주:VX,려고:EC 손,을:JKO 내미=내밀:VV,니:EC 토끼,가:JKS 먼저:MAG 앞발,로:JKB 코,를:JKO 쓱:MAG 문지르:VV,더라:EF,.:SF
+09 10 train | 앵무새,가:JKS 고개,를:JKO 갸웃:XR,할=하:XSV+ㄹ:ETM 때 목,의:JKG 깃털,이:JKS 촘촘:XR,하:XSA,게:EC 겹쳐=겹치:VV+어:EC 보여요=보이:VV+어요:EF,.:SF 옆,에서:JKB 보:VV,면:EC 색!,이:JKS 훨씬:MAG 옅:VA,고:EC 부드러운=부드럽:VA+은:ETM 것:NNB 같:VA,아요:EF,.:SF
+09 11 train | 낯선=낯설:VA+ㄴ:ETM 개,가:JKS 있:VV,는:ETM 통로!,에:JKB,는:JX 보호자!,가:JKS 목줄,을:JKO 채울=채우:VV+ㄹ:ETM 때,까지:JX 들어가:VV,지:EC 마십시오=말:VX+십시오:EF,.:SF 입구! 옆 빈=비:VV+ㄴ:ETM 의자!,에서:JKB 기다리:VV,시:EP,면:EC 됩니다=되:VV+ㅂ니다:EF,.:SF
+09 12 train | 이동장! 문!,이:JKS 덜컹거릴=덜컹거리:VV+ㄹ:ETM 때,마다:JX 고슴도치,가:JKS 몸,을:JKO 웅크렸=웅크리:VV+었:EP,습니다:EF,.:SF
+09 13 train | 이동장!,을:JKO 조용:XR,한=하:XSA+ㄴ:ETM 곳,에:JKB 내려놓:VV,고:EC 저녁,까지:JX 그대로:MAG 두:VV,었:EP,습니다:EF,.:SF
+09 14 train | 오늘,은:JX 산책! 먼저:MAG 갈까=가:VV+ㄹ까:EF,?:SF
+09 15 train | 책,을:JKO 펼치:VV,면:EC 고양이,가:JKS 와서=오:VV+아서:EC 귀퉁이,를:JKO 앞발,로:JKB 눌러요=누르:VV+어요:EF,.:SF 살짝:MAG 밀:VV,어도:EC 앞발,은:JX 책,에:JKB 올려=올리:VV+어:EC 둔=두:VX+ㄴ:ETM 채:NNB 버티:VV,더라고:EF,요:JX,.:SF
+09 16 train | 새로:MAG 걸:VV,어:EC 둔=두:VX+ㄴ:ETM 줄 장난감,에서:JKB 가느다란=가느다랗:VA+ㄴ:ETM 실,이:JKS 풀렸=풀리:VV+었:EP,어:EF,.:SF 고양이,가:JKS 잡아당기:VV,려고:EC 하:VX,기:ETN 전!,에:JKB 치우:VV,고:EC 짧:VA,게:EC 묶인=묶이:VV+ㄴ:ETM 다른=다르:VA+ㄴ:ETM 걸=것:NNB+을:JKO 가져올게=가져오:VV+ㄹ게:EF,.:SF
+09 17 train | 아침,에:JKB 쳇바퀴 아래,를:JKO 보:VV,니:EC 먹이 부스러기,가:JKS 잔뜩:MAG 떨어져=떨어지:VV+어:EC 있:VX,었:EP,습니다:EF,.:SF 햄스터,가:JKS 밤새:MAG 먹이,를:JKO 옮긴=옮기:VV+ㄴ:ETM 모양!,입니다=이:VCP+ㅂ니다:EF,.:SF
+09 18 train | 창!,에:JKB 붙여=붙이:VV+어:EC 둔=두:VX+ㄴ:ETM 종이,가:JKS 떨어졌=떨어지:VV+었:EP,는데:EC 그:MM 아래,서:JKB 쉬:VV,던:ETM 개,는:JX 귀,만:JX 한:MM 번:NNB 까딱:XR,하:XSV,고:EC 고개,도:JX 안:MAG 들:VV,었:EP,어요:EF,.:SF
+09 19 train | 창밖,에서:JKB 새,가:JKS 지저귀:VV,면:EC 고양이,가:JKS 벽!,에:JKB 비친=비치:VV+ㄴ:ETM 나뭇잎 그림자,를:JKO 한참:MAG 바라봐=바라보:VV+아:EF,.:SF 그:MM 그림자,를:JKO 새,로:JKB 착각!,하:XSV,나:EC 봐=보:VX+아:EF,.:SF
+09 20 train | 산책! 뒤,에:JKB 발,을:JKO 닦:VV,으실=으시:EP+ㄹ:ETM 때,는:JX 개,를:JKO 먼저:MAG 매트 위,에:JKB 앉히:VV,십시오:EF,.:SF 몸,을:JKO 비틀:VV,어도:EC 미끄러지:VV,지:EC 않:VX,게:EC 바닥,에:JKB 고무 매트,를:JKO 깔:VV,아:EC 두:VX,었:EP,습니다:EF,.:SF
+09 21 train | 어항! 뒤,에:JKB 세운=세우:VV+ㄴ:ETM 반짝이:VV,는:ETM 판!,을:JKO 치웠=치우:VV+었:EP,더니:EC 여태:MAG 구석,에:JKB 숨:VV,었:EP,던:ETM 물고기,가:JKS 바닥,에:JKB 깔린=깔리:VV+ㄴ:ETM 돌 사이,를:JKO 오가:VV,기:ETN 시작!,했=하:XSV+였:EP,습니다:EF,.:SF
+09 22 train | 가족!,이:JKS 현관!,에서:JKB 목줄,에:JKB 연결!,된=되:XSV+ㄴ:ETM 산책! 줄,을:JKO 풀:VV,어:EC 줬=주:VX+었:EP,는데:EC,도:JX 개,는:JX 문!,만:JX 바라봤=바라보:VV+았:EP,어:EF,.:SF
+09 23 train | 개,는:JX 내가=나:NP+가:JKS 현관!,에:JKB 들어와=들어오:VV+아:EC 신발,을:JKO 벗:VV,고:EC 나:VX,서:EC,야:JX 일어났=일어나:VV+았:EP,어:EF,.:SF
+09 24 train | 두:MM 고양이,의:JKG 밥그릇,을:JKO 바꿔=바꾸:VV+어:EC 놓:VX,았:EP,더니:EC 한:MM 마리:NNB,가:JKS 먹:VV,기:ETN 전!,에:JKB 제=저:NP+의:JKG 그릇,이:JKS 맞:VV,는지:EC 한참:MAG 냄새,를:JKO 맡:VV,았:EP,어요:EF,.:SF
+09 25 train | 개,가:JKS 바닥,에:JKB 코,를:JKO 대:VV,고:EC 천천히:MAG 걷:VV,다가:EC 내가=나:NP+가:JKS 이름,을:JKO 부르:VV,니:EC 멈춰=멈추:VV+어:EC 서:VV,서:EC 꼬리,만:JX 빠르:VA,게:EC 흔들:VV,더라고:EF,.:SF
+09 26 train | 빗,을:JKO 빌릴=빌리:VV+ㄹ:ETM 수:NNB 있:VV,어:EF,?:SF

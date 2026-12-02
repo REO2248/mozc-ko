@@ -1,0 +1,10 @@
+Korean eojeol annotations for mozc-ko
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent any contributor holds rights in the annotations, they dedicate
+them under CC0 1.0 Universal. The original Korean examples come from the
+mozc-ko authored corpus under CC0 1.0 Universal. See
+src/ko_predict/corpus/cc0/authored/NOTICE for the source dedication.
+The generated Korean morphology data derives solely from these annotations.
+The original examples in testdata/annotations.txt are also dedicated under CC0.
