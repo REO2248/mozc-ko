@@ -1,0 +1,82 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
+
+py_binary(
+    name = "build_model",
+    srcs = ["build_model.py"],
+)
+
+mozc_run_build_tool(
+    name = "model",
+    srcs = {
+        "--annotations": ["corpus/annotations.txt"],
+        "--pos": ["pos.def"],
+    },
+    outs = {"--output": "morph.bin"},
+    tool = ":build_model",
+)
+
+filegroup(
+    name = "data",
+    srcs = [
+        "corpus/NOTICE",
+        ":model",
+    ],
+)
+
+cc_library(
+    name = "segmenter",
+    srcs = ["segmenter.cc"],
+    hdrs = [
+        "pos.def",
+        "segmenter.h",
+    ],
+    deps = ["//base/strings:unicode"],
+)
+
+mozc_run_build_tool(
+    name = "fixture_model",
+    srcs = {
+        "--annotations": ["testdata/annotations.txt"],
+        "--pos": ["pos.def"],
+    },
+    outs = {"--output": "fixture.bin"},
+    tool = ":build_model",
+)
+
+cc_test(
+    name = "segmenter_test",
+    size = "small",
+    srcs = ["segmenter_test.cc"],
+    args = ["$(rlocationpath :fixture_model)"],
+    data = [":fixture_model"],
+    deps = [
+        ":segmenter",
+        "@com_google_googletest//:gtest",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+py_test(
+    name = "build_model_test",
+    size = "small",
+    srcs = [
+        "build_model.py",
+        "build_model_test.py",
+    ],
+    data = [
+        "pos.def",
+        "testdata/annotations.txt",
+    ],
+    imports = ["."],
+)
+
+cc_binary(
+    name = "segmenter_eval",
+    testonly = True,
+    srcs = ["segmenter_eval.cc"],
+    deps = [":segmenter"],
+)

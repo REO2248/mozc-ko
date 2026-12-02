@@ -1,0 +1,277 @@
+// Copyright 2026, the mozc-ko Authors.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include "ko_morph/segmenter.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "base/strings/unicode.h"
+
+namespace mozc::ko_morph {
+namespace {
+
+constexpr uint16_t kInvalidCost = 30000;
+constexpr int kUnknownCost = 1150;
+constexpr int kUnreachable = std::numeric_limits<int>::max();
+
+size_t Index(Pos pos) { return static_cast<size_t>(pos); }
+
+bool IsSpaceOrControl(char32_t c) {
+  return c <= 0x20 || (0x7f <= c && c <= 0x9f) || c == 0xa0 || c == 0x1680 ||
+         (0x2000 <= c && c <= 0x200a) || c == 0x2028 || c == 0x2029 ||
+         c == 0x202f || c == 0x205f || c == 0x3000;
+}
+
+bool IsWord(std::string_view text) {
+  const Utf8AsChars32 chars(text);
+  return !text.empty() && strings::IsValidUtf8(text) &&
+         std::none_of(chars.begin(), chars.end(), IsSpaceOrControl);
+}
+
+class Reader {
+ public:
+  explicit Reader(std::string_view data) : data_(data) {}
+
+  bool Read(size_t size, std::string_view& result) {
+    if (size > data_.size()) {
+      return false;
+    }
+    result = data_.substr(0, size);
+    data_.remove_prefix(size);
+    return true;
+  }
+  bool ReadInt(size_t size, uint32_t& value) {
+    std::string_view bytes;
+    if (!Read(size, bytes)) {
+      return false;
+    }
+    value = 0;
+    for (size_t i = 0; i < size; ++i) {
+      value |= static_cast<uint32_t>(static_cast<uint8_t>(bytes[i])) << (8 * i);
+    }
+    return true;
+  }
+  size_t remaining() const { return data_.size(); }
+
+ private:
+  std::string_view data_;
+};
+
+// Only check the unambiguous allomorph pairs. For non-Hangul keys the final
+// sound cannot be inferred from the last codepoint.
+bool AllowsParticle(Pos pos, std::string_view key, char32_t previous) {
+  constexpr char32_t kFirstSyllable = 0xac00;
+  constexpr char32_t kLastSyllable = 0xd7a3;
+  if (previous < kFirstSyllable || previous > kLastSyllable) {
+    return true;
+  }
+  const int coda = (previous - kFirstSyllable) % 28;
+  if ((pos == Pos::JKS && key == "이") || (pos == Pos::JKO && key == "을") ||
+      (pos == Pos::JX && key == "은")) {
+    return coda != 0;
+  }
+  if ((pos == Pos::JKS && key == "가") || (pos == Pos::JKO && key == "를") ||
+      (pos == Pos::JX && key == "는")) {
+    return coda == 0;
+  }
+  if (pos == Pos::JKB && (key == "으로" || key == "로")) {
+    constexpr int kRieul = 8;
+    return (key == "로") == (coda == 0 || coda == kRieul);
+  }
+  return true;
+}
+
+}  // namespace
+
+std::string_view PosName(Pos pos) {
+  constexpr std::string_view kNames[] = {
+#define KO_POS(tag, coarse) #tag,
+#include "ko_morph/pos.def"
+#undef KO_POS
+  };
+  return Index(pos) < std::size(kNames) ? kNames[Index(pos)] : "";
+}
+
+std::optional<Segmenter> Segmenter::Load(std::string_view model) {
+  Reader reader(model);
+  std::string_view magic;
+  uint32_t pos_count, count;
+  if (!reader.Read(4, magic) || magic != "KMO1" ||
+      !reader.ReadInt(2, pos_count) || pos_count != kPosCount ||
+      !reader.ReadInt(4, count) || count == 0) {
+    return std::nullopt;
+  }
+  Segmenter result;
+  for (uint16_t& cost : result.connections_) {
+    uint32_t value;
+    if (!reader.ReadInt(2, value) || value >= kInvalidCost) {
+      return std::nullopt;
+    }
+    cost = value;
+  }
+  // Five bytes of entry header plus at least six bytes of payload per entry.
+  if (count > reader.remaining() / 11) {
+    return std::nullopt;
+  }
+  result.entries_.reserve(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t key_size, lid, rid, word_cost, part_count;
+    std::string_view key;
+    if (!reader.ReadInt(1, key_size) || !reader.ReadInt(1, lid) ||
+        !reader.ReadInt(1, rid) || !reader.ReadInt(2, word_cost) ||
+        word_cost >= kInvalidCost || !reader.Read(key_size, key) ||
+        !IsWord(key) || !reader.ReadInt(1, part_count) || part_count == 0) {
+      return std::nullopt;
+    }
+    Entry entry{std::string(key), static_cast<uint16_t>(word_cost), {}};
+    entry.parts.reserve(part_count);
+    for (uint32_t part = 0; part < part_count; ++part) {
+      uint32_t lemma_size, pos_id, flags;
+      std::string_view lemma;
+      if (!reader.ReadInt(1, lemma_size) || !reader.ReadInt(1, pos_id) ||
+          pos_id == 0 || pos_id >= Index(Pos::UNK) ||
+          !reader.ReadInt(1, flags) || flags > 1 ||
+          !reader.Read(lemma_size, lemma) || !IsWord(lemma)) {
+        return std::nullopt;
+      }
+      const Pos pos = static_cast<Pos>(pos_id);
+      if (flags != 0 &&
+          (part_count != 1 || lemma != key ||
+           (pos != Pos::NNG && pos != Pos::NNP && pos != Pos::NNB))) {
+        return std::nullopt;
+      }
+      entry.parts.push_back({std::string(lemma), pos, flags != 0});
+    }
+    if (lid != Index(entry.lid()) || rid != Index(entry.rid())) {
+      return std::nullopt;
+    }
+    result.entries_.push_back(std::move(entry));
+  }
+  if (reader.remaining() != 0) {
+    return std::nullopt;
+  }
+
+  std::stable_sort(result.entries_.begin(), result.entries_.end(),
+                   [](const Entry& a, const Entry& b) {
+                     return std::tuple(a.key.size(), std::string_view(a.key)) <
+                            std::tuple(b.key.size(), std::string_view(b.key));
+                   });
+  size_t index = 0;
+  for (size_t length = 0; length < result.length_index_.size(); ++length) {
+    while (index < result.entries_.size() &&
+           result.entries_[index].key.size() < length) {
+      ++index;
+    }
+    result.length_index_[length] = index;
+  }
+  return result;
+}
+
+uint16_t Segmenter::Connection(Pos rid, Pos lid) const {
+  return connections_[Index(rid) * kPosCount + Index(lid)];
+}
+
+std::vector<Morpheme> Segmenter::Analyze(std::string_view word) const {
+  if (word.size() > 255 || !IsWord(word)) {
+    return {};
+  }
+  // Each position in the lattice is a UTF-8 codepoint boundary.
+  std::vector<size_t> offsets{0};
+  std::vector<char32_t> preceding{0};
+  for (std::string_view character : Utf8AsChars(word)) {
+    offsets.push_back(offsets.back() + character.size());
+    preceding.push_back(Utf8AsChars32(character).front());
+  }
+  const size_t last = offsets.size() - 1;
+  struct State {
+    int cost = kUnreachable;
+    size_t previous = 0;
+    Pos previous_pos = Pos::Boundary;
+    const Entry* entry = nullptr;
+  };
+  std::vector<std::array<State, kPosCount>> lattice(offsets.size());
+  lattice[0][Index(Pos::Boundary)].cost = 0;
+
+  for (size_t end = 1; end <= last; ++end) {
+    // One unknown prefix keeps the word reachable and lets a known suffix
+    // attach. It can't introduce a guessed Hanja range.
+    lattice[end][Index(Pos::UNK)].cost = kUnknownCost;
+  }
+  for (size_t begin = 0; begin < last; ++begin) {
+    for (size_t end = begin + 1; end <= last; ++end) {
+      const auto key =
+          word.substr(offsets[begin], offsets[end] - offsets[begin]);
+      const auto first = entries_.begin() + length_index_[key.size()];
+      const auto limit = entries_.begin() + length_index_[key.size() + 1];
+      auto match = std::lower_bound(
+          first, limit, key, [](const Entry& entry, std::string_view key) {
+            return entry.key < key;
+          });
+      for (; match != limit && match->key == key; ++match) {
+        if (!AllowsParticle(match->lid(), key, preceding[begin])) {
+          continue;
+        }
+        State& next = lattice[end][Index(match->rid())];
+        for (size_t i = 0; i < kPosCount; ++i) {
+          const State& state = lattice[begin][i];
+          if (state.cost == kUnreachable) {
+            continue;
+          }
+          const Pos rid = static_cast<Pos>(i);
+          const int cost =
+              state.cost + Connection(rid, match->lid()) + match->cost;
+          if (cost < next.cost) {
+            next = {cost, begin, rid, &*match};
+          }
+        }
+      }
+    }
+  }
+
+  Pos pos = Pos::UNK;
+  int best = lattice[last][Index(pos)].cost + Connection(pos, Pos::Boundary);
+  for (size_t i = 1; i < kPosCount; ++i) {
+    if (lattice[last][i].cost == kUnreachable) {
+      continue;
+    }
+    const Pos rid = static_cast<Pos>(i);
+    const int cost = lattice[last][i].cost + Connection(rid, Pos::Boundary);
+    if (cost < best) {
+      pos = rid;
+      best = cost;
+    }
+  }
+  std::vector<Morpheme> result;
+  for (size_t end = last; end > 0;) {
+    const State& state = lattice[end][Index(pos)];
+    const size_t begin = offsets[state.previous];
+    if (state.entry != nullptr) {
+      const Entry& entry = *state.entry;
+      for (auto part = entry.parts.rbegin(); part != entry.parts.rend();
+           ++part) {
+        result.push_back(
+            {part->lemma, part->pos, begin, offsets[end], part->hanja_noun});
+      }
+    } else {
+      result.push_back({std::string(word.substr(begin, offsets[end] - begin)),
+                        Pos::UNK, begin, offsets[end], false});
+    }
+    end = state.previous;
+    pos = state.previous_pos;
+  }
+  std::reverse(result.begin(), result.end());
+  return result;
+}
+
+}  // namespace mozc::ko_morph
