@@ -51,6 +51,8 @@
 #define IDS_CANDIDATE_WINDOW 132
 #define IDS_INDICATOR_WINDOW 133
 #define IDS_KOREAN_SETTINGS 144
+#define IDS_CONFIRM_CLEAR_HANJA_HISTORY 145
+#define IDS_CLEAR_HANJA_HISTORY_FAILED 146
 
 // Historically, the TSF version of Mozc used the resource ID 102 for showing
 // IMM32 icon.  For this reason, we keep this ID for the product icon.

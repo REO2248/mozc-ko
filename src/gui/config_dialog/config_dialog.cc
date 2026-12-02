@@ -87,6 +87,17 @@ void Connect(const QList<T*>& objects, const char* signal,
     QObject::connect(*itr, signal, receiver, slot);
   }
 }
+#if defined(_WIN32) && !defined(GOOGLE_JAPANESE_INPUT_BUILD)
+bool ConfirmKoreanSettings(QWidget* parent, const QString& message) {
+  using Page = mozc::gui::KoreanSettingsPage;
+  QMessageBox box(QMessageBox::Question, parent->windowTitle(), message,
+                  QMessageBox::Ok | QMessageBox::Cancel, parent);
+  box.button(QMessageBox::Ok)->setText(Page::tr("OK"));
+  box.button(QMessageBox::Cancel)->setText(Page::tr("Cancel"));
+  box.setDefaultButton(QMessageBox::Cancel);
+  return box.exec() == QMessageBox::Ok;
+}
+#endif
 }  // namespace
 
 namespace mozc {
@@ -321,11 +332,11 @@ ConfigDialog::ConfigDialog()
 
   Reload();
 
-#ifdef _WIN32
+#if defined(_WIN32) && defined(GOOGLE_JAPANESE_INPUT_BUILD)
   IMEHotKeyDisabledCheckBox->setChecked(WinUtil::GetIMEHotKeyDisabled());
-#else   // _WIN32
+#elif !defined(_WIN32)
   IMEHotKeyDisabledCheckBox->setVisible(false);
-#endif  // _WIN32
+#endif
 
   if constexpr (port::IsChannelDev()) {
     usageStatsCheckBox->setEnabled(false);
@@ -372,10 +383,14 @@ void ConfigDialog::Reload() {
 #endif
   }
 #if defined(_WIN32) && !defined(GOOGLE_JAPANESE_INPUT_BUILD)
-  korean_settings_page_->Load(config::ReadKoreanConfig(config),
-                             config.incognito_mode());
+  base_config_ = config;
+  *base_config_.mutable_korean_config() = config::ReadKoreanConfig(config);
+  korean_settings_page_->Load(base_config_.korean_config(),
+                              config.history_learning_level(),
+                              config.incognito_mode());
   checkDefaultCheckBox->setChecked(config.check_default());
-  verboseLevelComboBox->setCurrentIndex(config.verbose_level());
+  initial_hotkey_disabled_ = WinUtil::GetIMEHotKeyDisabled();
+  IMEHotKeyDisabledCheckBox->setChecked(initial_hotkey_disabled_);
   return;
 #endif
   ConvertFromProto(config);
@@ -802,13 +817,10 @@ void ConfigDialog::SelectSuggestionSetting(int state) {
 
 void ConfigDialog::ResetToDefaults() {
 #if defined(_WIN32) && !defined(GOOGLE_JAPANESE_INPUT_BUILD)
-  if (QMessageBox::Ok ==
-      QMessageBox::question(
-          this, windowTitle(),
-          KoreanSettingsPage::tr("Restore Korean settings to their defaults?"),
-          QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel)) {
+  if (ConfirmKoreanSettings(
+          this, KoreanSettingsPage::tr("Restore Korean settings to their defaults?"))) {
     korean_settings_page_->Load(config::KoreanConfig::default_instance(),
-                                false);
+                                config::Config::DEFAULT_HISTORY, false);
     EnableApplyButton();
   }
   return;
@@ -843,16 +855,17 @@ void ConfigDialog::SetupKoreanSettings() {
   korean_settings_page_ = new Page(configDialogTabWidget);
   configDialogTabWidget->insertTab(0, korean_settings_page_, Page::tr("Korean"));
   configDialogTabWidget->setCurrentWidget(korean_settings_page_);
+  setTabOrder(configDialogTabWidget, korean_settings_page_);
+  setTabOrder(korean_settings_page_->clear_history_button(),
+              resetToDefaultsButton);
   configDialogTabWidget->setTabText(configDialogTabWidget->indexOf(miscTab),
                                    Page::tr("System"));
   checkDefaultLabel->setText(Page::tr("Default IME"));
   checkDefaultCheckBox->setText(Page::tr("Check the default IME at startup"));
   IMEHotKeyDisabledCheckBox->setText(
       Page::tr("Disable the keyboard layout shortcut (Ctrl+Shift)"));
-  administrationLabel->setText(Page::tr("Administration"));
-  dictionaryPreloadingAndUACLabel->setText(
-      Page::tr("Dictionary preloading and UAC settings"));
-  launchAdministrationDialogButton->setText(Page::tr("Settings…"));
+  miscAdministrationWidget->hide();
+  miscLoggingWidget->hide();
   setWindowTitle(Page::tr("mozc-ko Settings"));
   resetToDefaultsButton->setText(Page::tr("Restore defaults"));
   configDialogButtonBox->button(QDialogButtonBox::Ok)->setText(Page::tr("OK"));
@@ -871,29 +884,36 @@ bool ConfigDialog::UpdateKoreanSettings() {
                           KoreanSettingsPage::tr("Could not save settings."));
     return false;
   }
-  korean_settings_page_->Save(settings.mutable_korean_config());
-  settings.set_incognito_mode(korean_settings_page_->incognito());
-  settings.set_check_default(checkDefaultCheckBox->isChecked());
-#ifndef NDEBUG
-  settings.set_verbose_level(verboseLevelComboBox->currentIndex());
-#endif
-  if (!SetConfig(settings) ||
-      !WinUtil::SetIMEHotKeyDisabled(IMEHotKeyDisabledCheckBox->isChecked())) {
-    QMessageBox::critical(this, windowTitle(),
-                          KoreanSettingsPage::tr("Could not save settings."));
+  korean_settings_page_->Save(base_config_, &settings);
+  if (base_config_.check_default() != checkDefaultCheckBox->isChecked()) {
+    settings.set_check_default(checkDefaultCheckBox->isChecked());
+  }
+  const bool hotkey_disabled = IMEHotKeyDisabledCheckBox->isChecked();
+  using UpdateResult = WinUtil::HotKeyUpdateResult;
+  const auto result =
+      hotkey_disabled != initial_hotkey_disabled_
+          ? WinUtil::SetIMEHotKeyAndSave(hotkey_disabled,
+                                        [&] { return SetConfig(settings); })
+          : (SetConfig(settings) ? UpdateResult::kSuccess
+                                 : UpdateResult::kFailed);
+  if (result != WinUtil::HotKeyUpdateResult::kSuccess) {
+    using Page = KoreanSettingsPage;
+    QMessageBox::critical(
+        this, windowTitle(),
+        result == WinUtil::HotKeyUpdateResult::kRollbackFailed
+            ? Page::tr("Could not restore the keyboard shortcut setting.")
+            : Page::tr("Could not save settings."));
     return false;
   }
+  Reload();
   configDialogButtonBox->button(QDialogButtonBox::Apply)->setEnabled(false);
   return true;
 }
 
 void ConfigDialog::ClearKoreanHistory() {
   using Page = KoreanSettingsPage;
-  const auto buttons = QMessageBox::Ok | QMessageBox::Cancel;
-  if (QMessageBox::question(
-          this, windowTitle(),
-          Page::tr("Clear learned Korean suggestions and Hanja selections?"),
-          buttons, QMessageBox::Cancel) != QMessageBox::Ok) {
+  if (!ConfirmKoreanSettings(
+          this, Page::tr("Clear learned Korean suggestions and Hanja selections?"))) {
     return;
   }
   config::Config settings;
@@ -904,9 +924,12 @@ void ConfigDialog::ClearKoreanHistory() {
   }
   settings.mutable_korean_config()->set_clear_history_token(
       QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString());
-  const bool cleared_hanja = hanja::History::Clear();
-  const bool notified_tips = SetConfig(settings);
-  if (!cleared_hanja || !notified_tips) {
+  if (!SetConfig(settings)) {
+    QMessageBox::critical(this, windowTitle(),
+                          Page::tr("Could not clear Korean history."));
+    return;
+  }
+  if (!hanja::History::Clear()) {
     QMessageBox::critical(this, windowTitle(),
                           Page::tr("Could not clear all Korean history."));
   }

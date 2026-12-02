@@ -140,6 +140,58 @@ TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
   EXPECT_FALSE(settings.has_layout());
 }
 
+TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
+  KoreanConfig stored;
+  const auto first_registry = [](const wchar_t* name) -> std::optional<uint32_t> {
+    if (std::wstring_view(name) == L"KoreanLayout") return 1;
+    if (std::wstring_view(name) == L"KoreanCompletion") return 0;
+    return std::nullopt;
+  };
+  const auto initial = WithKoreanRegistryDefaults(stored, first_registry);
+  KoreanConfig edited = initial;
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  EXPECT_FALSE(stored.has_layout());
+  EXPECT_FALSE(stored.has_completion());
+  edited.set_completion(true);
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  const auto updated_registry = [](const wchar_t* name) -> std::optional<uint32_t> {
+    if (std::wstring_view(name) == L"KoreanLayout") return 2;
+    if (std::wstring_view(name) == L"KoreanCompletion") return 0;
+    return std::nullopt;
+  };
+  const auto effective = WithKoreanRegistryDefaults(stored, updated_registry);
+  EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_FINAL);
+  EXPECT_TRUE(effective.completion());
+}
+
+TEST(KoreanConfigTest, HistoryPolicyKeepsTheLegacyPrivacyChoice) {
+  Config settings;
+  settings.set_history_learning_level(Config::NO_HISTORY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::NO_HISTORY);
+  settings.set_history_learning_level(Config::READ_ONLY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::READ_ONLY);
+  settings.set_history_learning_level(Config::DEFAULT_HISTORY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::DEFAULT_HISTORY);
+  settings.mutable_korean_config()->set_hanja_learning(false);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::NO_HISTORY);
+}
+
+TEST_F(ConfigHandlerTest, FailedHistoryClearWriteDoesNotPublishAndCanRetry) {
+  const auto directory = testing::MakeTempDirectoryOrDie();
+  const std::string filename = FileUtil::JoinPath(directory.path(), "config.db");
+  ASSERT_OK(FileUtil::CreateDirectory(filename));
+  ConfigHandler::SetConfigFileNameForTesting(filename);
+  Config settings = ConfigHandler::GetCopiedConfig();
+  settings.mutable_korean_config()->set_clear_history_token("retry-clear");
+  EXPECT_FALSE(ConfigHandler::SetConfig(settings));
+  EXPECT_FALSE(ConfigHandler::GetCopiedConfig().has_korean_config());
+  ASSERT_OK(FileUtil::RemoveDirectory(filename));
+  ASSERT_TRUE(ConfigHandler::SetConfig(settings));
+  ConfigHandler::Reload();
+  EXPECT_EQ(ConfigHandler::GetCopiedConfig().korean_config().clear_history_token(),
+            "retry-clear");
+}
+
 TEST_F(ConfigHandlerTest, SetConfig) {
   Config input;
   Config output;

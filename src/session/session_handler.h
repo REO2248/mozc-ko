@@ -97,7 +97,7 @@ class SessionHandler {
   using SessionElement = SessionMap::Element;
 
   // Updates the config, if the |command| contains the config.
-  void MaybeUpdateConfig(commands::Command* command);
+  bool MaybeUpdateConfig(commands::Command* command);
 
   bool CreateSession(commands::Command* command);
   bool DeleteSession(commands::Command* command);

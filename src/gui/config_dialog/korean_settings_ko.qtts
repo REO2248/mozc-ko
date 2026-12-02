@@ -9,8 +9,8 @@
         <translation>키보드</translation>
     </message>
     <message>
-        <source>Hangul layout</source>
-        <translation>한글 자판</translation>
+        <source>H&amp;angul layout</source>
+        <translation>한글 자판(&amp;A)</translation>
     </message>
     <message>
         <source>두벌식</source>
@@ -37,8 +37,8 @@
         <translation>자판 기본값</translation>
     </message>
     <message>
-        <source>Jamo input order</source>
-        <translation>자모 입력 순서</translation>
+        <source>&amp;Jamo input order</source>
+        <translation>자모 입력 순서(&amp;J)</translation>
     </message>
     <message>
         <source>Initial, vowel, final</source>
@@ -57,12 +57,12 @@
         <translation>결합 자모 (채움 문자 포함)</translation>
     </message>
     <message>
-        <source>Standalone jamo while typing</source>
-        <translation>입력 중 단독 자모 형식</translation>
+        <source>Standalone jamo wh&amp;ile typing</source>
+        <translation>입력 중 단독 자모 형식(&amp;I)</translation>
     </message>
     <message>
-        <source>Standalone jamo on commit</source>
-        <translation>확정할 때 단독 자모 형식</translation>
+        <source>Standalone jamo on &amp;commit</source>
+        <translation>확정할 때 단독 자모 형식(&amp;C)</translation>
     </message>
     <message>
         <source>Same as while typing</source>
@@ -77,32 +77,32 @@
         <translation>켜기</translation>
     </message>
     <message>
-        <source>Move the final consonant to the next syllable</source>
-        <translation>받침을 다음 음절로 옮기기 (도깨비불)</translation>
+        <source>&amp;Move the final consonant to the next syllable</source>
+        <translation>받침을 다음 음절로 옮기기 (도깨비불)(&amp;M)</translation>
     </message>
     <message>
-        <source>Double-tap for tense consonants</source>
-        <translation>같은 키를 두 번 눌러 된소리 입력</translation>
+        <source>Double-&amp;tap for tense consonants</source>
+        <translation>같은 키를 두 번 눌러 된소리 입력(&amp;T)</translation>
     </message>
     <message>
-        <source>Combine two keys into a compound final</source>
-        <translation>두 타로 겹받침 입력</translation>
+        <source>Combine two keys into a compound &amp;final</source>
+        <translation>두 타로 겹받침 입력(&amp;F)</translation>
     </message>
     <message>
-        <source>Combine two keys into a compound vowel</source>
-        <translation>두 타로 복모음 입력</translation>
+        <source>Combine two keys into a compound &amp;vowel</source>
+        <translation>두 타로 복모음 입력(&amp;V)</translation>
     </message>
     <message>
-        <source>Combine consonants without an initial (2-set)</source>
-        <translation>초성 없이 자음을 받침으로 결합 (두벌식)</translation>
+        <source>Combine consonants without a&amp;n initial (2-set)</source>
+        <translation>초성 없이 자음을 받침으로 결합 (두벌식)(&amp;N)</translation>
     </message>
     <message>
-        <source>Allow a final after a lone vowel (2-set)</source>
-        <translation>중성만 있는 음절에 받침 입력 (두벌식)</translation>
+        <source>Allow a final after a &amp;lone vowel (2-set)</source>
+        <translation>중성만 있는 음절에 받침 입력 (두벌식)(&amp;L)</translation>
     </message>
     <message>
-        <source>Backspace deletes a whole syllable</source>
-        <translation>Backspace로 음절 전체 지우기</translation>
+        <source>&amp;Backspace deletes a whole syllable</source>
+        <translation>Backspace로 음절 전체 지우기(&amp;B)</translation>
     </message>
     <message>
         <source>Also use Right Alt to switch Korean/English</source>
@@ -193,18 +193,6 @@
         <translation>키보드 배열 전환 단축키(Ctrl+Shift) 끄기</translation>
     </message>
     <message>
-        <source>Administration</source>
-        <translation>관리</translation>
-    </message>
-    <message>
-        <source>Dictionary preloading and UAC settings</source>
-        <translation>사전 미리 읽기 및 사용자 계정 컨트롤 설정</translation>
-    </message>
-    <message>
-        <source>Settings…</source>
-        <translation>설정…</translation>
-    </message>
-    <message>
         <source>mozc-ko Settings</source>
         <translation>mozc-ko 설정</translation>
     </message>
@@ -239,6 +227,30 @@
     <message>
         <source>Could not clear all Korean history.</source>
         <translation>한국어 입력 기록을 모두 지우지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>&amp;History policy</source>
+        <translation>기록 정책(&amp;H)</translation>
+    </message>
+    <message>
+        <source>Allow suggestions and learning</source>
+        <translation>추천과 학습 허용</translation>
+    </message>
+    <message>
+        <source>Read existing Hanja history only</source>
+        <translation>기존 한자 기록만 사용</translation>
+    </message>
+    <message>
+        <source>Disable suggestions and history</source>
+        <translation>추천과 기록 사용 안 함</translation>
+    </message>
+    <message>
+        <source>The history policy and incognito mode take priority over the individual settings.</source>
+        <translation>기록 정책과 시크릿 모드는 개별 설정보다 우선합니다.</translation>
+    </message>
+    <message>
+        <source>Could not restore the keyboard shortcut setting.</source>
+        <translation>키보드 단축키 설정을 되돌리지 못했습니다.</translation>
     </message>
 </context>
 </TS>

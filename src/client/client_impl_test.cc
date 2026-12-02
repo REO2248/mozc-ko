@@ -620,6 +620,16 @@ TEST_F(ClientImplTest, SetConfig) {
   EXPECT_TRUE(client_->SetConfig(config));
 }
 
+TEST_F(ClientImplTest, SetConfigPropagatesServerWriteFailure) {
+  ASSERT_TRUE(SetupConnection(0));
+  commands::Output failure;
+  failure.set_error_code(commands::Output::SESSION_FAILURE);
+  SetMockOutput(failure);
+  config::Config config;
+  config.mutable_korean_config()->set_clear_history_token("clear");
+  EXPECT_FALSE(client_->SetConfig(config));
+}
+
 TEST_F(ClientImplTest, GetConfig) {
   const int mock_id = 0;
   EXPECT_TRUE(SetupConnection(mock_id));

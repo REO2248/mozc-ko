@@ -22,17 +22,19 @@ class KoreanSettingsPage : public QWidget {
  public:
   explicit KoreanSettingsPage(QWidget* parent);
 
-  void Load(const config::KoreanConfig& settings, bool incognito);
-  void Save(config::KoreanConfig* settings) const;
+  void Load(const config::KoreanConfig& settings,
+            config::Config::HistoryLearningLevel history_policy,
+            bool incognito);
+  void Save(const config::Config& initial, config::Config* config) const;
 
   QPushButton* clear_history_button() const { return clear_history_; }
-  bool incognito() const;
 
  private:
   QComboBox* layout_;
   QComboBox* order_;
   QComboBox* isolated_jamo_;
   QComboBox* commit_isolated_jamo_;
+  QComboBox* history_policy_;
   std::array<QComboBox*, 7> engine_switches_;
   std::array<QCheckBox*, 12> switches_;
   QCheckBox* incognito_;

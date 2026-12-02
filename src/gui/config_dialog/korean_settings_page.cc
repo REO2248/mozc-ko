@@ -3,6 +3,7 @@
 
 #include "gui/config_dialog/korean_settings_page.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -14,7 +15,9 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <utility>
 
+#include "config/korean_config.h"
 #include "hangul/layout.pb.h"
 #include "protocol/config.pb.h"
 
@@ -36,19 +39,19 @@ struct EngineSwitch {
   {QT_TRANSLATE_NOOP("KoreanSettingsPage", label), &Options::has_##field, \
    &Options::field, &Options::set_##field, &Options::clear_##field}
 constexpr std::array kEngineSwitches = {
-    EngineSwitch ENGINE_SWITCH("Move the final consonant to the next syllable",
+    EngineSwitch ENGINE_SWITCH("&Move the final consonant to the next syllable",
                                move_final),
-    EngineSwitch ENGINE_SWITCH("Double-tap for tense consonants",
+    EngineSwitch ENGINE_SWITCH("Double-&tap for tense consonants",
                                tense_by_double_stroke),
-    EngineSwitch ENGINE_SWITCH("Combine two keys into a compound final",
+    EngineSwitch ENGINE_SWITCH("Combine two keys into a compound &final",
                                compound_final_by_strokes),
-    EngineSwitch ENGINE_SWITCH("Combine two keys into a compound vowel",
+    EngineSwitch ENGINE_SWITCH("Combine two keys into a compound &vowel",
                                compound_vowel_by_strokes),
-    EngineSwitch ENGINE_SWITCH("Combine consonants without an initial (2-set)",
+    EngineSwitch ENGINE_SWITCH("Combine consonants without a&n initial (2-set)",
                                non_choseong_combine),
-    EngineSwitch ENGINE_SWITCH("Allow a final after a lone vowel (2-set)",
+    EngineSwitch ENGINE_SWITCH("Allow a final after a &lone vowel (2-set)",
                                lone_vowel_takes_final),
-    EngineSwitch ENGINE_SWITCH("Backspace deletes a whole syllable",
+    EngineSwitch ENGINE_SWITCH("&Backspace deletes a whole syllable",
                                backspace_by_syllable),
 };
 #undef ENGINE_SWITCH
@@ -99,6 +102,7 @@ QComboBox* AddChoice(QFormLayout* form, const QString& label,
 KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   auto* scroll = new QScrollArea(this);
   scroll->setWidgetResizable(true);
+  scroll->setFocusPolicy(Qt::NoFocus);
   scroll->setFrameShape(QFrame::NoFrame);
   auto* outer = new QVBoxLayout(this);
   outer->addWidget(scroll);
@@ -109,8 +113,9 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   auto* keyboard = new QGroupBox(tr("Keyboard"));
   auto* keyboard_form = new QFormLayout(keyboard);
   keyboard_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-  layout_ = AddChoice(keyboard_form, tr("Hangul layout"),
+  layout_ = AddChoice(keyboard_form, tr("H&angul layout"),
                       {tr("두벌식"), tr("세벌식 390"), tr("세벌식 최종")});
+  setFocusProxy(layout_);
   auto* keys = new QLabel(
       tr("한/영 switches Korean/English. 한자 opens Hanja conversion."));
   keys->setWordWrap(true);
@@ -121,15 +126,15 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   auto* engine_form = new QFormLayout(engine);
   engine_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
   const auto default_layout = tr("Layout default");
-  order_ = AddChoice(engine_form, tr("Jamo input order"),
+  order_ = AddChoice(engine_form, tr("&Jamo input order"),
                      {default_layout, tr("Initial, vowel, final"),
                       tr("Fill empty positions (모아치기)")});
   const auto compatibility = tr("Compatibility jamo (ㄱ)");
   const auto conjoining = tr("Conjoining jamo (with fillers)");
-  isolated_jamo_ = AddChoice(engine_form, tr("Standalone jamo while typing"),
+  isolated_jamo_ = AddChoice(engine_form, tr("Standalone jamo wh&ile typing"),
                              {default_layout, compatibility, conjoining});
   commit_isolated_jamo_ =
-      AddChoice(engine_form, tr("Standalone jamo on commit"),
+      AddChoice(engine_form, tr("Standalone jamo on &commit"),
                 {tr("Same as while typing"), compatibility, conjoining});
   for (size_t i = 0; i < kEngineSwitches.size(); ++i) {
     engine_switches_[i] = AddChoice(engine_form, tr(kEngineSwitches[i].label),
@@ -143,6 +148,18 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
 
   auto* history = new QGroupBox(tr("History and privacy"));
   auto* history_layout = new QVBoxLayout(history);
+  auto* history_form = new QFormLayout;
+  history_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  history_layout->addLayout(history_form);
+  history_policy_ = AddChoice(history_form, tr("&History policy"),
+                              {tr("Allow suggestions and learning"),
+                               tr("Read existing Hanja history only"),
+                               tr("Disable suggestions and history")});
+  auto* policy_help =
+      new QLabel(tr("The history policy and incognito mode take priority over "
+                    "the individual settings."));
+  policy_help->setWordWrap(true);
+  history_form->addRow(policy_help);
   sections->addWidget(history);
   for (size_t i = 0; i < kSettingSwitches.size(); ++i) {
     auto* checkbox = new QCheckBox(tr(kSettingSwitches[i].label));
@@ -160,9 +177,36 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   clear_history_ = new QPushButton(tr("Clear Korean history…"));
   history_layout->addWidget(clear_history_, 0, Qt::AlignLeft);
   sections->addStretch();
+  setTabOrder(layout_, switches_[0]);
+  setTabOrder(switches_[0], switches_[1]);
+  setTabOrder(switches_[1], order_);
+  setTabOrder(order_, isolated_jamo_);
+  setTabOrder(isolated_jamo_, commit_isolated_jamo_);
+  setTabOrder(commit_isolated_jamo_, engine_switches_.front());
+  for (size_t i = 1; i < engine_switches_.size(); ++i) {
+    setTabOrder(engine_switches_[i - 1], engine_switches_[i]);
+  }
+  setTabOrder(engine_switches_.back(), switches_[2]);
+  for (size_t i = 3; i < 10; ++i) {
+    setTabOrder(switches_[i - 1], switches_[i]);
+  }
+  setTabOrder(switches_[9], history_policy_);
+  setTabOrder(history_policy_, switches_[10]);
+  setTabOrder(switches_[10], switches_[11]);
+  setTabOrder(switches_[11], incognito_);
+  setTabOrder(incognito_, clear_history_);
+  // Scroll to the focused control during both forward and backward navigation.
+  connect(qApp, &QApplication::focusChanged, scroll,
+          [scroll, content](QWidget*, QWidget* focused) {
+            if (focused && content->isAncestorOf(focused)) {
+              scroll->ensureWidgetVisible(focused);
+            }
+          });
 }
 
-void KoreanSettingsPage::Load(const KoreanConfig& settings, bool incognito) {
+void KoreanSettingsPage::Load(
+    const KoreanConfig& settings,
+    config::Config::HistoryLearningLevel history_policy, bool incognito) {
   layout_->setCurrentIndex(settings.layout());
   const auto& options = settings.engine_options();
   order_->setCurrentIndex(options.order());
@@ -177,12 +221,14 @@ void KoreanSettingsPage::Load(const KoreanConfig& settings, bool incognito) {
     switches_[i]->setChecked((settings.*kSettingSwitches[i].get)());
   }
   incognito_->setChecked(incognito);
+  history_policy_->setCurrentIndex(history_policy);
 }
 
-void KoreanSettingsPage::Save(KoreanConfig* settings) const {
-  settings->set_layout(
-      static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
-  auto* options = settings->mutable_engine_options();
+void KoreanSettingsPage::Save(const config::Config& initial,
+                              config::Config* config) const {
+  KoreanConfig edited;
+  edited.set_layout(static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  auto* options = edited.mutable_engine_options();
   if (order_->currentIndex() == 0) {
     options->clear_order();
   } else {
@@ -210,10 +256,22 @@ void KoreanSettingsPage::Save(KoreanConfig* settings) const {
     }
   }
   for (size_t i = 0; i < kSettingSwitches.size(); ++i) {
-    (settings->*kSettingSwitches[i].set)(switches_[i]->isChecked());
+    (edited.*kSettingSwitches[i].set)(switches_[i]->isChecked());
+  }
+  auto settings = config->korean_config();
+  config::ApplyKoreanSettingsEdits(initial.korean_config(), edited, &settings);
+  if (settings.SerializeAsString() !=
+      config->korean_config().SerializeAsString()) {
+    *config->mutable_korean_config() = std::move(settings);
+  }
+  const auto history_policy = static_cast<config::Config::HistoryLearningLevel>(
+      history_policy_->currentIndex());
+  if (initial.history_learning_level() != history_policy) {
+    config->set_history_learning_level(history_policy);
+  }
+  if (initial.incognito_mode() != incognito_->isChecked()) {
+    config->set_incognito_mode(incognito_->isChecked());
   }
 }
-
-bool KoreanSettingsPage::incognito() const { return incognito_->isChecked(); }
 
 }  // namespace mozc::gui

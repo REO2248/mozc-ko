@@ -14,6 +14,39 @@
 
 namespace mozc::config {
 
+Config::HistoryLearningLevel KoreanHanjaHistoryLevel(const Config& config) {
+  return config.incognito_mode() || !config.korean_config().hanja_learning()
+             ? Config::NO_HISTORY
+             : config.history_learning_level();
+}
+
+void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
+                              const KoreanConfig& edited,
+                              KoreanConfig* settings) {
+#define COPY_IF_EDITED(field)              \
+  if (initial.field() != edited.field()) { \
+    settings->set_##field(edited.field()); \
+  }
+  COPY_IF_EDITED(layout)
+  COPY_IF_EDITED(right_alt_toggles)
+  COPY_IF_EDITED(right_ctrl_converts)
+  COPY_IF_EDITED(completion)
+  COPY_IF_EDITED(next_word)
+  COPY_IF_EDITED(typo)
+  COPY_IF_EDITED(number)
+  COPY_IF_EDITED(date)
+  COPY_IF_EDITED(emoji)
+  COPY_IF_EDITED(repair)
+  COPY_IF_EDITED(spacing)
+  COPY_IF_EDITED(learning)
+  COPY_IF_EDITED(hanja_learning)
+#undef COPY_IF_EDITED
+  if (initial.engine_options().SerializeAsString() !=
+      edited.engine_options().SerializeAsString()) {
+    *settings->mutable_engine_options() = edited.engine_options();
+  }
+}
+
 KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
                                         KoreanRegistryReader read) {
   KoreanConfig result = config;

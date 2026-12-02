@@ -90,6 +90,12 @@ struct KoreanContextState {
     hanja_visibility_token = 0;
   }
 
+  bool InvalidateHanjaHistory(bool allowed) {
+    if (session.HanjaHistoryIsCurrent(allowed)) return false;
+    CancelHanja();
+    return true;
+  }
+
   void ClearRecentHangul() {
     recent_hangul_range.reset();
     recent_hangul.clear();

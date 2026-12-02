@@ -17,6 +17,12 @@ using KoreanRegistryReader =
 
 KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
                                         KoreanRegistryReader read);
+Config::HistoryLearningLevel KoreanHanjaHistoryLevel(const Config& config);
+// Save only edited controls. The initial values include legacy defaults;
+// settings is the latest stored config and can still omit those fields.
+void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
+                              const KoreanConfig& edited,
+                              KoreanConfig* settings);
 
 #ifdef _WIN32
 std::optional<uint32_t> ReadKoreanRegistryDword(const wchar_t* name);

@@ -34,5 +34,9 @@ This is the reason we store `.qm` files but not automatically generate them.
 
 Open **Korean settings** from the mozc-ko input-mode menu. Apply saves settings to
 the shared Mozc config. Layout and composition settings take effect after the
-active composition or Hanja conversion ends. Legacy registry values provide
-defaults for fields that have never been saved in the dialog.
+active composition or Hanja conversion ends. Each registry-backed control
+inherits its registry value until the user changes that control and applies the
+change. After that, the saved config field takes precedence. Applying changes
+in the System tab leaves the registry fallbacks in place. History policy and
+incognito mode govern whether the individual candidate and history controls
+take effect.

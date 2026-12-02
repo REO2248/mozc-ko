@@ -998,12 +998,16 @@ class TipTextServiceImpl
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (menu_id == TipLangBarCallback::kClearHanjaHistory) {
       const HWND owner = ::GetFocus();
-      if (::MessageBoxW(owner, L"Clear Hanja selection history?", L"mozc-ko",
+      wchar_t message[256] = {};
+      ::LoadStringW(g_module, IDS_CONFIRM_CLEAR_HANJA_HISTORY, message,
+                    std::size(message));
+      if (::MessageBoxW(owner, message, L"mozc-ko",
                         MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) ==
               IDOK &&
           !hanja::History::Clear()) {
-        ::MessageBoxW(owner, L"Could not clear Hanja selection history.",
-                      L"mozc-ko", MB_OK | MB_ICONERROR);
+        ::LoadStringW(g_module, IDS_CLEAR_HANJA_HISTORY_FAILED, message,
+                      std::size(message));
+        ::MessageBoxW(owner, message, L"mozc-ko", MB_OK | MB_ICONERROR);
       }
       return S_OK;
     }
@@ -1654,6 +1658,8 @@ class TipTextServiceImpl
     bool update_ui = false;
     for (const auto& [context, wrapper] : private_context_map_) {
       update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
+      update_ui |= wrapper->get()->korean_state()->InvalidateHanjaHistory(
+          config::KoreanHanjaHistoryLevel(*settings) != config::Config::NO_HISTORY);
       if (!allowed) {
         wrapper->get()->korean_state()->CancelSuggestions();
         update_ui = true;

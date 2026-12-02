@@ -9,8 +9,8 @@
         <translation>キーボード</translation>
     </message>
     <message>
-        <source>Hangul layout</source>
-        <translation>ハングル配列</translation>
+        <source>H&amp;angul layout</source>
+        <translation>ハングル配列(&amp;A)</translation>
     </message>
     <message>
         <source>두벌식</source>
@@ -37,8 +37,8 @@
         <translation>配列の既定値</translation>
     </message>
     <message>
-        <source>Jamo input order</source>
-        <translation>字母の入力順</translation>
+        <source>&amp;Jamo input order</source>
+        <translation>字母の入力順(&amp;J)</translation>
     </message>
     <message>
         <source>Initial, vowel, final</source>
@@ -57,12 +57,12 @@
         <translation>結合字母（フィラー付き）</translation>
     </message>
     <message>
-        <source>Standalone jamo while typing</source>
-        <translation>入力中の単独字母の形式</translation>
+        <source>Standalone jamo wh&amp;ile typing</source>
+        <translation>入力中の単独字母の形式(&amp;I)</translation>
     </message>
     <message>
-        <source>Standalone jamo on commit</source>
-        <translation>確定時の単独字母の形式</translation>
+        <source>Standalone jamo on &amp;commit</source>
+        <translation>確定時の単独字母の形式(&amp;C)</translation>
     </message>
     <message>
         <source>Same as while typing</source>
@@ -77,32 +77,32 @@
         <translation>オン</translation>
     </message>
     <message>
-        <source>Move the final consonant to the next syllable</source>
-        <translation>終声を次の音節に移す（도깨비불）</translation>
+        <source>&amp;Move the final consonant to the next syllable</source>
+        <translation>終声を次の音節に移す（도깨비불）(&amp;M)</translation>
     </message>
     <message>
-        <source>Double-tap for tense consonants</source>
-        <translation>同じキーを2回押して濃音を入力</translation>
+        <source>Double-&amp;tap for tense consonants</source>
+        <translation>同じキーを2回押して濃音を入力(&amp;T)</translation>
     </message>
     <message>
-        <source>Combine two keys into a compound final</source>
-        <translation>2打鍵で複合終声を入力</translation>
+        <source>Combine two keys into a compound &amp;final</source>
+        <translation>2打鍵で複合終声を入力(&amp;F)</translation>
     </message>
     <message>
-        <source>Combine two keys into a compound vowel</source>
-        <translation>2打鍵で複合母音を入力</translation>
+        <source>Combine two keys into a compound &amp;vowel</source>
+        <translation>2打鍵で複合母音を入力(&amp;V)</translation>
     </message>
     <message>
-        <source>Combine consonants without an initial (2-set)</source>
-        <translation>初声のない子音を終声として結合（2ボル式）</translation>
+        <source>Combine consonants without a&amp;n initial (2-set)</source>
+        <translation>初声のない子音を終声として結合（2ボル式）(&amp;N)</translation>
     </message>
     <message>
-        <source>Allow a final after a lone vowel (2-set)</source>
-        <translation>単独の母音に終声を付ける（2ボル式）</translation>
+        <source>Allow a final after a &amp;lone vowel (2-set)</source>
+        <translation>単独の母音に終声を付ける（2ボル式）(&amp;L)</translation>
     </message>
     <message>
-        <source>Backspace deletes a whole syllable</source>
-        <translation>Backspace で音節全体を削除</translation>
+        <source>&amp;Backspace deletes a whole syllable</source>
+        <translation>Backspace で音節全体を削除(&amp;B)</translation>
     </message>
     <message>
         <source>Also use Right Alt to switch Korean/English</source>
@@ -193,18 +193,6 @@
         <translation>キーボード配列の切り替えキー（Ctrl+Shift）を無効にする</translation>
     </message>
     <message>
-        <source>Administration</source>
-        <translation>管理</translation>
-    </message>
-    <message>
-        <source>Dictionary preloading and UAC settings</source>
-        <translation>辞書の事前読み込みと UAC の設定</translation>
-    </message>
-    <message>
-        <source>Settings…</source>
-        <translation>設定…</translation>
-    </message>
-    <message>
         <source>mozc-ko Settings</source>
         <translation>mozc-ko の設定</translation>
     </message>
@@ -239,6 +227,30 @@
     <message>
         <source>Could not clear all Korean history.</source>
         <translation>韓国語の入力履歴の一部を消去できませんでした。</translation>
+    </message>
+    <message>
+        <source>&amp;History policy</source>
+        <translation>履歴ポリシー(&amp;H)</translation>
+    </message>
+    <message>
+        <source>Allow suggestions and learning</source>
+        <translation>候補と学習を許可</translation>
+    </message>
+    <message>
+        <source>Read existing Hanja history only</source>
+        <translation>既存の漢字履歴のみ使用</translation>
+    </message>
+    <message>
+        <source>Disable suggestions and history</source>
+        <translation>候補と履歴を無効にする</translation>
+    </message>
+    <message>
+        <source>The history policy and incognito mode take priority over the individual settings.</source>
+        <translation>履歴ポリシーとシークレットモードは個別の設定より優先されます。</translation>
+    </message>
+    <message>
+        <source>Could not restore the keyboard shortcut setting.</source>
+        <translation>キーボードショートカット設定を元に戻せませんでした。</translation>
     </message>
 </context>
 </TS>

@@ -47,8 +47,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "base/system_util.h"
@@ -316,8 +318,65 @@ bool WinUtil::SetIMEHotKeyDisabled(bool disabled) {
 
     result = key.DeleteValue(kIMEHotKeyEntryValue);
 
-    return (result == ERROR_SUCCESS || result != ERROR_FILE_NOT_FOUND);
+    return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
   }
+}
+
+WinUtil::HotKeyUpdateResult WinUtil::SetIMEHotKeyAndSave(
+    bool disabled, absl::FunctionRef<bool()> save_config) {
+  DWORD type = 0;
+  DWORD size = 0;
+  constexpr DWORD kFlags = RRF_RT_ANY | RRF_NOEXPAND;
+  LONG result = ::RegGetValueW(HKEY_CURRENT_USER, kIMEHotKeyEntryKey,
+                               kIMEHotKeyEntryValue, kFlags, &type,
+                               nullptr, &size);
+  const bool existed = result == ERROR_SUCCESS;
+  std::vector<BYTE> previous(size);
+  if (existed) {
+    result = ::RegGetValueW(HKEY_CURRENT_USER, kIMEHotKeyEntryKey,
+                            kIMEHotKeyEntryValue, kFlags, &type,
+                            previous.data(), &size);
+    if (result != ERROR_SUCCESS) return HotKeyUpdateResult::kFailed;
+  } else if (result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND) {
+    return HotKeyUpdateResult::kFailed;
+  }
+  const bool was_disabled =
+      existed && type == REG_SZ && size == sizeof(kIMEHotKeyEntryData) &&
+      std::memcmp(previous.data(), kIMEHotKeyEntryData, size) == 0;
+  if (was_disabled == disabled) {
+    return save_config() ? HotKeyUpdateResult::kSuccess
+                         : HotKeyUpdateResult::kFailed;
+  }
+  const auto write = [&] {
+    if (!disabled) {
+      return ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kIMEHotKeyEntryKey,
+                                  kIMEHotKeyEntryValue) == ERROR_SUCCESS;
+    }
+    ATL::CRegKey key;
+    return key.Create(HKEY_CURRENT_USER, kIMEHotKeyEntryKey, nullptr,
+                      REG_OPTION_NON_VOLATILE, KEY_SET_VALUE) ==
+               ERROR_SUCCESS &&
+           key.SetStringValue(kIMEHotKeyEntryValue, kIMEHotKeyEntryData) ==
+               ERROR_SUCCESS;
+  };
+  const auto restore = [&] {
+    return (existed ? ::RegSetKeyValueW(HKEY_CURRENT_USER, kIMEHotKeyEntryKey,
+                                        kIMEHotKeyEntryValue, type,
+                                        previous.data(), size)
+                    : ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kIMEHotKeyEntryKey,
+                                            kIMEHotKeyEntryValue)) ==
+           ERROR_SUCCESS;
+  };
+  return ApplyHotKeyChange(write, save_config, restore);
+}
+
+WinUtil::HotKeyUpdateResult WinUtil::ApplyHotKeyChange(
+    absl::FunctionRef<bool()> write_hotkey, absl::FunctionRef<bool()> save_config,
+    absl::FunctionRef<bool()> restore_hotkey) {
+  if (!write_hotkey()) return HotKeyUpdateResult::kFailed;
+  if (save_config()) return HotKeyUpdateResult::kSuccess;
+  return restore_hotkey() ? HotKeyUpdateResult::kFailed
+                          : HotKeyUpdateResult::kRollbackFailed;
 }
 
 void WinUtil::KeepJumpListUpToDate() {

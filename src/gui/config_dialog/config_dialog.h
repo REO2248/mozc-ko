@@ -95,6 +95,7 @@ class ConfigDialog : public QDialog, private Ui::ConfigDialog {
   bool UpdateKoreanSettings();
   void ClearKoreanHistory();
   KoreanSettingsPage* korean_settings_page_ = nullptr;
+  bool initial_hotkey_disabled_ = false;
 #endif
 
   std::unique_ptr<client::ClientInterface> client_;

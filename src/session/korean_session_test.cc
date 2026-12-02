@@ -542,7 +542,10 @@ TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
   EXPECT_EQ(session.candidate_reading(), "교");
 
   session.MarkHanjaPresented();
+  EXPECT_TRUE(session.HanjaHistoryIsCurrent(true));
+  EXPECT_FALSE(session.HanjaHistoryIsCurrent(false));
   ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_FALSE(session.HanjaHistoryIsCurrent(true));
   EXPECT_TRUE(session.DiscardStaleHanja());
   EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
   EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());

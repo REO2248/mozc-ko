@@ -32,6 +32,8 @@
 
 #include <cstdint>
 
+#include "absl/functional/function_ref.h"
+
 namespace mozc {
 namespace gui {
 
@@ -61,9 +63,20 @@ class WinUtil {
   //  Default setting is used.
   static bool SetIMEHotKeyDisabled(bool disabled);
 
+  enum class HotKeyUpdateResult { kSuccess, kFailed, kRollbackFailed };
+  static HotKeyUpdateResult SetIMEHotKeyAndSave(
+      bool disabled, absl::FunctionRef<bool()> save_config);
+
   // This method keeps JumpList to be up-to-date on Windows 7.
   // Does nothing on any other platform.
   static void KeepJumpListUpToDate();
+
+ private:
+  friend struct WinUtilTestPeer;
+  static HotKeyUpdateResult ApplyHotKeyChange(
+      absl::FunctionRef<bool()> write_hotkey,
+      absl::FunctionRef<bool()> save_config,
+      absl::FunctionRef<bool()> restore_hotkey);
 };
 }  // namespace gui
 }  // namespace mozc
