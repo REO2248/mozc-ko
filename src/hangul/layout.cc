@@ -29,6 +29,7 @@
 
 #include "hangul/layout.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,19 +52,28 @@
 namespace mozc::hangul {
 namespace {
 
-#include "hangul/layouts/dubeolsik.inc"
-#include "hangul/layouts/sebeolsik_390.inc"
-#include "hangul/layouts/sebeolsik_final.inc"
+#include "hangul/data/automaton_dubeolsik.inc"
+#include "hangul/data/automaton_sebeolsik.inc"
+#include "hangul/data/keymap_dubeolsik.inc"
+#include "hangul/data/keymap_sebeolsik_390.inc"
+#include "hangul/data/keymap_sebeolsik_final.inc"
 
 struct Builtin {
+  DataKind kind;
   std::string_view id;
   std::string_view text;
 };
 constexpr Builtin kBuiltins[] = {
-    {"dubeolsik", kDubeolsikLayout},
-    {"sebeolsik-390", kSebeolsik390Layout},
-    {"sebeolsik-final", kSebeolsikFinalLayout},
+    {DataKind::kKeymap, "dubeolsik", kKeymapDubeolsik},
+    {DataKind::kKeymap, "sebeolsik-390", kKeymapSebeolsik390},
+    {DataKind::kKeymap, "sebeolsik-final", kKeymapSebeolsikFinal},
+    {DataKind::kAutomaton, "dubeolsik", kAutomatonDubeolsik},
+    {DataKind::kAutomaton, "sebeolsik", kAutomatonSebeolsik},
 };
+
+std::string_view KindName(DataKind kind) {
+  return kind == DataKind::kKeymap ? "keymap" : "automaton";
+}
 
 constexpr int kMaxBaseDepth = 16;
 
@@ -126,9 +136,10 @@ absl::StatusOr<KeyOutput> CompileOutput(std::string_view when,
 
 // Applies one file on top of `layout`: entries defined in `proto` replace
 // inherited ones; duplicates within `proto` are errors.
-absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
+absl::Status ApplyKeymap(const Keymap& proto, CompiledLayout* layout) {
   if (proto.has_id()) layout->id = proto.id();
   if (proto.has_name()) layout->name = proto.name();
+  if (proto.has_automaton()) layout->automaton_id = proto.automaton();
 
   absl::flat_hash_set<uint32_t> seen_keys;
   for (const Key& key : proto.key()) {
@@ -170,6 +181,10 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
     }
     layout->keys[packed] = std::move(outputs);
   }
+  return absl::OkStatus();
+}
+
+absl::Status ApplyAutomaton(const Automaton& proto, CompiledLayout* layout) {
 
   absl::flat_hash_map<std::pair<char32_t, char32_t>, std::vector<CombineRule>>
       combine;
@@ -194,12 +209,12 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
     // Rules for one pair are tried in order; one after an unconditional rule
     // could never apply.
     if (!rules.empty() && rules.back().unconditional &&
-        !rules.back().double_stroke) {
+        rules.back().group == Combine::ALWAYS) {
       return absl::InvalidArgumentError(
           absl::StrCat(where, ": unreachable (pair already has a rule without "
                               "`when`)"));
     }
-    rules.push_back({*std::move(when), *r, !c.has_when(), c.double_stroke()});
+    rules.push_back({*std::move(when), *r, !c.has_when(), c.group()});
   }
   for (auto& [pair, rules] : combine) layout->combine[pair] = std::move(rules);
 
@@ -219,12 +234,12 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
   }
 
   layout->options.MergeFrom(proto.options());
-  layout->tests.assign(proto.test().begin(), proto.test().end());
   return absl::OkStatus();
 }
 
-absl::StatusOr<Layout> ParseText(std::string_view text) {
-  Layout proto;
+template <typename T>
+absl::StatusOr<T> ParseText(std::string_view text) {
+  T proto;
   Collector collector;
   google::protobuf::TextFormat::Parser parser;
   parser.RecordErrorsTo(&collector);
@@ -234,31 +249,19 @@ absl::StatusOr<Layout> ParseText(std::string_view text) {
   return proto;
 }
 
-}  // namespace
-
-std::vector<std::string> BuiltinLayoutIds() {
-  std::vector<std::string> ids;
-  for (const Builtin& b : kBuiltins) ids.emplace_back(b.id);
-  return ids;
+DataResolver OrBuiltin(const DataResolver& resolver) {
+  return resolver ? resolver : DataResolver(BuiltinText);
 }
 
-std::optional<std::string> BuiltinLayoutText(std::string_view id) {
-  for (const Builtin& b : kBuiltins) {
-    if (b.id == id) return std::string(b.text);
-  }
-  return std::nullopt;
-}
-
-absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
-    std::string_view textproto, const LayoutResolver& resolver) {
-  const LayoutResolver& resolve =
-      resolver ? resolver : LayoutResolver(BuiltinLayoutText);
-  // Collect the chain: this file, its base, the base's base, ...
-  std::vector<Layout> chain;
+// Parses `text` and its `base` chain; returns the files base-most first.
+template <typename T>
+absl::StatusOr<std::vector<T>> LoadChain(std::string_view text, DataKind kind,
+                                         const DataResolver& resolve) {
+  std::vector<T> chain;
   absl::flat_hash_set<std::string> visited;
-  std::string text(textproto);
+  std::string current(text);
   while (true) {
-    absl::StatusOr<Layout> proto = ParseText(text);
+    absl::StatusOr<T> proto = ParseText<T>(current);
     if (!proto.ok()) {
       return chain.empty()
                  ? proto.status()
@@ -279,28 +282,101 @@ absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
       return absl::InvalidArgumentError(
           absl::StrCat("base loop at \"", base, "\""));
     }
-    std::optional<std::string> base_text = resolve(base);
+    std::optional<std::string> base_text = resolve(kind, base);
     if (!base_text.has_value()) {
-      return absl::NotFoundError(absl::StrCat("unknown base \"", base, "\""));
+      return absl::NotFoundError(
+          absl::StrCat("unknown base ", KindName(kind), " \"", base, "\""));
     }
-    text = *std::move(base_text);
+    current = *std::move(base_text);
   }
+  std::reverse(chain.begin(), chain.end());
+  return chain;
+}
+
+}  // namespace
+
+bool RuleActive(const CombineRule& rule, const Options& options) {
+  switch (rule.group) {
+    case Combine::TENSE_BY_DOUBLE_STROKE:
+      return options.tense_by_double_stroke();
+    case Combine::COMPOUND_FINAL_BY_STROKES:
+      return options.compound_final_by_strokes();
+    case Combine::COMPOUND_VOWEL_BY_STROKES:
+      return options.compound_vowel_by_strokes();
+    default:
+      return true;
+  }
+}
+
+std::vector<std::string> BuiltinIds(DataKind kind) {
+  std::vector<std::string> ids;
+  for (const Builtin& b : kBuiltins) {
+    if (b.kind == kind) ids.emplace_back(b.id);
+  }
+  return ids;
+}
+
+std::optional<std::string> BuiltinText(DataKind kind, std::string_view id) {
+  for (const Builtin& b : kBuiltins) {
+    if (b.kind == kind && b.id == id) return std::string(b.text);
+  }
+  return std::nullopt;
+}
+
+absl::StatusOr<Keymap> ParseKeymap(std::string_view text) {
+  return ParseText<Keymap>(text);
+}
+
+absl::StatusOr<Automaton> ParseAutomaton(std::string_view text) {
+  return ParseText<Automaton>(text);
+}
+
+absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
+    std::string_view keymap_text, const DataResolver& resolver,
+    std::string_view automaton_id) {
+  const DataResolver resolve = OrBuiltin(resolver);
   auto layout = std::make_shared<CompiledLayout>();
-  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    if (absl::Status s = ApplyFile(*it, layout.get()); !s.ok()) {
-      return Annotate(s, it->has_id() ? it->id() : "layout");
+  absl::StatusOr<std::vector<Keymap>> keymaps =
+      LoadChain<Keymap>(keymap_text, DataKind::kKeymap, resolve);
+  if (!keymaps.ok()) return Annotate(keymaps.status(), "keymap");
+  for (const Keymap& k : *keymaps) {
+    if (absl::Status s = ApplyKeymap(k, layout.get()); !s.ok()) {
+      return Annotate(s, absl::StrCat("keymap ", k.id()));
+    }
+  }
+  if (!automaton_id.empty()) layout->automaton_id = automaton_id;
+  if (layout->automaton_id.empty()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("keymap ", layout->id, " names no automaton"));
+  }
+  std::optional<std::string> text =
+      resolve(DataKind::kAutomaton, layout->automaton_id);
+  if (!text.has_value()) {
+    return absl::NotFoundError(
+        absl::StrCat("unknown automaton \"", layout->automaton_id, "\""));
+  }
+  absl::StatusOr<std::vector<Automaton>> automata =
+      LoadChain<Automaton>(*text, DataKind::kAutomaton, resolve);
+  if (!automata.ok()) {
+    return Annotate(automata.status(),
+                    absl::StrCat("automaton ", layout->automaton_id));
+  }
+  for (const Automaton& a : *automata) {
+    if (absl::Status s = ApplyAutomaton(a, layout.get()); !s.ok()) {
+      return Annotate(s, absl::StrCat("automaton ", a.id()));
     }
   }
   return layout;
 }
 
 absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadBuiltinLayout(
-    std::string_view id) {
-  std::optional<std::string> text = BuiltinLayoutText(id);
+    std::string_view keymap_id, std::string_view automaton_id) {
+  std::optional<std::string> text = BuiltinText(DataKind::kKeymap, keymap_id);
   if (!text.has_value()) {
-    return absl::NotFoundError(absl::StrCat("no built-in layout \"", id, "\""));
+    return absl::NotFoundError(
+        absl::StrCat("no built-in keymap \"", keymap_id, "\""));
   }
-  return LoadLayout(*text);
+  return LoadLayout(*text, nullptr, automaton_id);
 }
 
 }  // namespace mozc::hangul

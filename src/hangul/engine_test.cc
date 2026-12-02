@@ -30,6 +30,7 @@
 #include "hangul/engine.h"
 
 #include <cstddef>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -49,23 +50,49 @@
 namespace mozc::hangul {
 namespace {
 
-#include "hangul/testdata/condition_demo.inc"
-#include "hangul/testdata/dubeolsik_yeonta.inc"
-#include "hangul/testdata/old_hangul_demo.inc"
-#include "hangul/testdata/sebeolsik_390_moa.inc"
+#include "hangul/testdata/automaton_condition_demo.inc"
+#include "hangul/testdata/automaton_old_hangul_demo.inc"
+#include "hangul/testdata/keymap_condition_demo.inc"
+#include "hangul/testdata/keymap_old_hangul_demo.inc"
 
-std::shared_ptr<const CompiledLayout> Builtin(std::string_view id) {
-  auto layout = LoadBuiltinLayout(id);
+struct TestFile {
+  DataKind kind;
+  std::string_view id;
+  std::string_view text;
+};
+constexpr TestFile kTestFiles[] = {
+    {DataKind::kKeymap, "old-hangul-demo", kKeymapOldHangul},
+    {DataKind::kAutomaton, "old-hangul-demo", kAutomatonOldHangul},
+    {DataKind::kKeymap, "condition-demo", kKeymapCondition},
+    {DataKind::kAutomaton, "condition-demo", kAutomatonCondition},
+};
+
+// Built-ins plus the files in testdata/.
+std::optional<std::string> Resolve(DataKind kind, std::string_view id) {
+  for (const TestFile& f : kTestFiles) {
+    if (f.kind == kind && f.id == id) return std::string(f.text);
+  }
+  return BuiltinText(kind, id);
+}
+
+std::shared_ptr<const CompiledLayout> Builtin(std::string_view keymap,
+                                              std::string_view automaton = "") {
+  auto layout = LoadBuiltinLayout(keymap, automaton);
   EXPECT_TRUE(layout.ok()) << layout.status();
   return *layout;
 }
 
+// Every built-in keymap on every built-in automaton, and the test keymaps.
 std::vector<std::shared_ptr<const CompiledLayout>> AllLayouts() {
   std::vector<std::shared_ptr<const CompiledLayout>> all;
-  for (const std::string& id : BuiltinLayoutIds()) all.push_back(Builtin(id));
-  for (std::string_view text : {kYeontaLayout, kMoaLayout, kOldHangulLayout,
-                                kConditionLayout}) {
-    auto layout = LoadLayout(text);
+  for (const std::string& k : BuiltinIds(DataKind::kKeymap)) {
+    for (const std::string& a : BuiltinIds(DataKind::kAutomaton)) {
+      all.push_back(Builtin(k, a));
+    }
+  }
+  for (const TestFile& f : kTestFiles) {
+    if (f.kind != DataKind::kKeymap) continue;
+    auto layout = LoadLayout(f.text, Resolve);
     EXPECT_TRUE(layout.ok()) << layout.status();
     if (layout.ok()) all.push_back(*layout);
   }
@@ -95,15 +122,53 @@ std::string Type(Engine& e, std::u32string_view keys, std::string* commit) {
 // ---------------------------------------------------------------------------
 // Data-driven cases carried by the layout files.
 
-TEST(EngineTest, LayoutFileCases) {
+TEST(EngineTest, DataFileCases) {
   int cases = 0;
-  for (const auto& layout : AllLayouts()) {
-    for (const std::string& failure : RunLayoutTests(layout)) {
+  auto run = [&](DataKind kind, std::string_view text) {
+    int n = 0;
+    for (const std::string& failure : RunFileTests(kind, text, Resolve, &n)) {
       ADD_FAILURE() << failure;
     }
-    cases += layout->tests.size();
+    EXPECT_GT(n, 0);
+    cases += n;
+  };
+  for (DataKind kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
+    for (const std::string& id : BuiltinIds(kind)) {
+      run(kind, *BuiltinText(kind, id));
+    }
   }
-  EXPECT_GE(cases, 50);
+  for (const TestFile& f : kTestFiles) {
+    if (f.kind == DataKind::kKeymap) run(f.kind, f.text);
+  }
+  EXPECT_GE(cases, 100);
+  std::cout << "data file cases: " << cases << std::endl;
+}
+
+TEST(EngineTest, AutomatonCaseNeedsKeymap) {
+  const std::vector<std::string> f = RunFileTests(
+      DataKind::kAutomaton,
+      R"(id: "x" test { name: "no keymap" keys: "r" expect: "–｜ㄱ" })");
+  ASSERT_EQ(f.size(), 1);
+  EXPECT_NE(f[0].find("unknown keymap"), std::string::npos) << f[0];
+}
+
+TEST(EngineTest, UserOptionsOverrideAutomatonDefaults) {
+  Options user;
+  user.set_move_final(false);
+  Engine e(Builtin("dubeolsik"), user);
+  EXPECT_FALSE(e.options().move_final());
+  EXPECT_EQ(e.options().order(), Options::STRICT);  // automaton default kept
+  std::string commit;
+  EXPECT_EQ(Type(e, U"rksk", &commit), "ㅏ");
+  EXPECT_EQ(commit, "간");
+  // SetOptions applies from the next key and keeps the composition.
+  e.Reset();
+  commit.clear();
+  Type(e, U"rks", &commit);
+  e.SetOptions(Options());
+  EXPECT_TRUE(e.options().move_final());
+  EXPECT_EQ(Type(e, U"k", &commit), "나");
+  EXPECT_EQ(commit, "가");
 }
 
 TEST(EngineTest, RunnerReportsMismatch) {
@@ -234,11 +299,18 @@ TEST(EngineTest, DubeolsikDoubleFinalKeepsFirstPart) {
 }
 
 TEST(EngineTest, SplitRuleMovesPartOfOneKeyFinal) {
-  // 최종 with 도깨비불 and a split rule for its one-key ㄺ.
-  const auto l = LoadLayout(R"(
-    base: "sebeolsik-final"
-    options { move_final: true }
-    split { jamo: "Tㄺ" keep: "Tㄹ" move: "Lㄱ" })");
+  // 최종 on a 세벌식 automaton with 도깨비불 and a split rule for one-key ㄺ.
+  const DataResolver resolver =
+      [](DataKind kind, std::string_view id) -> std::optional<std::string> {
+    if (kind == DataKind::kAutomaton && id == "split") {
+      return R"(id: "split" base: "sebeolsik"
+                options { move_final: true }
+                split { jamo: "Tㄺ" keep: "Tㄹ" move: "Lㄱ" })";
+    }
+    return BuiltinText(kind, id);
+  };
+  const auto l = LoadLayout(*BuiltinText(DataKind::kKeymap, "sebeolsik-final"),
+                            resolver, "split");
   ASSERT_TRUE(l.ok()) << l.status();
   Engine e(*l);
   std::string commit;
@@ -252,10 +324,9 @@ TEST(EngineTest, SplitRuleMovesPartOfOneKeyFinal) {
 }
 
 TEST(EngineTest, ConjoiningIsolatedJamoOption) {
-  const auto l = LoadLayout(R"(
-    base: "dubeolsik" options { isolated_jamo: CONJOINING })");
-  ASSERT_TRUE(l.ok());
-  Engine e(*l);
+  Options user;
+  user.set_isolated_jamo(Options::CONJOINING);
+  Engine e(Builtin("dubeolsik"), user);
   EXPECT_EQ(Press(e, U'r').preedit, "ᄀᅠ");
   EXPECT_EQ(Press(e, U'k').preedit, "가");
   e.Reset();
@@ -298,13 +369,18 @@ std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
     const auto a = singles.find({r, pair.first});
     const auto b = singles.find({r, pair.second});
     if (a == singles.end() || b == singles.end()) continue;
-    add(r, rules[0].result, a->second + b->second);
+    for (const CombineRule& rule : rules) {
+      if (RuleActive(rule, layout.options)) {
+        add(r, rule.result, a->second + b->second);
+        break;
+      }
+    }
   }
   return out;
 }
 
 TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
-  for (const std::string& id : BuiltinLayoutIds()) {
+  for (const std::string& id : BuiltinIds(DataKind::kKeymap)) {
     const auto layout = Builtin(id);
     const auto keys = JamoKeys(*layout);
     Engine e(layout);
@@ -343,6 +419,22 @@ TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
 // Random key sequences: no crash, valid UTF-8 / Unicode, bounded preedit, and
 // Backspace always gets back to empty.
 
+// Random user settings, so every switch combination gets fuzzed.
+Options RandomOptions(absl::BitGen& gen) {
+  Options o;
+  auto coin = [&] { return absl::Bernoulli(gen, 0.5); };
+  if (coin()) o.set_order(coin() ? Options::FILL : Options::STRICT);
+  if (coin()) o.set_move_final(coin());
+  if (coin()) o.set_isolated_jamo(coin() ? Options::CONJOINING : Options::COMPAT);
+  if (coin()) o.set_tense_by_double_stroke(coin());
+  if (coin()) o.set_compound_final_by_strokes(coin());
+  if (coin()) o.set_compound_vowel_by_strokes(coin());
+  if (coin()) o.set_non_choseong_combine(coin());
+  if (coin()) o.set_lone_vowel_takes_final(coin());
+  if (coin()) o.set_backspace_by_syllable(coin());
+  return o;
+}
+
 TEST(EngineTest, RandomSequences) {
   absl::BitGen gen;
   for (const auto& layout : AllLayouts()) {
@@ -354,7 +446,7 @@ TEST(EngineTest, RandomSequences) {
     }
     pool.push_back({"NoSuchKey", 0});
     for (int run = 0; run < 3000; ++run) {
-      Engine e(layout);
+      Engine e(layout, RandomOptions(gen));
       const int len = absl::Uniform(gen, 1, 40);
       std::string trace;
       for (int i = 0; i < len; ++i) {

@@ -103,7 +103,8 @@ absl::StatusOr<std::string> ExpandExpectation(std::string_view text) {
 
 std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
                         const TestCase& test) {
-  const std::string name = absl::StrCat(layout->id, " / ", test.name());
+  const std::string name =
+      absl::StrCat(layout->id, "+", layout->automaton_id, " / ", test.name());
   const std::vector<std::string_view> keys =
       absl::StrSplit(test.keys(), ' ', absl::SkipEmpty());
   const std::vector<std::string_view> steps =
@@ -170,11 +171,54 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
                       "\n  actual:   ", absl::StrJoin(actual, sep));
 }
 
-std::vector<std::string> RunLayoutTests(
-    std::shared_ptr<const CompiledLayout> layout) {
+std::vector<std::string> RunFileTests(DataKind kind, std::string_view text,
+                                      const DataResolver& resolver,
+                                      int* count) {
+  const DataResolver builtin = resolver ? resolver : DataResolver(BuiltinText);
   std::vector<std::string> failures;
-  for (const TestCase& t : layout->tests) {
-    if (std::string f = RunTestCase(layout, t); !f.empty()) {
+  std::vector<TestCase> tests;
+  std::string own_id;
+  if (kind == DataKind::kKeymap) {
+    absl::StatusOr<Keymap> k = ParseKeymap(text);
+    if (!k.ok()) return {std::string(k.status().message())};
+    tests.assign(k->test().begin(), k->test().end());
+  } else {
+    absl::StatusOr<Automaton> a = ParseAutomaton(text);
+    if (!a.ok()) return {std::string(a.status().message())};
+    tests.assign(a->test().begin(), a->test().end());
+    own_id = a->id();
+  }
+  // An automaton file under test resolves to itself, even if not installed.
+  const DataResolver resolve =
+      [&](DataKind k, std::string_view id) -> std::optional<std::string> {
+    if (k == DataKind::kAutomaton && !own_id.empty() && id == own_id) {
+      return std::string(text);
+    }
+    return builtin(k, id);
+  };
+  if (count != nullptr) *count = static_cast<int>(tests.size());
+  for (const TestCase& t : tests) {
+    std::string keymap_text;
+    std::string automaton = t.automaton();
+    if (kind == DataKind::kKeymap) {
+      keymap_text = std::string(text);
+    } else {
+      std::optional<std::string> k = resolve(DataKind::kKeymap, t.keymap());
+      if (!t.has_keymap() || !k.has_value()) {
+        failures.push_back(absl::StrCat(t.name(), ": unknown keymap \"",
+                                        t.keymap(), "\""));
+        continue;
+      }
+      keymap_text = *std::move(k);
+      automaton = own_id;
+    }
+    absl::StatusOr<std::shared_ptr<const CompiledLayout>> layout =
+        LoadLayout(keymap_text, resolve, automaton);
+    if (!layout.ok()) {
+      failures.push_back(absl::StrCat(t.name(), ": ", layout.status().message()));
+      continue;
+    }
+    if (std::string f = RunTestCase(*layout, t); !f.empty()) {
       failures.push_back(std::move(f));
     }
   }

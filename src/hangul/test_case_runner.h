@@ -27,8 +27,8 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-// Runs the keystroke -> expected output cases carried by a layout file
-// (Layout.test). Lives in the library so a tool can check user layouts too.
+// Runs the keystroke -> expected output cases carried by keymap and
+// automaton files. Lives in the library so a tool can check user files too.
 
 #ifndef MOZC_HANGUL_TEST_CASE_RUNNER_H_
 #define MOZC_HANGUL_TEST_CASE_RUNNER_H_
@@ -52,9 +52,13 @@ absl::StatusOr<std::string> ExpandExpectation(std::string_view text);
 std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
                         const TestCase& test);
 
-// Runs every case of `layout`; returns one message per failing case.
-std::vector<std::string> RunLayoutTests(
-    std::shared_ptr<const CompiledLayout> layout);
+// Runs every case written in one keymap or automaton file. A keymap case
+// runs on the keymap's automaton or the one the case names; an automaton case
+// runs on the keymap it names. Returns one message per failing case (or per
+// file that does not load); `count`, if given, receives the number of cases.
+std::vector<std::string> RunFileTests(DataKind kind, std::string_view text,
+                                      const DataResolver& resolver = nullptr,
+                                      int* count = nullptr);
 
 }  // namespace mozc::hangul
 

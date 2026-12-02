@@ -1,19 +1,14 @@
 # proto-file: hangul/layout.proto
-# proto-message: mozc.hangul.Layout
+# proto-message: mozc.hangul.Keymap
 #
 # 두벌식 (KS X 5002): the 26 standard keys plus the 7 commonly used Shift
 # keys (ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ). Consonants are "C" (initial or final, chosen
-# by the engine); a final moves to the next syllable before a vowel
-# (도깨비불). Keys not listed (digits, symbols) pass through to the host.
+# by the automaton). Keys not listed (digits, symbols) pass through to the
+# host.
 
 id: "dubeolsik"
 name: "두벌식 (KS X 5002)"
-
-options {
-  order: STRICT
-  move_final: true
-  isolated_jamo: COMPAT
-}
+automaton: "dubeolsik"
 
 # --- Unshifted -------------------------------------------------------------
 key { key: "KeyQ" jamo: "Cㅂ" }
@@ -70,30 +65,6 @@ key { key: "Shift+KeyV" jamo: "Cㅍ" }
 key { key: "Shift+KeyB" jamo: "Vㅠ" }
 key { key: "Shift+KeyN" jamo: "Vㅜ" }
 key { key: "Shift+KeyM" jamo: "Vㅡ" }
-
-# --- Two-key medials -------------------------------------------------------
-combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
-combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" }
-combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" }
-combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" }
-combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" }
-combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" }
-combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" }
-
-# --- 겹받침 (double finals) -------------------------------------------------
-# No ㄱ+ㄱ / ㅅ+ㅅ: ㄲ ㅆ are Shift keys (see testdata/dubeolsik_yeonta for
-# the "double tap" variant).
-combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄳ" }
-combine { a: "Tㄴ" b: "Tㅈ" result: "Tㄵ" }
-combine { a: "Tㄴ" b: "Tㅎ" result: "Tㄶ" }
-combine { a: "Tㄹ" b: "Tㄱ" result: "Tㄺ" }
-combine { a: "Tㄹ" b: "Tㅁ" result: "Tㄻ" }
-combine { a: "Tㄹ" b: "Tㅂ" result: "Tㄼ" }
-combine { a: "Tㄹ" b: "Tㅅ" result: "Tㄽ" }
-combine { a: "Tㄹ" b: "Tㅌ" result: "Tㄾ" }
-combine { a: "Tㄹ" b: "Tㅍ" result: "Tㄿ" }
-combine { a: "Tㄹ" b: "Tㅎ" result: "Tㅀ" }
-combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" }
 
 # --- Cases (keys -> commit｜preedit after each key) -------------------------
 test { name: "re-syllabify simple final"
@@ -162,3 +133,10 @@ test { name: "unmapped key commits first"
 test { name: "backspace inside a double final"
        keys: "e k f r BS BS"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달 → –｜다" }
+test { name: "the same keymap on the 세벌식 automaton (no 도깨비불)"
+       automaton: "sebeolsik"
+       keys: "r k s k"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 간｜ㅏ" }
+test { name: "physical key names work as well as the US legend"
+       keys: "KeyR Shift+KeyO IntlRo"
+       expect: "–｜ㄱ → –｜걔 → 걔｜–" }

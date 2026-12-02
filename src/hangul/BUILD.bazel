@@ -49,22 +49,24 @@ cc_proto_library(
 )
 
 exports_files(glob([
-    "layouts/*.textproto",
+    "data/*.textproto",
     "testdata/*.textproto",
 ]))
 
 [
     mozc_embed_file(
         name = "gen_" + name,
-        srcs = ["layouts/" + name + ".textproto"],
-        out = "layouts/" + name + ".inc",
+        srcs = ["data/" + name + ".textproto"],
+        out = "data/" + name + ".inc",
         as_string_view = True,
         var_name = var,
     )
     for name, var in [
-        ("dubeolsik", "kDubeolsikLayout"),
-        ("sebeolsik_390", "kSebeolsik390Layout"),
-        ("sebeolsik_final", "kSebeolsikFinalLayout"),
+        ("keymap_dubeolsik", "kKeymapDubeolsik"),
+        ("keymap_sebeolsik_390", "kKeymapSebeolsik390"),
+        ("keymap_sebeolsik_final", "kKeymapSebeolsikFinal"),
+        ("automaton_dubeolsik", "kAutomatonDubeolsik"),
+        ("automaton_sebeolsik", "kAutomatonSebeolsik"),
     ]
 ]
 
@@ -78,10 +80,10 @@ exports_files(glob([
         var_name = var,
     )
     for name, var in [
-        ("dubeolsik_yeonta", "kYeontaLayout"),
-        ("sebeolsik_390_moa", "kMoaLayout"),
-        ("old_hangul_demo", "kOldHangulLayout"),
-        ("condition_demo", "kConditionLayout"),
+        ("keymap_old_hangul_demo", "kKeymapOldHangul"),
+        ("automaton_old_hangul_demo", "kAutomatonOldHangul"),
+        ("keymap_condition_demo", "kKeymapCondition"),
+        ("automaton_condition_demo", "kAutomatonCondition"),
     ]
 ]
 
@@ -119,9 +121,11 @@ mozc_cc_library(
     name = "layout",
     srcs = [
         "layout.cc",
-        ":gen_dubeolsik",
-        ":gen_sebeolsik_390",
-        ":gen_sebeolsik_final",
+        ":gen_automaton_dubeolsik",
+        ":gen_automaton_sebeolsik",
+        ":gen_keymap_dubeolsik",
+        ":gen_keymap_sebeolsik_390",
+        ":gen_keymap_sebeolsik_final",
     ],
     hdrs = ["layout.h"],
     deps = [
@@ -206,10 +210,10 @@ mozc_cc_test(
     size = "small",
     srcs = [
         "engine_test.cc",
-        ":gen_condition_demo",
-        ":gen_dubeolsik_yeonta",
-        ":gen_old_hangul_demo",
-        ":gen_sebeolsik_390_moa",
+        ":gen_automaton_condition_demo",
+        ":gen_automaton_old_hangul_demo",
+        ":gen_keymap_condition_demo",
+        ":gen_keymap_old_hangul_demo",
     ],
     deps = [
         ":engine",

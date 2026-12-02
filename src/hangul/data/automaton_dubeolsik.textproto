@@ -1,0 +1,147 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+#
+# Automaton for 두벌식 keymaps: shared consonants ("C" keys), finals move
+# to the next syllable before a medial (도깨비불). Defaults match libhangul's
+# "2" keyboard except non_choseong_combine (see docs).
+
+id: "dubeolsik"
+name: "두벌식"
+
+options {
+  order: STRICT
+  move_final: true
+  isolated_jamo: COMPAT
+  tense_by_double_stroke: false
+  compound_final_by_strokes: true
+  compound_vowel_by_strokes: true
+  non_choseong_combine: false
+  lone_vowel_takes_final: false
+  backspace_by_syllable: false
+}
+
+# --- 복모음 -----------------------------------------------------------------
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" group: COMPOUND_VOWEL_BY_STROKES }
+
+# --- 겹받침 -----------------------------------------------------------------
+combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄳ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄴ" b: "Tㅈ" result: "Tㄵ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄴ" b: "Tㅎ" result: "Tㄶ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㄱ" result: "Tㄺ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅁ" result: "Tㄻ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅂ" result: "Tㄼ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅅ" result: "Tㄽ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅌ" result: "Tㄾ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅍ" result: "Tㄿ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㅎ" result: "Tㅀ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" group: COMPOUND_FINAL_BY_STROKES }
+
+# --- 연타 (off by default: ㄲ ㄸ ㅃ ㅆ ㅉ are Shift keys) ---------------------
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" group: TENSE_BY_DOUBLE_STROKE }
+
+# --- Switch cases (each switch off = default, then on) ---------------------
+test { name: "order STRICT: medial then consonant commits"
+       keymap: "dubeolsik"
+       keys: "k r"
+       expect: "–｜ㅏ → ㅏ｜ㄱ" }
+test { name: "order FILL (모아치기): consonant joins a lone medial"
+       keymap: "dubeolsik" options { order: FILL }
+       keys: "k r s"
+       expect: "–｜ㅏ → –｜가 → –｜간" }
+test { name: "move_final on (default)"
+       keymap: "dubeolsik"
+       keys: "r k s k"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 가｜나" }
+test { name: "move_final off"
+       keymap: "dubeolsik" options { move_final: false }
+       keys: "r k s k"
+       expect: "–｜ㄱ → –｜가 → –｜간 → 간｜ㅏ" }
+test { name: "isolated_jamo COMPAT (default)"
+       keymap: "dubeolsik"
+       keys: "r k BS"
+       expect: "–｜ㄱ → –｜가 → –｜ㄱ" }
+test { name: "isolated_jamo CONJOINING"
+       keymap: "dubeolsik" options { isolated_jamo: CONJOINING }
+       keys: "r k BS BS k Flush"
+       expect: "–｜{Lㄱ} → –｜가 → –｜{Lㄱ} → –｜– → –｜{Vㅏ} → {Vㅏ}｜–" }
+test { name: "tense_by_double_stroke off (default)"
+       keymap: "dubeolsik"
+       keys: "r r k"
+       expect: "–｜ㄱ → ㄱ｜ㄱ → –｜가" }
+test { name: "tense_by_double_stroke on: initial"
+       keymap: "dubeolsik" options { tense_by_double_stroke: true }
+       keys: "r r k"
+       expect: "–｜ㄱ → –｜ㄲ → –｜까" }
+test { name: "tense_by_double_stroke on: ㄲ final keeps the first tap"
+       keymap: "dubeolsik" options { tense_by_double_stroke: true }
+       keys: "r k r r k"
+       expect: "–｜ㄱ → –｜가 → –｜각 → –｜갂 → 각｜가" }
+test { name: "tense_by_double_stroke on: ㅆ final keeps the first tap"
+       keymap: "dubeolsik" options { tense_by_double_stroke: true }
+       keys: "r k t t k"
+       expect: "–｜ㄱ → –｜가 → –｜갓 → –｜갔 → 갓｜사" }
+test { name: "tense_by_double_stroke on: one-key ㄲ still moves whole"
+       keymap: "dubeolsik" options { tense_by_double_stroke: true }
+       keys: "r k R k"
+       expect: "–｜ㄱ → –｜가 → –｜갂 → 가｜까" }
+test { name: "tense_by_double_stroke on: ㄸ is still never a final"
+       keymap: "dubeolsik" options { tense_by_double_stroke: true }
+       keys: "r k e e k"
+       expect: "–｜ㄱ → –｜가 → –｜갇 → 갇｜ㄷ → –｜다" }
+test { name: "compound_final_by_strokes off"
+       keymap: "dubeolsik" options { compound_final_by_strokes: false }
+       keys: "e k f r k"
+       expect: "–｜ㄷ → –｜다 → –｜달 → 달｜ㄱ → –｜가" }
+test { name: "compound_vowel_by_strokes off"
+       keymap: "dubeolsik" options { compound_vowel_by_strokes: false }
+       keys: "r h k"
+       expect: "–｜ㄱ → –｜고 → 고｜ㅏ" }
+test { name: "non_choseong_combine off (default)"
+       keymap: "dubeolsik"
+       keys: "r t"
+       expect: "–｜ㄱ → ㄱ｜ㅅ" }
+test { name: "non_choseong_combine on"
+       keymap: "dubeolsik" options { non_choseong_combine: true }
+       keys: "r t k"
+       expect: "–｜ㄱ → –｜ㄳ → ㄱ｜사" }
+test { name: "non_choseong_combine on: backspace"
+       keymap: "dubeolsik" options { non_choseong_combine: true }
+       keys: "f r BS BS"
+       expect: "–｜ㄹ → –｜ㄺ → –｜ㄹ → –｜–" }
+test { name: "non_choseong_combine on: initials that do not combine"
+       keymap: "dubeolsik" options { non_choseong_combine: true }
+       keys: "r s"
+       expect: "–｜ㄱ → ㄱ｜ㄴ" }
+test { name: "lone_vowel_takes_final off (default)"
+       keymap: "dubeolsik"
+       keys: "k s"
+       expect: "–｜ㅏ → ㅏ｜ㄴ" }
+test { name: "lone_vowel_takes_final on"
+       keymap: "dubeolsik" options { lone_vowel_takes_final: true }
+       keys: "k s k"
+       expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → ㅏ｜나" }
+test { name: "backspace_by_syllable off (default)"
+       keymap: "dubeolsik"
+       keys: "e k f r BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달" }
+test { name: "backspace_by_syllable on"
+       keymap: "dubeolsik" options { backspace_by_syllable: true }
+       keys: "e k f r BS BS"
+       expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜– → –｜–" }
+test { name: "switches combine: 모아치기 + 연타 + lone medial"
+       keymap: "dubeolsik"
+       options { order: FILL tense_by_double_stroke: true }
+       keys: "k r r r s"
+       expect: "–｜ㅏ → –｜가 → –｜각 → –｜갂 → 갂｜ㄴ" }

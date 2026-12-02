@@ -1,0 +1,12 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+#
+# Not a real automaton: for keymap_condition_demo; shows a conditional
+# combination.
+
+id: "condition-demo"
+
+options { order: STRICT move_final: false }
+
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "L == ㅇ" }

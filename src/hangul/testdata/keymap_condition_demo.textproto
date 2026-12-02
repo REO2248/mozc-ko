@@ -1,13 +1,12 @@
 # proto-file: hangul/layout.proto
-# proto-message: mozc.hangul.Layout
+# proto-message: mozc.hangul.Keymap
 #
 # Not a real layout: a few keys that change role with the syllable state
 # (갈마들이), written with the condition language. Modelled on the behaviour
 # described for 신세벌식 P2 (`k / f` -> 과, `k f c j f` -> 각아).
 
 id: "condition-demo"
-
-options { order: STRICT move_final: false }
+automaton: "condition-demo"
 
 key { key: "KeyK" jamo: "Lㄱ" }
 key { key: "KeyJ" jamo: "Lㅇ" }
@@ -23,9 +22,6 @@ key { key: "KeyC"
       case { jamo: "Vㅔ" } }
 key { key: "KeyG" jamo: "Vㅡ" }
 key { key: "KeyD" jamo: "Vㅣ" }
-
-combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
-combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "L == ㅇ" }
 
 test { name: "right ㅗ then ㅏ"
        keys: "k / f"

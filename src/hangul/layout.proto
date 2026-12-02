@@ -27,32 +27,46 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-// Data format of a Hangul layout (keyboard + composition rules + tests).
-// Layout files are this message in protobuf text format; see
+// Data formats of the Hangul engine, written in protobuf text format; see
 // docs/hangul-engine.md for the full description and examples.
+//
+// An input method is a Keymap (physical keys -> jamo / text) plus the
+// Automaton it names (how jamo combine into syllables, and the default
+// behaviour switches), plus the user's settings (an Options message that
+// overrides the automaton's defaults).
 
 syntax = "proto2";
 
 package mozc.hangul;
 
-message Layout {
-  // Stable identifier, e.g. "dubeolsik". Used by `base` of other layouts.
+message Keymap {
+  // Stable identifier, e.g. "dubeolsik". Used by `base` and by settings.
   optional string id = 1;
   // Human-readable name, e.g. "두벌식 (KS X 5002)".
   optional string name = 2;
-  // Inherit everything from the layout with this id, then apply this file
-  // on top: a key / combine / split defined here replaces the inherited one
-  // with the same key, options fields set here override.
+  // Inherit everything from the keymap with this id, then apply this file:
+  // a key defined here replaces the inherited one.
   optional string base = 3;
+  // Id of the Automaton this keymap is designed for.
+  optional string automaton = 4;
+  repeated Key key = 5;
+  // Cases run with this keymap (and its automaton unless the case names
+  // another).
+  repeated TestCase test = 6;
+}
 
-  repeated Key key = 4;
-  repeated Combine combine = 5;
-  repeated Split split = 6;
-  optional Options options = 7;
-
-  // Keystroke -> expected output cases, run by the test suite and by
-  // RunLayoutTests() for user layouts.
-  repeated TestCase test = 8;
+message Automaton {
+  optional string id = 1;    // e.g. "sebeolsik"
+  optional string name = 2;
+  // Inherit; a combine pair / split defined here replaces the inherited one,
+  // options fields set here override.
+  optional string base = 3;
+  repeated Combine combine = 4;
+  repeated Split split = 5;
+  // Defaults of the behaviour switches for this automaton.
+  optional Options options = 6;
+  // Cases run with this automaton; each names the keymap to type with.
+  repeated TestCase test = 7;
 }
 
 // What a key produces. A key is a physical position named by W3C UI Events
@@ -83,8 +97,14 @@ message Combine {
   optional string b = 2;
   optional string result = 3;
   optional string when = 4;  // optional condition on the state before b
-  // Only active when the double_stroke option is on (연타: ㄱ ㄱ -> ㄲ).
-  optional bool double_stroke = 5;
+  // The switch that turns this rule on or off (unset: always on).
+  optional Group group = 5;
+  enum Group {
+    ALWAYS = 0;
+    TENSE_BY_DOUBLE_STROKE = 1;    // Options.tense_by_double_stroke
+    COMPOUND_FINAL_BY_STROKES = 2; // Options.compound_final_by_strokes
+    COMPOUND_VOWEL_BY_STROKES = 3; // Options.compound_vowel_by_strokes
+  }
 }
 
 // When a final typed as one jamo has to move to the next syllable
@@ -96,9 +116,9 @@ message Split {
   optional string move = 3;  // L
 }
 
-// Behaviour switches. A layout's `options` are its defaults; the user's
+// Behaviour switches. An automaton's `options` are its defaults; the user's
 // settings (the same message, passed to the Engine) override the fields they
-// set. Unset bools are false, unset enums take the first real value.
+// set. Unset fields take the default written here.
 message Options {
   enum Order {
     ORDER_UNSPECIFIED = 0;
@@ -122,8 +142,9 @@ message Options {
   }
   optional IsolatedJamo isolated_jamo = 3;
 
-  // 연타: enable combine rules marked `double_stroke` (e.g. ㄱ ㄱ -> ㄲ).
-  optional bool double_stroke = 4;
+  // 연타: a consonant typed twice makes its tense form (ㄱ ㄱ -> ㄲ; rules in
+  // group TENSE_BY_DOUBLE_STROKE).
+  optional bool tense_by_double_stroke = 4;
   // Shared consonants that cannot start a syllable together combine into a
   // final with no initial (ㄱ ㅅ -> ㄳ). Only for "C" keys; fixed-role keys
   // never change role.
@@ -134,6 +155,11 @@ message Options {
   // Backspace deletes the whole syllable under composition (Gulja) instead
   // of undoing one keystroke (Jaso).
   optional bool backspace_by_syllable = 7;
+  // 겹받침 from two finals (ㄹ ㄱ -> ㄺ; group COMPOUND_FINAL_BY_STROKES).
+  // Off: only one-key compound finals (e.g. 최종's Shift keys).
+  optional bool compound_final_by_strokes = 8 [default = true];
+  // 복모음 from two medials (ㅗ ㅏ -> ㅘ; group COMPOUND_VOWEL_BY_STROKES).
+  optional bool compound_vowel_by_strokes = 9 [default = true];
 }
 
 message TestCase {
@@ -148,6 +174,10 @@ message TestCase {
   // One step per key, separated by "→": "commit｜preedit". "–" is empty,
   // "␠" a space, "{Lㅎ,Tㄴ}" an incomplete syllable written by role.
   optional string expect = 3;
-  // User settings to apply on top of the layout's options for this case.
+  // User settings to apply on top of the automaton's options for this case.
   optional Options options = 4;
+  // In an automaton file: the keymap to type with (required).
+  optional string keymap = 5;
+  // In a keymap file: run on this automaton instead of the keymap's own.
+  optional string automaton = 6;
 }

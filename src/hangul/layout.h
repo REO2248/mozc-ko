@@ -27,8 +27,8 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-// Loading and validating layout data (layout.proto in text format) into the
-// form the engine uses.
+// Loading and validating keymaps and automata (layout.proto in text format)
+// into one CompiledLayout: the input method the engine runs.
 
 #ifndef MOZC_HANGUL_LAYOUT_H_
 #define MOZC_HANGUL_LAYOUT_H_
@@ -61,9 +61,12 @@ struct KeyOutput {
 struct CombineRule {
   Condition when;
   char32_t result = 0;
-  bool unconditional = true;
-  bool double_stroke = false;  // active only with Options.double_stroke
+  bool unconditional = true;  // no `when`
+  Combine::Group group = Combine::ALWAYS;
 };
+
+// Whether `rule`'s switch is on under `options`.
+bool RuleActive(const CombineRule& rule, const Options& options);
 
 // Key of CompiledLayout::keys: CodeIndex(code) and modifiers.
 inline uint32_t PackKey(int code_index, uint8_t modifiers) {
@@ -75,34 +78,45 @@ struct SplitRule {
   char32_t move = 0;  // L
 };
 
+// A keymap together with an automaton.
 struct CompiledLayout {
-  std::string id;
-  std::string name;
+  std::string id;    // keymap id
+  std::string name;  // keymap name
+  std::string automaton_id;
+  // From the keymap.
   absl::flat_hash_map<uint32_t, std::vector<KeyOutput>> keys;  // PackKey()
+  // From the automaton.
   absl::flat_hash_map<std::pair<char32_t, char32_t>, std::vector<CombineRule>>
       combine;
   absl::flat_hash_map<char32_t, SplitRule> split;
   // Defaults for the behaviour switches; Engine merges user settings on top.
   Options options;
-  // Test cases of this file only (inherited ones are run on their own file).
-  std::vector<TestCase> tests;
 };
 
-// Returns the layout text for an id, or nullopt. Used to resolve `base`.
-using LayoutResolver =
-    std::function<std::optional<std::string>(std::string_view id)>;
+enum class DataKind { kKeymap, kAutomaton };
 
-// Ids of the layouts shipped with the engine.
-std::vector<std::string> BuiltinLayoutIds();
-std::optional<std::string> BuiltinLayoutText(std::string_view id);
+// Returns the file text for an id, or nullopt. Resolves `base`, a keymap's
+// `automaton` and test cases' `keymap` / `automaton`.
+using DataResolver =
+    std::function<std::optional<std::string>(DataKind, std::string_view id)>;
 
-// Parses and validates a layout. `base` ids are looked up with `resolver`
-// (defaults to the built-in layouts). Errors name the offending entry.
+// The keymaps and automata shipped with the engine.
+std::vector<std::string> BuiltinIds(DataKind kind);
+std::optional<std::string> BuiltinText(DataKind kind, std::string_view id);
+
+// Parses and validates a keymap and its automaton (`automaton_id` if not
+// empty, else the one the keymap names). Ids are looked up with `resolver`
+// (default: the built-ins). Errors name the offending file and entry.
 absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
-    std::string_view textproto, const LayoutResolver& resolver = nullptr);
+    std::string_view keymap_text, const DataResolver& resolver = nullptr,
+    std::string_view automaton_id = "");
 
 absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadBuiltinLayout(
-    std::string_view id);
+    std::string_view keymap_id, std::string_view automaton_id = "");
+
+// Parses one file (without its `base` chain); used by the test runner.
+absl::StatusOr<Keymap> ParseKeymap(std::string_view text);
+absl::StatusOr<Automaton> ParseAutomaton(std::string_view text);
 
 }  // namespace mozc::hangul
 

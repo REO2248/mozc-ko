@@ -1,18 +1,12 @@
 # proto-file: hangul/layout.proto
-# proto-message: mozc.hangul.Layout
+# proto-message: mozc.hangul.Keymap
 #
 # 세벌식 390 (공병우 3-90). Every jamo key has a fixed role. Keys whose
 # output equals the US QWERTY character are not listed and pass through.
-# Strict L→V→T order; no final migration.
 
 id: "sebeolsik-390"
 name: "세벌식 390"
-
-options {
-  order: STRICT
-  move_final: false
-  isolated_jamo: COMPAT
-}
+automaton: "sebeolsik"
 
 # --- Number row ------------------------------------------------------------
 key { key: "Digit1" jamo: "Tㅎ" }
@@ -90,37 +84,6 @@ key { key: "Shift+KeyM" text: "1" }
 key { key: "Shift+Comma" text: "2" }
 key { key: "Shift+Period" text: "3" }
 
-# --- Tense initials by double tap -----------------------------------------
-combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }
-combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" }
-combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" }
-combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" }
-combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" }
-
-# --- Two-key medials -------------------------------------------------------
-combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
-combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" }
-combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" }
-combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" }
-combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" }
-combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" }
-combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" }
-
-# --- Two-key finals --------------------------------------------------------
-combine { a: "Tㄱ" b: "Tㄱ" result: "Tㄲ" }
-combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄳ" }
-combine { a: "Tㄴ" b: "Tㅈ" result: "Tㄵ" }
-combine { a: "Tㄴ" b: "Tㅎ" result: "Tㄶ" }
-combine { a: "Tㄹ" b: "Tㄱ" result: "Tㄺ" }
-combine { a: "Tㄹ" b: "Tㅁ" result: "Tㄻ" }
-combine { a: "Tㄹ" b: "Tㅂ" result: "Tㄼ" }
-combine { a: "Tㄹ" b: "Tㅅ" result: "Tㄽ" }
-combine { a: "Tㄹ" b: "Tㅌ" result: "Tㄾ" }
-combine { a: "Tㄹ" b: "Tㅍ" result: "Tㄿ" }
-combine { a: "Tㄹ" b: "Tㅎ" result: "Tㅀ" }
-combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" }
-combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅆ" }
-
 # --- Cases -----------------------------------------------------------------
 test { name: "final stays; explicit initial starts the next syllable"
        keys: "k f x h f ,"
@@ -155,3 +118,7 @@ test { name: "symbol keys commit first"
 test { name: "every one-key final"
        keys: "k f 1 Flush k f 2 Flush k f 3 Flush k f ! Flush k f A Flush k f Q Flush k f W Flush k f E Flush k f F Flush"
        expect: "–｜ㄱ → –｜가 → –｜갛 → 갛｜– → –｜ㄱ → –｜가 → –｜갔 → 갔｜– → –｜ㄱ → –｜가 → –｜갑 → 갑｜– → –｜ㄱ → –｜가 → –｜갖 → 갖｜– → –｜ㄱ → –｜가 → –｜갇 → 갇｜– → –｜ㄱ → –｜가 → –｜갚 → 갚｜– → –｜ㄱ → –｜가 → –｜같 → 같｜– → –｜ㄱ → –｜가 → –｜갘 → 갘｜– → –｜ㄱ → –｜가 → –｜갂 → 갂｜–" }
+test { name: "the same keymap on the 두벌식 automaton: fixed finals still stay"
+       automaton: "dubeolsik"
+       keys: "k f x f"
+       expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }

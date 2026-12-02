@@ -122,8 +122,7 @@ bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt) {
     if (it == layout_->combine.end()) return false;
     const ConditionInput in = s->AsInput();
     for (const CombineRule& rule : it->second) {
-      if ((!rule.double_stroke || options_.double_stroke()) &&
-          rule.when.Eval(in)) {
+      if (RuleActive(rule, options_) && rule.when.Eval(in)) {
         slot.parts.push_back({jamo, rule.result, alt, next_seq_++});
         return true;
       }

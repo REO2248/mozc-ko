@@ -35,101 +35,170 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "testing/gunit.h"
 
 namespace mozc::hangul {
 namespace {
 
-std::string ErrorOf(std::string_view text, const LayoutResolver& r = nullptr) {
-  const auto layout = LoadLayout(text, r);
+// Loads a keymap on the 두벌식 automaton; returns the error ("" if none).
+std::string KeymapError(std::string_view keymap) {
+  const auto layout =
+      LoadLayout(absl::StrCat(keymap, "\nautomaton: \"dubeolsik\""));
   return layout.ok() ? "" : std::string(layout.status().message());
 }
 
+// Loads the 두벌식 keymap on `automaton`; returns the error ("" if none).
+std::string AutomatonError(std::string_view automaton) {
+  const DataResolver resolver =
+      [&](DataKind kind, std::string_view id) -> std::optional<std::string> {
+    if (kind == DataKind::kAutomaton && id == "t") return std::string(automaton);
+    return BuiltinText(kind, id);
+  };
+  const auto layout =
+      LoadLayout(*BuiltinText(DataKind::kKeymap, "dubeolsik"), resolver, "t");
+  return layout.ok() ? "" : std::string(layout.status().message());
+}
+
+bool Has(const std::string& error, std::string_view part) {
+  return absl::StrContains(error, part);
+}
+
 TEST(LayoutTest, BuiltinsLoad) {
-  for (const std::string& id : BuiltinLayoutIds()) {
+  EXPECT_EQ(BuiltinIds(DataKind::kKeymap).size(), 3);
+  EXPECT_EQ(BuiltinIds(DataKind::kAutomaton).size(), 2);
+  for (const std::string& id : BuiltinIds(DataKind::kKeymap)) {
     const auto layout = LoadBuiltinLayout(id);
     ASSERT_TRUE(layout.ok()) << id << ": " << layout.status();
     EXPECT_EQ((*layout)->id, id);
     EXPECT_FALSE((*layout)->keys.empty());
-    EXPECT_FALSE((*layout)->tests.empty());
+    EXPECT_FALSE((*layout)->combine.empty());
   }
+  EXPECT_EQ((*LoadBuiltinLayout("sebeolsik-390"))->automaton_id, "sebeolsik");
+  EXPECT_EQ((*LoadBuiltinLayout("sebeolsik-final"))->automaton_id, "sebeolsik");
+  EXPECT_EQ((*LoadBuiltinLayout("dubeolsik", "sebeolsik"))->automaton_id,
+            "sebeolsik");
   EXPECT_FALSE(LoadBuiltinLayout("nope").ok());
+  EXPECT_FALSE(LoadBuiltinLayout("dubeolsik", "nope").ok());
 }
 
-TEST(LayoutTest, Inheritance) {
+TEST(LayoutTest, OptionDefaults) {
+  const Options& two = (*LoadBuiltinLayout("dubeolsik"))->options;
+  EXPECT_EQ(two.order(), Options::STRICT);
+  EXPECT_TRUE(two.move_final());
+  EXPECT_FALSE(two.tense_by_double_stroke());
+  EXPECT_TRUE(two.compound_final_by_strokes());
+  const Options& three = (*LoadBuiltinLayout("sebeolsik-390"))->options;
+  EXPECT_FALSE(three.move_final());
+  EXPECT_TRUE(three.tense_by_double_stroke());
+  // Unset in a file: the proto default.
+  EXPECT_TRUE(Options().compound_vowel_by_strokes());
+  EXPECT_FALSE(Options().non_choseong_combine());
+}
+
+TEST(LayoutTest, KeymapInheritance) {
   const auto layout = LoadLayout(R"(
     id: "child" base: "dubeolsik"
-    key { key: "KeyQ" jamo: "Vㅏ" }
-    combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄲ" }
-    options { order: FILL }
-  )");
+    key { key: "KeyQ" jamo: "Vㅏ" })");
   ASSERT_TRUE(layout.ok()) << layout.status();
   const CompiledLayout& l = **layout;
   EXPECT_EQ(l.id, "child");
-  EXPECT_EQ(l.name, "두벌식 (KS X 5002)");  // inherited
+  EXPECT_EQ(l.name, "두벌식 (KS X 5002)");     // inherited
+  EXPECT_EQ(l.automaton_id, "dubeolsik");     // inherited
   EXPECT_EQ(l.keys.at(PackKey(CodeIndex("KeyQ"), 0))[0].jamo.jamo,
             0x1161);  // overridden
   EXPECT_TRUE(l.keys.at(PackKey(CodeIndex("KeyW"), 0))[0].jamo.either);
   EXPECT_FALSE(l.keys.contains(PackKey(CodeIndex("KeyQ"), kAltGr)));
-  EXPECT_EQ(l.combine.at({0x11A8, 0x11BA}).size(), 1);
-  EXPECT_EQ(l.combine.at({0x11A8, 0x11BA})[0].result, 0x11A9);  // replaced
-  EXPECT_EQ(l.options.order(), Options::FILL);
-  EXPECT_TRUE(l.options.move_final());  // inherited
-  EXPECT_TRUE(l.tests.empty());  // the base's own tests are not copied
 }
 
-TEST(LayoutTest, ValidationErrors) {
-  EXPECT_TRUE(absl::StrContains(ErrorOf("key { key: \"q\" jamo: \"Lㄱ\" }\n"
-                                        "nonsense: 1"),
-                                "line 2"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "KeyQ" jamo: "Lㄱ" } key { key: "KeyQ" jamo: "Lㄴ" })"),
+TEST(LayoutTest, AutomatonInheritance) {
+  const DataResolver resolver =
+      [](DataKind kind, std::string_view id) -> std::optional<std::string> {
+    if (kind == DataKind::kAutomaton && id == "child") {
+      return R"(id: "child" base: "dubeolsik"
+                combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄲ" }
+                options { order: FILL })";
+    }
+    return BuiltinText(kind, id);
+  };
+  const auto layout = LoadLayout(*BuiltinText(DataKind::kKeymap, "dubeolsik"),
+                                 resolver, "child");
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  const CompiledLayout& l = **layout;
+  EXPECT_EQ(l.combine.at({0x11A8, 0x11BA}).size(), 1);
+  EXPECT_EQ(l.combine.at({0x11A8, 0x11BA})[0].result, 0x11A9);  // replaced
+  EXPECT_EQ(l.combine.at({0x11AF, 0x11A8})[0].result, 0x11B0);  // inherited
+  EXPECT_EQ(l.options.order(), Options::FILL);
+  EXPECT_TRUE(l.options.move_final());  // inherited
+}
+
+TEST(LayoutTest, KeymapErrors) {
+  EXPECT_TRUE(Has(KeymapError("key { key: \"KeyQ\" jamo: \"Lㄱ\" }\nnonsense: 1"),
+                  "line 2"));
+  EXPECT_TRUE(Has(KeymapError(R"(combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" })"),
+                  "combine"));  // automaton field in a keymap
+  EXPECT_TRUE(Has(
+      KeymapError(R"(key { key: "KeyQ" jamo: "Lㄱ" } key { key: "KeyQ" jamo: "Lㄴ" })"),
       "defined twice"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "q" jamo: "Lㄱ" })"),
-                                "not a KeyboardEvent.code"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "KeyQ" })"),
-                                "either jamo/text or case"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "KeyQ" jamo: "Lㄱ" text: "x" })"), "exactly one"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "KeyQ" jamo: "Vㄱ" })"),
-                                "not a jamo of role V"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "KeyQ" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
+  EXPECT_TRUE(Has(KeymapError(R"(key { key: "q" jamo: "Lㄱ" })"),
+                  "not a KeyboardEvent.code"));
+  EXPECT_TRUE(Has(KeymapError(R"(key { key: "Ctrl+KeyQ" jamo: "Lㄱ" })"),
+                  "not a KeyboardEvent.code"));
+  EXPECT_TRUE(Has(KeymapError(R"(key { key: "KeyQ" })"),
+                  "either jamo/text or case"));
+  EXPECT_TRUE(Has(KeymapError(R"(key { key: "KeyQ" jamo: "Lㄱ" text: "x" })"),
+                  "exactly one"));
+  EXPECT_TRUE(Has(KeymapError(R"(key { key: "KeyQ" jamo: "Vㄱ" })"),
+                  "not a jamo of role V"));
+  EXPECT_TRUE(Has(
+      KeymapError(R"(key { key: "KeyQ" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
       "must be the last case"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "KeyQ" case { when: "L &&" jamo: "Lㄱ" } })"),
+  EXPECT_TRUE(Has(
+      KeymapError(R"(key { key: "KeyQ" case { when: "L &&" jamo: "Lㄱ" } })"),
       "condition"));
+  EXPECT_TRUE(Has(KeymapError(R"(base: "missing")"), "unknown base keymap"));
+  const auto no_automaton = LoadLayout(R"(id: "x" key { key: "KeyQ" jamo: "Lㄱ" })");
+  ASSERT_FALSE(no_automaton.ok());
+  EXPECT_TRUE(Has(std::string(no_automaton.status().message()), "names no automaton"));
+}
+
+TEST(LayoutTest, AutomatonErrors) {
+  EXPECT_TRUE(Has(AutomatonError(R"(key { key: "KeyQ" jamo: "Lㄱ" })"), "key"));
   // A combination may not change roles (libhangul issue #96 shape).
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(combine { a: "Lㄱ" b: "Lㅅ" result: "Tㄳ" })"),
-      "must be a L jamo"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(combine { a: "Cㄱ" b: "Cㅅ" result: "Tㄳ" })"), "role-fixed"));
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
-                 combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅙ" })"),
-      "unreachable"));
-  EXPECT_EQ(ErrorOf(R"(combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" when: "L" }
-                       combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅙ" })"),
+  EXPECT_TRUE(Has(AutomatonError(R"(combine { a: "Lㄱ" b: "Lㅅ" result: "Tㄳ" })"),
+                  "must be a L jamo"));
+  EXPECT_TRUE(Has(AutomatonError(R"(combine { a: "Cㄱ" b: "Cㅅ" result: "Tㄳ" })"),
+                  "role-fixed"));
+  EXPECT_TRUE(Has(AutomatonError(R"(combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
+                                    combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅙ" })"),
+                  "unreachable"));
+  EXPECT_EQ(AutomatonError(R"(combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" when: "L" }
+                              combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅙ" })"),
             "");
-  EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(split { jamo: "Tㄺ" keep: "Tㄹ" move: "Tㄱ" })"),
-      "must be a L jamo"));
-  EXPECT_TRUE(
-      absl::StrContains(ErrorOf(R"(base: "missing")"), "unknown base"));
+  // A switchable rule may be followed by a fallback for the same pair.
+  EXPECT_EQ(AutomatonError(R"(
+      combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" group: COMPOUND_VOWEL_BY_STROKES }
+      combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅙ" })"),
+            "");
+  EXPECT_TRUE(Has(AutomatonError(R"(split { jamo: "Tㄺ" keep: "Tㄹ" move: "Tㄱ" })"),
+                  "must be a L jamo"));
+  EXPECT_TRUE(Has(AutomatonError(R"(base: "missing")"), "unknown base automaton"));
 }
 
 TEST(LayoutTest, BaseLoopIsAnError) {
-  const LayoutResolver resolver =
-      [](std::string_view id) -> std::optional<std::string> {
+  const DataResolver resolver =
+      [](DataKind kind, std::string_view id) -> std::optional<std::string> {
     if (id == "a") return R"(id: "a" base: "b")";
     if (id == "b") return R"(id: "b" base: "a")";
-    return std::nullopt;
+    return BuiltinText(kind, id);
   };
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(id: "c" base: "a")", resolver),
-                                "base loop"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(id: "c" base: "c")", resolver),
-                                "base loop"));
+  auto error = [&](std::string_view text) {
+    const auto l = LoadLayout(text, resolver);
+    return l.ok() ? std::string() : std::string(l.status().message());
+  };
+  EXPECT_TRUE(Has(error(R"(id: "c" base: "a" automaton: "dubeolsik")"), "base loop"));
+  EXPECT_TRUE(Has(error(R"(id: "c" base: "c" automaton: "dubeolsik")"), "base loop"));
+  EXPECT_TRUE(Has(error(R"(id: "c" base: "dubeolsik" automaton: "a")"), "base loop"));
 }
 
 }  // namespace
