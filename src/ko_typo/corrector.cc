@@ -121,12 +121,12 @@ SearchResult Corrector::Search(std::span<const hangul::KeyStroke> keys,
 
 SearchResult Corrector::SearchUnknown(
     std::span<const hangul::KeyStroke> keys, std::string_view original,
-    std::chrono::steady_clock::time_point deadline, size_t limit) const {
+    std::chrono::steady_clock::time_point deadline, size_t limit,
+    absl::FunctionRef<std::chrono::steady_clock::time_point()> now) const {
   if (original.empty() || impl_->vocabulary->Frequency(original) != 0) {
     return {};
   }
-  return SearchWithClock(keys, limit, std::chrono::steady_clock::now, original,
-                         deadline);
+  return SearchWithClock(keys, limit, now, original, deadline);
 }
 
 SearchResult Corrector::SearchWithClock(

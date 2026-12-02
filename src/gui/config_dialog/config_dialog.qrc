@@ -16,6 +16,8 @@
   <file>config_dialog_ja.qm</file>
   <file>config_dialog_en.qm</file>
   <file>keymap_ja.qm</file>
+  <file>korean_settings_ja.qm</file>
+  <file>korean_settings_ko.qm</file>
   <file>keymap_en.qm</file>
   <file alias="tr_ja.qm">../base/tr_ja.qm</file>
   <file alias="tr_en.qm">../base/tr_en.qm</file>

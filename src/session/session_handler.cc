@@ -302,9 +302,7 @@ bool SessionHandler::SetConfig(commands::Command* command) {
   }
 
   *command->mutable_output()->mutable_config() = command->input().config();
-  MaybeUpdateConfig(command);
-
-  return true;
+  return MaybeUpdateConfig(command);
 }
 
 bool SessionHandler::SetRequest(commands::Command* command) {
@@ -419,13 +417,16 @@ std::unique_ptr<session::Session> SessionHandler::NewSession() {
   return std::make_unique<session::Session>(*engine_);
 }
 
-void SessionHandler::MaybeUpdateConfig(commands::Command* command) {
+bool SessionHandler::MaybeUpdateConfig(commands::Command* command) {
   if (!command->output().has_config()) {
-    return;
+    return true;
   }
 
-  config::ConfigHandler::SetConfig(command->output().config());
-  Reload(command);
+  if (!config::ConfigHandler::SetConfig(command->output().config())) {
+    command->mutable_output()->clear_config();
+    return false;
+  }
+  return Reload(command);
 }
 
 bool SessionHandler::SendKey(commands::Command* command) {

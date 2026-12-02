@@ -36,6 +36,21 @@ load(
 package(default_visibility = ["//visibility:private"])
 
 mozc_cc_library(
+    name = "korean_config",
+    srcs = ["korean_config.cc"],
+    hdrs = ["korean_config.h"],
+    visibility = [
+        "//gui/config_dialog:__pkg__",
+        "//win32/tip:__pkg__",
+    ],
+    deps = [
+        "//base:const",
+        "//protocol:config_cc_proto",
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
+mozc_cc_library(
     name = "config_handler",
     srcs = ["config_handler.cc"],
     hdrs = ["config_handler.h"],
@@ -69,6 +84,8 @@ mozc_cc_test(
     data = ["//data/test/config:config_test_data"],
     deps = [
         ":config_handler",
+        ":korean_config",
+        "//hangul:layout_cc_proto",
         "//base:clock",
         "//base:clock_mock",
         "//base:file_util",

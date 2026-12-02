@@ -55,6 +55,9 @@ int RunConfigDialog(int argc, char *argv[]) {
 
   mozc::gui::GuiUtil::InstallTranslator("config_dialog");
   mozc::gui::GuiUtil::InstallTranslator("keymap");
+#if defined(_WIN32) && !defined(GOOGLE_JAPANESE_INPUT_BUILD)
+  mozc::gui::GuiUtil::InstallTranslator("korean_settings");
+#endif
   mozc::gui::ConfigDialog mozc_config;
 
   mozc_config.show();

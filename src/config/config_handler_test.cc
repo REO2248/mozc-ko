@@ -31,8 +31,11 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
@@ -49,6 +52,8 @@
 #include "base/port.h"
 #include "base/system_util.h"
 #include "base/thread.h"
+#include "config/korean_config.h"
+#include "hangul/layout.pb.h"
 #include "protocol/config.pb.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -70,6 +75,168 @@ class ConfigHandlerTest : public testing::TestWithTempUserProfile {
  private:
   std::string default_config_filename_;
 };
+
+TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
+  const auto directory = testing::MakeTempDirectoryOrDie();
+  ConfigHandler::SetConfigFileNameForTesting(
+      FileUtil::JoinPath(directory.path(), "korean_config"));
+  Config settings = ConfigHandler::GetCopiedConfig();
+  EXPECT_FALSE(settings.has_korean_config());
+  EXPECT_FALSE(settings.korean_config().typo());
+  auto* korean = settings.mutable_korean_config();
+  korean->set_layout(KoreanConfig::SEBEOLSIK_FINAL);
+  auto* options = korean->mutable_engine_options();
+  options->set_order(hangul::Options::FILL);
+  options->set_move_final(false);
+  options->set_isolated_jamo(hangul::Options::CONJOINING);
+  options->set_commit_isolated_jamo(hangul::Options::COMPAT);
+  options->set_tense_by_double_stroke(true);
+  options->set_non_choseong_combine(false);
+  options->set_lone_vowel_takes_final(true);
+  options->set_backspace_by_syllable(true);
+  options->set_compound_final_by_strokes(false);
+  // Leave the compound vowel override absent to follow the layout.
+  korean->set_right_alt_toggles(false);
+  korean->set_right_ctrl_converts(false);
+  korean->set_completion(false);
+  korean->set_next_word(false);
+  korean->set_typo(true);
+  korean->set_number(false);
+  korean->set_date(false);
+  korean->set_emoji(false);
+  korean->set_repair(false);
+  korean->set_spacing(false);
+  korean->set_learning(true);
+  korean->set_hanja_learning(false);
+  korean->set_clear_history_token("clear-request");
+  ConfigHandler::SetConfig(settings);
+  ConfigHandler::Reload();
+  const Config loaded = ConfigHandler::GetCopiedConfig();
+  EXPECT_EQ(korean->SerializeAsString(),
+            loaded.korean_config().SerializeAsString());
+  EXPECT_FALSE(
+      loaded.korean_config().engine_options().has_compound_vowel_by_strokes());
+}
+
+TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
+  const auto read = [](const wchar_t* name) -> std::optional<uint32_t> {
+    const std::wstring_view key(name);
+    if (key == L"KoreanLayout") return 1;
+    if (key == L"KoreanNextWord") return 0;
+    if (key == L"KoreanTypo") return 1;
+    if (key == L"RightCtrlConverts") return 0;
+    return std::nullopt;
+  };
+  KoreanConfig settings;
+  settings.set_typo(false);
+  const auto merged = WithKoreanRegistryDefaults(settings, read);
+  EXPECT_EQ(merged.layout(), KoreanConfig::SEBEOLSIK_390);
+  EXPECT_FALSE(merged.right_ctrl_converts());
+  EXPECT_TRUE(merged.right_alt_toggles());
+  EXPECT_FALSE(merged.next_word());
+  EXPECT_FALSE(merged.typo());
+  EXPECT_TRUE(merged.completion());
+  EXPECT_FALSE(merged.has_completion());
+  EXPECT_FALSE(settings.has_layout());
+}
+
+TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
+  KoreanConfig stored;
+  const auto first_registry = [](const wchar_t* name) -> std::optional<uint32_t> {
+    if (std::wstring_view(name) == L"KoreanLayout") return 1;
+    if (std::wstring_view(name) == L"KoreanCompletion") return 0;
+    return std::nullopt;
+  };
+  const auto initial = WithKoreanRegistryDefaults(stored, first_registry);
+  KoreanConfig edited = initial;
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  EXPECT_FALSE(stored.has_layout());
+  EXPECT_FALSE(stored.has_completion());
+  edited.set_completion(true);
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  const auto updated_registry = [](const wchar_t* name) -> std::optional<uint32_t> {
+    if (std::wstring_view(name) == L"KoreanLayout") return 2;
+    if (std::wstring_view(name) == L"KoreanCompletion") return 0;
+    return std::nullopt;
+  };
+  const auto effective = WithKoreanRegistryDefaults(stored, updated_registry);
+  EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_FINAL);
+  EXPECT_TRUE(effective.completion());
+}
+
+TEST(KoreanConfigTest, CompositionEditsPreserveChangesMadeAfterOpening) {
+  KoreanConfig initial;
+  initial.mutable_engine_options()->set_move_final(true);
+  KoreanConfig edited;
+  edited.mutable_engine_options()->set_order(hangul::Options::FILL);
+  edited.mutable_engine_options()->set_compound_vowel_by_strokes(true);
+  KoreanConfig stored = initial;
+  ASSERT_TRUE(stored.mutable_engine_options()->ParseFromString("\xA0\x06\x07"));
+  stored.mutable_engine_options()->set_move_final(true);
+  stored.mutable_engine_options()->set_backspace_by_syllable(true);
+
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+
+  EXPECT_EQ(stored.engine_options().order(), hangul::Options::FILL);
+  EXPECT_TRUE(stored.engine_options().backspace_by_syllable());
+  EXPECT_FALSE(stored.engine_options().has_move_final());
+  EXPECT_TRUE(stored.engine_options().has_compound_vowel_by_strokes());
+  auto unknown_options = stored.engine_options();
+  unknown_options.clear_order();
+  unknown_options.clear_backspace_by_syllable();
+  unknown_options.clear_compound_vowel_by_strokes();
+  EXPECT_EQ(unknown_options.SerializeAsString(), "\xA0\x06\x07");
+}
+
+TEST(KoreanConfigTest, HistoryPolicyOnlyEditPreservesUnknownCompositionData) {
+  // A varint from a future version at field number 100.
+  constexpr char kUnknownOption[] = "\xA0\x06\x07";
+  Config initial;
+  ASSERT_TRUE(initial.mutable_korean_config()->mutable_engine_options()
+                  ->ParseFromString(kUnknownOption));
+  initial.mutable_korean_config()->mutable_engine_options()->set_order(
+      hangul::Options::ORDER_UNSPECIFIED);
+  Config stored = initial;
+  stored.set_history_learning_level(Config::NO_HISTORY);
+  const std::string before =
+      stored.korean_config().engine_options().SerializeAsString();
+
+  // The page rebuilds its options from the controls and omits the unknown
+  // field and the unspecified enum value.
+  KoreanConfig edited;
+  stored.set_history_learning_level(Config::DEFAULT_HISTORY);
+  ApplyKoreanSettingsEdits(initial.korean_config(), edited,
+                          stored.mutable_korean_config());
+  EXPECT_EQ(stored.korean_config().engine_options().SerializeAsString(), before);
+}
+
+TEST(KoreanConfigTest, HistoryPolicyKeepsTheLegacyPrivacyChoice) {
+  Config settings;
+  settings.set_history_learning_level(Config::NO_HISTORY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::NO_HISTORY);
+  settings.set_history_learning_level(Config::READ_ONLY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::READ_ONLY);
+  settings.set_history_learning_level(Config::DEFAULT_HISTORY);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::DEFAULT_HISTORY);
+  settings.mutable_korean_config()->set_hanja_learning(false);
+  EXPECT_EQ(KoreanHanjaHistoryLevel(settings), Config::NO_HISTORY);
+}
+
+TEST_F(ConfigHandlerTest, FailedHistoryClearWriteDoesNotPublishAndCanRetry) {
+  const auto directory = testing::MakeTempDirectoryOrDie();
+  const std::string filename = FileUtil::JoinPath(directory.path(), "config.db");
+  ASSERT_OK(FileUtil::CreateDirectory(filename));
+  ConfigHandler::SetConfigFileNameForTesting(filename);
+  Config settings = ConfigHandler::GetCopiedConfig();
+  settings.mutable_korean_config()->set_clear_history_token("retry-clear");
+  EXPECT_FALSE(ConfigHandler::SetConfig(settings));
+  EXPECT_FALSE(ConfigHandler::GetCopiedConfig().has_korean_config());
+  ASSERT_OK(FileUtil::RemoveDirectory(filename));
+  ASSERT_TRUE(ConfigHandler::SetConfig(settings));
+  ConfigHandler::Reload();
+  EXPECT_EQ(ConfigHandler::GetCopiedConfig().korean_config().clear_history_token(),
+            "retry-clear");
+}
 
 TEST_F(ConfigHandlerTest, SetConfig) {
   Config input;

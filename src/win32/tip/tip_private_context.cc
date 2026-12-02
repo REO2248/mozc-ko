@@ -32,15 +32,20 @@
 #include <msctf.h>
 
 #include <array>
-#include <atomic>
 #include <cwchar>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
 
 #include "base/const.h"
 #include "base/win32/wide_char.h"
 #include "client/client.h"
 #include "client/client_interface.h"
+#include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
@@ -61,38 +66,29 @@ using ::mozc::commands::Output;
 
 namespace {
 
-DWORD ReadKoreanSetting(const wchar_t* name, DWORD fallback) {
-  DWORD value = 0;
-  DWORD size = sizeof(value);
-  if (::RegGetValueW(HKEY_CURRENT_USER, kMozcRegKey, name, RRF_RT_REG_DWORD,
-                     nullptr, &value, &size) != ERROR_SUCCESS) {
-    return fallback;
-  }
-  return value;
-}
-
-KoreanLayout ReadKoreanLayout() {
-  switch (ReadKoreanSetting(L"KoreanLayout", 0)) {
-    case 1:
+KoreanLayout ToKoreanLayout(config::KoreanConfig::Layout layout) {
+  switch (layout) {
+    case config::KoreanConfig::SEBEOLSIK_390:
       return KoreanLayout::kSebeolsik390;
-    case 2:
+    case config::KoreanConfig::SEBEOLSIK_FINAL:
       return KoreanLayout::kSebeolsikFinal;
     default:
       return KoreanLayout::kDubeolsik;
   }
 }
 
-KoreanSuggestionOptions ReadKoreanSuggestions() {
+KoreanSuggestionOptions ReadKoreanSuggestions(
+    const config::KoreanConfig& settings) {
   KoreanSuggestionOptions options{
-      .completion = ReadKoreanSetting(L"KoreanCompletion", 1) != 0,
-      .next_word = ReadKoreanSetting(L"KoreanNextWord", 1) != 0,
-      .typo = ReadKoreanSetting(L"KoreanTypo", 0) != 0,
-      .number = ReadKoreanSetting(L"KoreanNumber", 1) != 0,
-      .date = ReadKoreanSetting(L"KoreanDate", 1) != 0,
-      .emoji = ReadKoreanSetting(L"KoreanEmoji", 1) != 0,
-      .repair = ReadKoreanSetting(L"KoreanRepair", 1) != 0,
-      .spacing = ReadKoreanSetting(L"KoreanSpacing", 1) != 0,
-      .learning = ReadKoreanSetting(L"KoreanLearning", 0) != 0,
+      .completion = settings.completion(),
+      .next_word = settings.next_word(),
+      .typo = settings.typo(),
+      .number = settings.number(),
+      .date = settings.date(),
+      .emoji = settings.emoji(),
+      .repair = settings.repair(),
+      .spacing = settings.spacing(),
+      .learning = settings.learning(),
       .keyboard = ::GetKeyboardType(0) == 0x7
                       ? ko_typo::KeyboardGeometry::kJis
                       : ko_typo::KeyboardGeometry::kAnsi,
@@ -107,11 +103,6 @@ KoreanSuggestionOptions ReadKoreanSuggestions() {
          term += std::wcslen(term) + 1) {
       options.joined_terms.push_back(WideToUtf8(term));
     }
-  }
-  static std::atomic<DWORD> applied{0};
-  const DWORD generation = ReadKoreanSetting(L"KoreanClearHistory", 0);
-  if (applied.load() != generation && KoreanSuggestionModel::ClearHistory()) {
-    applied.store(generation);
   }
   return options;
 }
@@ -163,6 +154,9 @@ class TipPrivateContext::InternalState {
   TipUiElementManager ui_element_manager_;
   VKBackBasedDeleter deleter_;
   std::shared_ptr<KoreanContextState> korean_state_;
+  std::optional<config::KoreanConfig> korean_settings_;
+  bool korean_input_settings_pending_ = false;
+  bool korean_suggestion_settings_pending_ = false;
   bool right_alt_toggles_ = true;
   bool right_ctrl_converts_ = true;
 };
@@ -181,12 +175,13 @@ ClientInterface* TipPrivateContext::GetClient() {
 void TipPrivateContext::EnsureInitialized() {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   if (!state_->korean_state_) {
+    const auto settings =
+        config::ReadKoreanConfig(*config::ConfigHandler::GetSharedConfig());
     state_->korean_state_ =
-        std::make_shared<KoreanContextState>(ReadKoreanLayout());
-    state_->korean_state_->session.EnableSuggestions(ReadKoreanSuggestions());
-    state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
-    state_->right_ctrl_converts_ =
-        ReadKoreanSetting(L"RightCtrlConverts", 1) != 0;
+        std::make_shared<KoreanContextState>(ToKoreanLayout(settings.layout()));
+    RefreshKoreanConfig(settings);
+    ApplyKoreanInputSettings();
+    ClearKoreanHistoryIfRequested();
   }
   return;
 #endif
@@ -209,6 +204,82 @@ void TipPrivateContext::EnsureInitialized() {
     behavior->direct_mode_keys = snapshot.direct_mode_keys;
     behavior->initialized = true;
   }
+}
+
+bool TipPrivateContext::RefreshKoreanConfig(
+    const config::KoreanConfig& settings) {
+  if (!state_->korean_state_) return false;
+  const auto& old = state_->korean_settings_;
+  if (old && old->SerializeAsString() == settings.SerializeAsString()) {
+    return false;
+  }
+  state_->korean_input_settings_pending_ |=
+      !old || old->layout() != settings.layout() ||
+      old->right_alt_toggles() != settings.right_alt_toggles() ||
+      old->right_ctrl_converts() != settings.right_ctrl_converts() ||
+      old->engine_options().SerializeAsString() !=
+          settings.engine_options().SerializeAsString();
+  state_->korean_state_->CancelSuggestions();
+  state_->korean_settings_ = settings;
+  state_->korean_suggestion_settings_pending_ = true;
+  ApplyKoreanSuggestionSettings();
+  return true;
+}
+
+bool TipPrivateContext::KoreanSuggestionSettingsCurrent() const {
+  return !state_->korean_suggestion_settings_pending_;
+}
+
+void TipPrivateContext::ApplyKoreanSuggestionSettings() {
+  auto& context = *state_->korean_state_;
+  // An edit retry may still own a copy of the old session. Let it finish
+  // before swapping models, and suppress suggestions while it finishes.
+  if (!state_->korean_suggestion_settings_pending_ || context.editing ||
+      context.edit) {
+    return;
+  }
+  context.session.EnableSuggestions(
+      ReadKoreanSuggestions(*state_->korean_settings_));
+  state_->korean_suggestion_settings_pending_ = false;
+}
+
+void TipPrivateContext::ApplyKoreanInputSettings() {
+  ApplyKoreanSuggestionSettings();
+  auto& context = *state_->korean_state_;
+  if (!state_->korean_input_settings_pending_) return;
+  const auto& settings = *state_->korean_settings_;
+  state_->right_alt_toggles_ = settings.right_alt_toggles();
+  state_->right_ctrl_converts_ = settings.right_ctrl_converts();
+  if (context.session.IsComposing() ||
+      context.session.HasHanja() || context.composition || context.editing ||
+      context.edit || context.close.pending || !context.keys.empty() ||
+      context.replay_pending) {
+    return;
+  }
+  if (context.session.HasSuggestions()) context.CancelSuggestions();
+  context.session.SetInputMethod(ToKoreanLayout(settings.layout()),
+                                 settings.engine_options());
+  state_->korean_input_settings_pending_ = false;
+}
+
+bool TipPrivateContext::ClearKoreanHistoryIfRequested() {
+  // All TSF threads in this process share the predictor.
+  static std::mutex mutex;
+  std::lock_guard lock(mutex);
+  const auto settings = config::ConfigHandler::GetSharedConfig();
+  const auto& token = settings->korean_config().clear_history_token();
+  const uint32_t legacy_generation =
+      config::ReadKoreanRegistryDword(L"KoreanClearHistory").value_or(0);
+  // A fresh process has no in-memory history to clear.
+  static std::string applied_token = token;
+  static uint32_t applied_legacy_generation = legacy_generation;
+  if (applied_token == token && applied_legacy_generation == legacy_generation) {
+    return true;
+  }
+  if (!KoreanSuggestionModel::ClearHistory()) return false;
+  applied_token = token;
+  applied_legacy_generation = legacy_generation;
+  return true;
 }
 
 std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {

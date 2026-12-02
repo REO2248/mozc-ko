@@ -29,6 +29,9 @@
 
 #include "win32/tip/tip_ui_handler_conventional.h"
 
+#include "config/config_handler.h"
+#include "config/korean_config.h"
+
 #include <msctf.h>
 #include <wil/com.h>
 #include <windows.h>
@@ -353,6 +356,11 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     return;
   }
   const auto korean = private_context->korean_state();
+  if (korean->InvalidateHanjaHistory(
+          config::KoreanHanjaHistoryLevel(*config::ConfigHandler::GetSharedConfig()) !=
+          config::Config::NO_HISTORY)) {
+    return;
+  }
   korean->hanja_visibility_token = 0;
   korean->session.RevokeSuggestionPresentation();
   korean->suggestion_window = nullptr;

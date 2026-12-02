@@ -55,6 +55,7 @@
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
 #include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
@@ -159,9 +160,7 @@ bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
 
 config::Config::HistoryLearningLevel HanjaHistoryLevel() {
   config::ConfigHandler::Reload();
-  const auto settings = config::ConfigHandler::GetSharedConfig();
-  return settings->incognito_mode() ? config::Config::NO_HISTORY
-                                    : settings->history_learning_level();
+  return config::KoreanHanjaHistoryLevel(*config::ConfigHandler::GetSharedConfig());
 }
 
 bool SameRange(ITfRange* range, ITfRange* other, TfEditCookie cookie) {
@@ -498,7 +497,9 @@ bool PublishCompositionSuggestion(KoreanContextState& state,
 bool AllowsSuggestionPolicy(TipTextService* service, ITfContext* context) {
   TF_STATUS status{};
   const auto settings = config::ConfigHandler::GetSharedConfig();
-  return service->KoreanSuggestionPolicyCurrent() &&
+  const auto* private_context = service->GetPrivateContext(context);
+  return private_context && private_context->KoreanSuggestionSettingsCurrent() &&
+         service->KoreanSuggestionPolicyCurrent() &&
          SUCCEEDED(context->GetStatus(&status)) &&
          (status.dwDynamicFlags & TF_SD_READONLY) == 0 &&
          !settings->incognito_mode() &&
@@ -1510,7 +1511,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       }
     }
 
-    if (state->session.DiscardStaleHanja()) {
+    if ((state->session.HasHanja() &&
+         state->InvalidateHanjaHistory(HanjaHistoryLevel() !=
+                                       config::Config::NO_HISTORY)) ||
+        state->session.DiscardStaleHanja()) {
       // Enter and Space resume ordinary Hangul behavior. A new Hanja
       // press can retry after layout or refresh the cleared rankings.
       state->CancelHanja();
@@ -1719,7 +1723,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           wil::com_ptr_nothrow<ITfRange> selection;
           TfActiveSelEnd active_end = TF_AE_NONE;
           auto range = state->hanja_range;
-          if (!can_edit_hanja() ||
+          const auto& history = output.hanja_commit->history;
+          if ((history && (HanjaHistoryLevel() == config::Config::NO_HISTORY ||
+                           !history->IsCurrent())) ||
+              !can_edit_hanja() ||
               FAILED(TipRangeUtil::GetDefaultSelection(
                   context, cookie, &selection, &active_end)) ||
               !AllowsHanjaAt(selection.get(), cookie) ||

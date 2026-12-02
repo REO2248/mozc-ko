@@ -21,9 +21,22 @@ When you modify `.qtts` files, you need to manually update `.qm` files too.
 
 ```sh
 lrelease tr_ja.qtts -qm tr_ja.qm
+lrelease korean_settings_ja.qtts -qm korean_settings_ja.qm
+lrelease korean_settings_ko.qtts -qm korean_settings_ko.qm
 ```
 
 You may need to install
 [Qt linguist](https://doc.qt.io/qt-5/linguist-manager.html)
 to use the `lrelease` command.
 This is the reason we store `.qm` files but not automatically generate them.
+
+## Korean settings on Windows
+
+Open **Korean settings** from the mozc-ko input-mode menu. Apply saves settings to
+the shared Mozc config. Layout and composition settings take effect after the
+active composition or Hanja conversion ends. Each registry-backed control
+inherits its registry value until the user changes that control and applies the
+change. After that, the saved config field takes precedence. Applying changes
+in the System tab leaves the registry fallbacks in place. History policy and
+incognito mode govern whether the individual candidate and history controls
+take effect.

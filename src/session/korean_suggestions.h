@@ -39,6 +39,8 @@ struct KoreanSuggestionOptions {
   // An explicitly configured term protects the joins between its characters.
   std::vector<std::string> joined_terms;
   std::chrono::microseconds budget{1500};
+  std::chrono::steady_clock::time_point (*now)() =
+      std::chrono::steady_clock::now;
 };
 
 class KoreanSuggestionModel {

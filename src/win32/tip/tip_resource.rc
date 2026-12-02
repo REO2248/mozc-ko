@@ -153,6 +153,9 @@ BEGIN
     IDS_DIRECT              "英字入力"
     IDS_HIRAGANA            "韓国語入力"
     IDS_CLEAR_HANJA_HISTORY "漢字変換の履歴を消去"
+    IDS_KOREAN_SETTINGS     "韓国語設定"
+    IDS_CONFIRM_CLEAR_HANJA_HISTORY "漢字の選択履歴を消去しますか？"
+    IDS_CLEAR_HANJA_HISTORY_FAILED "漢字の選択履歴を消去できませんでした。"
 #endif
     IDS_PROPERTY            "プロパティ"
     IDS_DICTIONARY          "辞書ツール"
@@ -199,6 +202,9 @@ BEGIN
     IDS_DIRECT              "English"
     IDS_HIRAGANA            "Korean"
     IDS_CLEAR_HANJA_HISTORY "Clear Hanja history"
+    IDS_KOREAN_SETTINGS     "Korean settings"
+    IDS_CONFIRM_CLEAR_HANJA_HISTORY "Clear Hanja selection history?"
+    IDS_CLEAR_HANJA_HISTORY_FAILED "Could not clear Hanja selection history."
 #endif
     IDS_PROPERTY            "Properties"
     IDS_DICTIONARY          "Dictionary Tool"
@@ -225,6 +231,36 @@ BEGIN
     IDS_CANDIDATE_WINDOW             "mozc-ko Candidate Window"
 #endif
 END
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+STRINGTABLE LANGUAGE LANG_KOREAN, SUBLANG_KOREAN
+BEGIN
+    IDS_IME_DISPLAYNAME "mozc-ko"
+    IDS_TEXTSERVICE_DISPLAYNAME_SYNONYM "mozc-ko"
+    IDS_WIN8_TRAY_ITEM "마우스 오른쪽 버튼으로 클릭하면 입력기 옵션이 표시됩니다"
+    IDS_DIRECT "영문 입력"
+    IDS_HIRAGANA "한글 입력"
+    IDS_CLEAR_HANJA_HISTORY "한자 선택 기록 지우기"
+    IDS_PROPERTY "속성"
+    IDS_DICTIONARY "사전 도구"
+    IDS_WORD_REGISTER "단어 등록"
+    IDS_HELP "도움말"
+    IDS_ABOUT "mozc-ko 정보"
+    IDS_FULL_KATAKANA "전각 가타카나"
+    IDS_HALF_ALPHANUMERIC "반각 영숫자"
+    IDS_FULL_ALPHANUMERIC "전각 영숫자"
+    IDS_HALF_KATAKANA "반각 가타카나"
+    IDS_RECONVERSION "다시 변환"
+    IDS_DISABLED "입력기가 비활성화되어 있습니다"
+    IDS_UNOBSERVABLE_SUGGEST_WINDOW "mozc-ko 추천 창"
+    IDS_OBSERVABLE_SUGGEST_WINDOW "mozc-ko 추천 후보 창"
+    IDS_CANDIDATE_WINDOW "mozc-ko 후보 창"
+    IDS_INDICATOR_WINDOW "mozc-ko 입력 모드 표시 창"
+    IDS_KOREAN_SETTINGS     "한국어 설정"
+    IDS_CONFIRM_CLEAR_HANJA_HISTORY "한자 선택 기록을 지우시겠습니까?"
+    IDS_CLEAR_HANJA_HISTORY_FAILED "한자 선택 기록을 지우지 못했습니다."
+END
+#endif
 
 #endif    // Japanese resources
 /////////////////////////////////////////////////////////////////////////////
