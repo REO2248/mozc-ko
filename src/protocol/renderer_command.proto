@@ -154,6 +154,10 @@ message RendererCommand {
 
     // used in Windows:
     optional IndicatorInfo indicator_info = 14;
+
+    // Windows Hanja UI. The renderer acknowledges this page only after
+    // positioning its visible candidate window.
+    optional uint32 candidate_visibility_token = 15;
   }
 
   optional ApplicationInfo application_info = 5;

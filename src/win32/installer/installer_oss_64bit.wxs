@@ -141,6 +141,9 @@
 
     <Feature Id="MozcInstall" Title="mozc-ko" Level="1">
       <ComponentRef Id="MozcTIP32" />
+      <ComponentRef Id="MozcHanjaData" />
+      <ComponentRef Id="MozcSymbolData" />
+      <ComponentRef Id="MozcHanjaNotice" />
       <ComponentRef Id="MozcTIP64" />
       <?if $(var.MozcTIP64ArmPath) != "" and $(var.MozcTIP64XPath) != "" ?>
         <ComponentRef Id="MozcTIP64Arm" />
@@ -273,6 +276,12 @@
           -->
           <ServiceControl Id="StopMozcCacheService" Name="MozcKoCacheService" Stop="both" Remove="uninstall" Wait="yes" />
         </Component>
+        <Component Id="MozcHanjaData">
+          <File Id="hanja.bin" Name="hanja.bin" Source="$(var.HanjaDataPath)" Vital="yes" />
+        </Component>
+        <Component Id="MozcSymbolData">
+          <File Id="symbols.bin" Name="symbols.bin" Source="$(var.SymbolDataPath)" Vital="yes" />
+        </Component>
         <Component Id="MozcTIP32" Permanent="no" Bitness="always32">
           <File Id="mozc_tip32.dll" Name="mozc_tip32.dll" DiskId="1" Checksum="yes" Source="$(var.MozcTIP32Path)" Vital="yes" />
         </Component>
@@ -345,6 +354,9 @@
           </Component>
         <?endif?>
         <Directory Id="DocumentsDir" Name="documents">
+          <Component Id="MozcHanjaNotice">
+            <File Id="hanja_notice.txt" Name="hanja_notice.txt" Source="$(var.HanjaNoticePath)" Vital="yes" />
+          </Component>
           <Component Id="CreditsEn">
             <File Id="credits_en.html" Name="credits_en.html" DiskId="1" Checksum="yes" Vital="yes" Source="$(var.DocumentsDir)/credits_en.html" />
           </Component>

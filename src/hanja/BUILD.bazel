@@ -11,6 +11,7 @@ py_binary(
 
 mozc_run_build_tool(
     name = "hanja_data",
+    visibility = ["//session:__pkg__", "//win32/installer:__pkg__"],
     args = ["hanja"],
     srcs = {"--input": ["//data/libhangul:hanja.txt"]},
     outs = {"--output": "hanja.bin"},
@@ -19,6 +20,7 @@ mozc_run_build_tool(
 
 mozc_run_build_tool(
     name = "symbol_data",
+    visibility = ["//session:__pkg__", "//win32/installer:__pkg__"],
     args = ["symbols"],
     srcs = {"--input": ["//data/libhangul:mssymbol.txt"]},
     outs = {"--output": "symbols.bin"},
@@ -41,6 +43,23 @@ cc_library(
     hdrs = ["dictionary.h"],
     visibility = ["//visibility:public"],
     deps = ["//base/strings:unicode"],
+)
+
+cc_library(
+    name = "history",
+    srcs = ["history.cc"],
+    hdrs = ["history.h"],
+    visibility = ["//session:__pkg__", "//win32/tip:__pkg__"],
+    deps = [
+        "//base:file_util",
+        "//base:process_mutex",
+        "//base:random",
+        "//base:system_util",
+        "//storage:encrypted_string_storage",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/strings",
+    ],
 )
 
 cc_test(

@@ -231,6 +231,7 @@ mozc_cc_library(
         "//base/win32:com_implements",
         "//base/win32:hresult",
         "//base/win32:hresultor",
+        "//hanja:history",
         "//protocol:commands_cc_proto",
         "//win32/base:msctf_dll",  # buildcleaner: keep
         "//win32/base:win32_window_util",
@@ -493,6 +494,31 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "tip_hanja_boundary",
+    srcs = ["tip_hanja_boundary.cc"],
+    hdrs = ["tip_hanja_boundary.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//bazel/win32:icuuc"],
+)
+
+mozc_cc_test(
+    name = "tip_hanja_range_test",
+    size = "small",
+    srcs = ["tip_hanja_range_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":tip_hanja_boundary",
+        ":tip_range_util",
+        "//base/win32:com",
+        "//base/win32:com_implements",
+        "//testing:gunit_main",
+        "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_library(
     name = "tip_range_util",
     srcs = ["tip_range_util.cc"],
     hdrs = ["tip_range_util.h"],
@@ -702,6 +728,7 @@ mozc_cc_library(
         ":tip_thread_context",
         ":tip_ui_element_manager",
         ":tip_ui_handler",
+        "//base:const",
         "//base:system_util",
         "//base/win32:com",
         "//base/win32:wide_char",
@@ -749,6 +776,7 @@ mozc_cc_library(
     deps = [
         ":tip_composition_util",
         ":tip_dll_module",
+        ":tip_hanja_boundary",
         ":tip_input_mode_manager",
         ":tip_private_context_h",
         ":tip_range_util",
@@ -757,12 +785,19 @@ mozc_cc_library(
         ":tip_text_service",
         ":tip_thread_context",
         ":tip_ui_handler",
+        "//base:file_util",
+        "//base:mmap",
+        "//base:system_util",
         "//base:util",
         "//base/win32:com",
         "//base/win32:wide_char",
         "//client:client_interface",
+        "//config:config_handler",
+        "//hanja:dictionary",
+        "//hanja:history",
         "//protocol:candidate_window_cc_proto",
         "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
         "//session:korean_session",
         "//win32/base:conversion_mode_util",
         "//win32/base:deleter",

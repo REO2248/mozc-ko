@@ -152,6 +152,7 @@ BEGIN
 #else
     IDS_DIRECT              "英字入力"
     IDS_HIRAGANA            "韓国語入力"
+    IDS_CLEAR_HANJA_HISTORY "漢字変換の履歴を消去"
 #endif
     IDS_PROPERTY            "プロパティ"
     IDS_DICTIONARY          "辞書ツール"
@@ -197,6 +198,7 @@ BEGIN
 #else
     IDS_DIRECT              "English"
     IDS_HIRAGANA            "Korean"
+    IDS_CLEAR_HANJA_HISTORY "Clear Hanja history"
 #endif
     IDS_PROPERTY            "Properties"
     IDS_DICTIONARY          "Dictionary Tool"

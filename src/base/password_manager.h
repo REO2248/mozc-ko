@@ -52,9 +52,8 @@ class PasswordManager {
   PasswordManager& operator=(const PasswordManager&) = delete;
 
   // Initialize password.
-  // If password is not found, make a random password internally.
-  // return false if initialization failed.
-  // Do nothing and return true if password is found.
+  // Makes a random password when the stored key is missing or corrupt.
+  // Returns true when a usable key exists.
   static bool InitPassword();
 
   // get current password

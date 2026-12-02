@@ -36,7 +36,9 @@
 #include <memory>
 
 #include "absl/log/check.h"
+#include "base/const.h"
 #include "base/coordinates.h"
+#include "base/win32/win_util.h"
 #include "client/client_interface.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
@@ -102,6 +104,8 @@ void WindowManager::AsyncQuitAllWindows() {
 
 void WindowManager::DestroyAllWindows() {
   if (main_window_->IsWindow()) {
+    ::RemovePropW(main_window_->m_hWnd, kHanjaVisibleToken);
+    ::RemovePropW(main_window_->m_hWnd, kHanjaVisibleReceiver);
     main_window_->DestroyWindow();
   }
   if (cascading_window_->IsWindow()) {
@@ -114,6 +118,7 @@ void WindowManager::DestroyAllWindows() {
 }
 
 void WindowManager::HideAllWindows() {
+  ::RemovePropW(main_window_->m_hWnd, kHanjaVisibleToken);
   main_window_->ShowWindow(SW_HIDE);
   cascading_window_->ShowWindow(SW_HIDE);
   indicator_window_->Hide();
@@ -125,6 +130,7 @@ void WindowManager::HideAllWindows() {
 //   and candidate windows.
 void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
   typedef mozc::commands::RendererCommand::ApplicationInfo ApplicationInfo;
+  ::RemovePropW(main_window_->m_hWnd, kHanjaVisibleToken);
 
   // Hide all UI elements if |command.visible()| is false.
   if (!command.visible()) {
@@ -292,12 +298,29 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
   }
 
   const DWORD set_windows_pos_flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-  main_window_->SetWindowPos(HWND_TOPMOST, main_window_rect.Left(),
-                             main_window_rect.Top(), main_window_rect.Width(),
-                             main_window_rect.Height(), set_windows_pos_flags);
+  const BOOL positioned = main_window_->SetWindowPos(
+      HWND_TOPMOST, main_window_rect.Left(), main_window_rect.Top(),
+      main_window_rect.Width(), main_window_rect.Height(),
+      set_windows_pos_flags);
   // This trick ensures that the window is certainly shown as 'inactivated'
   // in terms of visual effect on DWM-enabled desktop.
   main_window_->SendMessageW(WM_NCACTIVATE, FALSE);
+
+  if (positioned && app_info.candidate_visibility_token() &&
+      main_window_->IsWindowVisible()) {
+    const HWND receiver =
+        WinUtil::DecodeWindowHandle(app_info.receiver_handle());
+    const HWND window = main_window_->m_hWnd;
+    const uint32_t token = app_info.candidate_visibility_token();
+    if (receiver && ::SetPropW(window, kHanjaVisibleReceiver, receiver) &&
+        ::SetPropW(window, kHanjaVisibleToken,
+                   reinterpret_cast<HANDLE>(static_cast<uintptr_t>(token)))) {
+      static const UINT message =
+          ::RegisterWindowMessageW(kHanjaRendererReceipt);
+      ::PostMessageW(receiver, message, token,
+                     reinterpret_cast<LPARAM>(window));
+    }
+  }
 
   bool cascading_visible = false;
 

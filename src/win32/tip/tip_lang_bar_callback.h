@@ -49,6 +49,7 @@ class TipLangBarCallback : public IUnknown {
     kProperty = 20,
     kDictionary = 21,
     kWordRegister = 22,
+    kClearHanjaHistory = 23,
 
     // Help Menu
     kHelp = 30,

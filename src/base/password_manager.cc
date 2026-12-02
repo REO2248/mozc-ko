@@ -35,21 +35,23 @@
 #include <sys/stat.h>
 #endif  // _WIN32
 
+#include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <ios>
 #include <string>
 
 #include "absl/base/const_init.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "base/file_stream.h"
 #include "base/file_util.h"
-#include "base/mmap.h"
 #include "base/random.h"
 #include "base/system_util.h"
 
 #ifdef _WIN32
+#include "base/process_mutex.h"
 #include "base/win32/wide_char.h"
 #endif  // _WIN32
 
@@ -118,34 +120,47 @@ std::string GetFileName() {
 
 bool SavePassword(const std::string& password) {
   const std::string filename = GetFileName();
-  ScopedReadWriteFile l(filename);
-  if (absl::Status s = FileUtil::SetContents(filename, password); !s.ok()) {
+#ifdef _WIN32
+  const std::string temporary = filename + ".tmp";
+  if (absl::Status s = FileUtil::SetContents(temporary, password); !s.ok()) {
+    LOG(ERROR) << "Cannot write temporary password file: " << s;
+    return false;
+  }
+  ScopedReadWriteFile writable(filename);
+  const absl::Status s = FileUtil::AtomicRename(temporary, filename);
+#else
+  ScopedReadWriteFile writable(filename);
+  const absl::Status s = FileUtil::SetContents(filename, password);
+#endif
+  if (!s.ok()) {
     LOG(ERROR) << "Cannot save password: " << s;
     return false;
   }
   return true;
 }
 
-bool LoadPassword(std::string* password) {
+absl::Status LoadPassword(std::string* password) {
   const std::string filename = GetFileName();
-  const absl::StatusOr<Mmap> mmap = Mmap::Map(filename, Mmap::READ_ONLY);
-  if (!mmap.ok()) {
-    LOG(ERROR) << "cannot open: " << filename << ": " << mmap.status();
-    return false;
+  InputFileStream file(filename, std::ios::binary);
+  if (!file) {
+    const auto exists = FileUtil::FileExists(filename);
+    return absl::IsNotFound(exists)
+               ? exists
+               : absl::UnavailableError(
+                     "Cannot open the existing password file");
   }
-
-  // Seems that the size of DPAPI-encrypted-message
-  // becomes bigger than the original message.
-  // Typical file size is 32 * 5 = 160byte.
-  // We just set the maximum file size to be 4096byte just in case.
-  if (mmap->empty() || mmap->size() > 4096) {
-    LOG(ERROR) << "Invalid password is saved";
-    return false;
+  // DPAPI-protected keys are normally about 160 bytes. Read at most one
+  // byte beyond the limit, including when the existing file is corrupt.
+  std::array<char, 4097> bytes;
+  file.read(bytes.data(), bytes.size());
+  if (file.bad() || (file.fail() && !file.eof())) {
+    return absl::UnavailableError("Cannot read the password file");
   }
-
-  password->assign(mmap->begin(), mmap->size());
-
-  return true;
+  if (file.gcount() == 0 || file.gcount() == bytes.size()) {
+    return absl::DataLossError("Invalid password file size");
+  }
+  password->assign(bytes.data(), file.gcount());
+  return absl::OkStatus();
 }
 
 bool RemovePasswordFile() {
@@ -165,7 +180,7 @@ bool RemovePasswordFile() {
 class PlainPasswordManager {
  public:
   static bool SetPassword(const std::string& password);
-  static bool GetPassword(std::string* password);
+  static absl::Status ReadPassword(std::string* password);
   static bool RemovePassword();
 };
 
@@ -183,25 +198,17 @@ bool PlainPasswordManager::SetPassword(const std::string& password) {
   return true;
 }
 
-bool PlainPasswordManager::GetPassword(std::string* password) {
-  if (password == nullptr) {
-    LOG(ERROR) << "password is nullptr";
-    return false;
-  }
-
+absl::Status PlainPasswordManager::ReadPassword(std::string* password) {
   password->clear();
-
-  if (!LoadPassword(password)) {
-    LOG(ERROR) << "LoadPassword failed";
-    return false;
+  const absl::Status status = LoadPassword(password);
+  if (!status.ok()) {
+    return status;
   }
-
   if (password->size() != kPasswordSize) {
-    LOG(ERROR) << "Password size is invalid";
-    return false;
+    password->clear();
+    return absl::DataLossError("Invalid password size");
   }
-
-  return true;
+  return absl::OkStatus();
 }
 
 bool PlainPasswordManager::RemovePassword() { return RemovePasswordFile(); }
@@ -213,7 +220,7 @@ bool PlainPasswordManager::RemovePassword() { return RemovePasswordFile(); }
 class WinMacPasswordManager {
  public:
   static bool SetPassword(const std::string& password);
-  static bool GetPassword(std::string* password);
+  static absl::Status ReadPassword(std::string* password);
   static bool RemovePassword();
 };
 
@@ -232,30 +239,19 @@ bool WinMacPasswordManager::SetPassword(const std::string& password) {
   return SavePassword(enc_password);
 }
 
-bool WinMacPasswordManager::GetPassword(std::string* password) {
-  if (password == nullptr) {
-    LOG(ERROR) << "password is nullptr";
-    return false;
-  }
-
-  std::string enc_password;
-  if (!LoadPassword(&enc_password)) {
-    LOG(ERROR) << "LoadPassword failed";
-    return false;
-  }
-
+absl::Status WinMacPasswordManager::ReadPassword(std::string* password) {
   password->clear();
-  if (!Encryptor::UnprotectData(enc_password, password)) {
-    LOG(ERROR) << "UnprotectData failed";
-    return false;
+  std::string protected_key;
+  const absl::Status status = LoadPassword(&protected_key);
+  if (!status.ok()) {
+    return status;
   }
-
-  if (password->size() != kPasswordSize) {
-    LOG(ERROR) << "password size is invalid";
-    return false;
+  if (!Encryptor::UnprotectData(protected_key, password) ||
+      password->size() != kPasswordSize) {
+    password->clear();
+    return absl::DataLossError("Cannot decrypt the existing password");
   }
-
-  return true;
+  return absl::OkStatus();
 }
 
 bool WinMacPasswordManager::RemovePassword() { return RemovePasswordFile(); }
@@ -288,39 +284,62 @@ class PasswordManagerImpl {
   }
 
   static bool GetPassword(std::string* password) {
+    if (password == nullptr) {
+      return false;
+    }
     absl::MutexLock l(g_mutex);
-    if (DefaultPasswordManager::GetPassword(password)) {
+    const absl::Status status = DefaultPasswordManager::ReadPassword(password);
+    if (status.ok()) {
       return true;
     }
-
-    LOG(WARNING) << "Cannot get password. call InitPassword";
-
+    if (!CanReplacePassword(status)) {
+      LOG(ERROR) << "Cannot read shared password: " << status;
+      return false;
+    }
     if (!InitPasswordUnlocked()) {
-      LOG(ERROR) << "InitPassword failed";
       return false;
     }
-
-    if (!DefaultPasswordManager::GetPassword(password)) {
-      LOG(ERROR) << "Cannot get password.";
-      return false;
-    }
-
-    return true;
+    return DefaultPasswordManager::ReadPassword(password).ok();
   }
 
   static bool RemovePassword() {
     absl::MutexLock l(g_mutex);
+#ifdef _WIN32
+    ProcessMutex lock("encrypt-key");
+    if (!lock.Lock()) {
+      return false;
+    }
+#endif
     return DefaultPasswordManager().RemovePassword();
   }
 
  private:
+  static bool CanReplacePassword(const absl::Status& status) {
+    return absl::IsNotFound(status) || absl::IsDataLoss(status);
+  }
+
   static bool InitPasswordUnlocked() {
+#ifdef _WIN32
+    ProcessMutex lock("encrypt-key");
+    if (!lock.Lock()) {
+      // The other process may have just published its complete key.
+      std::string password;
+      return DefaultPasswordManager::ReadPassword(&password).ok();
+    }
+#endif
     std::string password;
-    if (DefaultPasswordManager::GetPassword(&password)) {
+    const absl::Status status = DefaultPasswordManager::ReadPassword(&password);
+    if (status.ok()) {
       return true;
     }
-    password = CreateRandomPassword();
-    return DefaultPasswordManager::SetPassword(password);
+    if (!CanReplacePassword(status)) {
+      LOG(ERROR) << "Cannot read shared password: " << status;
+      return false;
+    }
+    if (absl::IsDataLoss(status)) {
+      LOG(WARNING) << "Replacing invalid shared password: " << status;
+    }
+    return DefaultPasswordManager::SetPassword(CreateRandomPassword());
   }
 };
 }  // namespace

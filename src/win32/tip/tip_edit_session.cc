@@ -86,7 +86,10 @@ std::shared_ptr<KoreanContextState> GetKoreanState(TipTextService* service,
 
 bool MatchesKoreanFocus(TipTextService* service, ITfContext* context,
                         const KoreanNativeKey& key) {
+  BOOL thread_focus = FALSE;
   return service->GetThreadContext() &&
+         SUCCEEDED(service->GetThreadManager()->IsThreadFocus(&thread_focus)) &&
+         thread_focus &&
          service->GetThreadContext()->GetFocusRevision() ==
              key.focus_revision &&
          TipEditSession::IsFocusedContext(service, context);
@@ -138,7 +141,11 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
            RequestKoreanKeyAsync(service_.get(), context_.get(), state_))) {
         return S_OK;
       }
+      const bool had_candidates = state_->session.candidates() != nullptr;
       state_->AbandonEdit();
+      if (had_candidates) {
+        service_->PostUIUpdateMessage();
+      }
     }
 
     if (async_) {
@@ -201,8 +208,16 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
                            (!focused && !state_->composition)))) {
       return S_OK;
     }
-    return TipEditSessionImpl::ApplyKoreanKey(
-        service_.get(), context_.get(), cookie, key.key, key.open, &eaten_);
+    if (!state_->edit && !focused &&
+        (key.key.kind == KoreanSession::Key::Kind::kHanja ||
+         state_->session.candidates())) {
+      state_->CancelHanja();
+      service_->PostUIUpdateMessage();
+      eaten_ = TRUE;
+      return S_OK;
+    }
+    return TipEditSessionImpl::ApplyKoreanKey(service_.get(), context_.get(),
+                                              cookie, key, &eaten_);
   }
 
   wil::com_ptr_nothrow<TipTextService> service_;
@@ -987,7 +1002,8 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
     service->PostKoreanWork();
     return true;
   }
-  if (!state->composition && !state->edit) {
+  if (!state->composition && !state->edit && !state->session.candidates()) {
+    state->ClearRecentHangul();
     return true;
   }
   if (!state->close.pending) {

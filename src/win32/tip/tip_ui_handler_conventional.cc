@@ -33,10 +33,15 @@
 #include <wil/com.h>
 #include <windows.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <string>
 #include <utility>
 
 #include "absl/log/check.h"
+#include "base/const.h"
 #include "base/win32/com.h"
 #include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
@@ -219,9 +224,14 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
 
   (void)WinUtil::DecodeWindowHandle(app_info->target_window_handle());
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  const auto korean = private_context->korean_state();
+  auto range = korean->hanja_range;
+#else
   wil::com_ptr_nothrow<ITfRange> range =
       has_composition ? GetCompositionRange(context, read_cookie)
                       : GetSelectionRange(context, read_cookie);
+#endif
   if (!range) {
     return false;
   }
@@ -238,7 +248,11 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   if (FAILED(target_range->Collapse(read_cookie, TF_ANCHOR_START))) {
     return false;
   }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  const size_t target_pos = 0;
+#else
   const size_t target_pos = GetTargetPos(output);
+#endif
   if (FAILED(target_range->ShiftStart(read_cookie, target_pos, &shifted,
                                       nullptr))) {
     return false;
@@ -328,15 +342,83 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   command->set_type(RendererCommand::UPDATE);
 
   TipPrivateContext* private_context = text_service->GetPrivateContext(context);
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (!private_context) {
+    return;
+  }
+  const auto korean = private_context->korean_state();
+  korean->hanja_visibility_token = 0;
+  const auto* rows = korean->session.candidates();
+  if (!rows || korean->retired || korean->close.pending) {
+    return;
+  }
+  wil::com_ptr_nothrow<ITfDocumentMgr> manager;
+  wil::com_ptr_nothrow<ITfContext> top;
+  if (FAILED(text_service->GetThreadManager()->GetFocus(&manager)) ||
+      !manager || FAILED(manager->GetTop(&top)) || top.get() != context ||
+      text_service->GetPrivateContext(context) != private_context ||
+      korean->session.candidates() != rows) {
+    return;
+  }
+
+  auto* window = command->mutable_output()->mutable_candidate_window();
+  window->set_category(commands::CONVERSION);
+  window->set_size(rows->size());
+  window->set_position(0);
+  window->set_page_size(KoreanSession::kHanjaPageSize);
+  const size_t focus = korean->session.candidate_index();
+  window->set_focused_index(focus);
+  auto* footer = window->mutable_footer();
+  footer->set_index_visible(true);
+  footer->set_label(std::string(korean->session.candidate_reading()));
+  const size_t start =
+      focus / KoreanSession::kHanjaPageSize * KoreanSession::kHanjaPageSize;
+  const size_t end =
+      std::min(rows->size(), start + KoreanSession::kHanjaPageSize);
+  for (size_t i = start; i < end; ++i) {
+    auto* candidate = window->add_candidate();
+    candidate->set_index(i);
+    candidate->set_value((*rows)[i].text);
+    auto* annotation = candidate->mutable_annotation();
+    annotation->set_shortcut(std::to_string(i - start + 1));
+    annotation->set_description((*rows)[i].annotation);
+  }
+  command->set_visible(true);
+#else
   if (private_context != nullptr) {
     *command->mutable_output() = private_context->last_output();
     private_context->GetUiElementManager()->OnUpdate(text_service, context);
   }
 
+#endif
+
   ApplicationInfo* app_info = command->mutable_application_info();
   app_info->set_input_framework(ApplicationInfo::TSF);
   app_info->set_process_id(::GetCurrentProcessId());
   app_info->set_thread_id(::GetCurrentThreadId());
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  app_info->set_ui_visibilities(ApplicationInfo::ShowCandidateWindow);
+  const HWND receiver = text_service->renderer_callback_window_handle();
+  if (!receiver || !FillWindowHandle(context, app_info) ||
+      text_service->GetPrivateContext(context) != private_context ||
+      !FillCharPosition(private_context, context, read_cookie, false, app_info,
+                        no_layout)) {
+    command->set_visible(false);
+  }
+  if (*no_layout) {
+    command->set_visible(false);
+  }
+  if (command->visible()) {
+    static std::atomic<uint32_t> sequence = 0;
+    uint32_t token = ++sequence;
+    if (token == 0) {
+      token = ++sequence;
+    }
+    korean->hanja_visibility_token = token;
+    app_info->set_candidate_visibility_token(token);
+    app_info->set_receiver_handle(WinUtil::EncodeWindowHandle(receiver));
+  }
+#else
   app_info->set_receiver_handle(WinUtil::EncodeWindowHandle(
       text_service->renderer_callback_window_handle()));
 
@@ -361,6 +443,8 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
           input_mode_manager->GetEffectiveConversionMode());
     }
   }
+
+#endif
 
   // Regardless of the value of |command->visible()| here, we should hide
   // all the UI elements whenever the current threads is not focused.
@@ -440,7 +524,11 @@ void TipUiHandlerConventional::OnFocusChange(
   }
 
   wil::com_ptr_nothrow<ITfContext> context;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (FAILED(focused_document_manager->GetTop(&context))) {
+#else
   if (FAILED(focused_document_manager->GetBase(&context))) {
+#endif
     return;
   }
   if (!context) {

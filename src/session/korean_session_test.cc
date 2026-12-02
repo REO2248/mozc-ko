@@ -4,13 +4,25 @@
 #include "session/korean_session.h"
 
 #include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#include "base/password_manager.h"
+#include "base/process_mutex.h"
+#endif
+
+#include "hanja/dictionary.h"
+#include "hanja/history.h"
+#include "rules_cc/cc/runfiles/runfiles.h"
 #include "session/korean_edit.h"
 #include "testing/gunit.h"
+#include "testing/mozctest.h"
 
 namespace mozc {
 namespace {
@@ -109,14 +121,14 @@ TEST(KoreanSessionTest, RepeatDoesNotMakeATenseInitial) {
   CheckStep(session, {Physical(0x25), "ㄲ"});
 }
 
-TEST(KoreanSessionTest, ToggleAndReservedHanja) {
+TEST(KoreanSessionTest, ToggleAndHanjaWithoutData) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   CheckStep(session, {Physical(0x13), "ㄱ"});
   CheckStep(session, {{Kind::kHanja}, "ㄱ"});
   CheckStep(session, {{.kind = Kind::kToggle, .repeat = true}, "ㄱ"});
   CheckStep(session, {{Kind::kToggle}, "", "ㄱ", true, true, true});
   CheckStep(session, {Physical(0x13), "", "", false, false});
-  CheckStep(session, {{Kind::kHanja}, "", "", true, false});
+  CheckStep(session, {{Kind::kHanja}, "", "", false, false});
   CheckStep(session, {{Kind::kToggle}, "", "", true, false, true});
   CheckStep(session, {Physical(0x13, true), "ㄲ"});
 }
@@ -246,6 +258,322 @@ TEST(KoreanSessionTest, HangulWordSpaceEnterAndDirectInput) {
   }
 }
 
+using CandidateAction = Key::CandidateAction;
+
+Key Number(uint8_t index) {
+  return {.kind = Kind::kPhysical,
+          .candidate_action = CandidateAction::kSelectNumber,
+          .candidate_number = index};
+}
+
+class KoreanHanjaTest : public testing::TestWithTempUserProfile {
+ protected:
+  static std::string Read(const char* path) {
+    namespace runfiles = rules_cc::cc::runfiles;
+    const std::unique_ptr<runfiles::Runfiles> files(
+        runfiles::Runfiles::CreateForTest());
+    if (!files) {
+      return {};
+    }
+    std::ifstream file(files->Rlocation(path), std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+  }
+
+  void SetUp() override {
+    // Keep the backing bytes alive for all session candidate operations.
+    static const std::string hanja_data = Read("_main/hanja/hanja.bin");
+    static const std::string symbol_data = Read("_main/hanja/symbols.bin");
+    static const auto dictionary = hanja::Dictionary::Open(hanja_data);
+    static const auto symbols = hanja::SymbolTable::Open(symbol_data);
+    ASSERT_TRUE(dictionary);
+    ASSERT_TRUE(symbols);
+    request.dictionary = &*dictionary;
+    request.symbols = &*symbols;
+  }
+
+  KoreanSession::Output Open(std::string_view reading, bool active = true) {
+    request.reading = reading;
+    return session.SendKey({Kind::kHanja}, active, &request);
+  }
+
+  void TypeHak() {
+    session.SendKey(Physical(0x22), true);
+    session.SendKey(Physical(0x25), true);
+    session.SendKey(Physical(0x13), true);
+  }
+
+  KoreanSession session{KoreanLayout::kDubeolsik};
+  KoreanSession::HanjaRequest request{.learn = true};
+};
+
+TEST_F(KoreanHanjaTest, LiveSyllableOffersAnnotatedHanjaAndCommits) {
+  TypeHak();
+  ASSERT_EQ(session.Preedit(), "학");
+  auto opened = Open(session.Preedit());
+  EXPECT_TRUE(opened.hanja_ui_only);
+  EXPECT_EQ(opened.preedit, "학");
+  ASSERT_NE(session.candidates(), nullptr);
+  size_t i = 0;
+  for (; i < session.candidates()->size(); ++i) {
+    if ((*session.candidates())[i].text == "學") {
+      break;
+    }
+  }
+  ASSERT_LT(i, session.candidates()->size());
+  EXPECT_EQ((*session.candidates())[i].annotation, "배울 학");
+  for (size_t step = 0; step < i; ++step) {
+    session.SendKey(
+        {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kNext},
+        true);
+  }
+  const auto output = session.SendKey({Kind::kEnter}, true);
+  EXPECT_EQ(output.commit, "學");
+  ASSERT_TRUE(output.hanja_commit);
+  EXPECT_EQ(output.hanja_commit->original, "학");
+  EXPECT_FALSE(session.IsComposing());
+  EXPECT_EQ(session.candidates(), nullptr);
+}
+
+TEST_F(KoreanHanjaTest, WholeWordPrecedesIndividualCharacterChoices) {
+  EXPECT_TRUE(Open("학교").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidate_reading(), "학교");
+  EXPECT_EQ(session.candidates()->front().text, "學校");
+  auto result = session.SendKey(Number(0), true);
+  ASSERT_TRUE(result.hanja_commit);
+  EXPECT_EQ(result.commit, "學校");
+}
+
+TEST_F(KoreanHanjaTest, UnknownWordFallsBackOneSyllableAtATime) {
+  EXPECT_TRUE(Open("학똠교").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidate_reading(), "학");
+  const std::string first = session.candidates()->front().text;
+  EXPECT_TRUE(session.SendKey(Number(0), true).hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "교");
+  ASSERT_NE(session.candidates(), nullptr);
+  const std::string last = session.candidates()->front().text;
+  const auto output = session.SendKey(Number(0), true);
+  ASSERT_TRUE(output.hanja_commit);
+  EXPECT_EQ(output.hanja_commit->original, "학똠교");
+  EXPECT_EQ(output.commit, first + "똠" + last);
+  EXPECT_EQ(output.hanja_commit->choices.size(), 2);
+}
+
+TEST_F(KoreanHanjaTest, WordCanBeSwitchedToIndividualCharactersAndCancelled) {
+  TypeHak();
+  ASSERT_TRUE(Open("학교").hanja_ui_only);
+  ASSERT_TRUE(Open({}).hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "학");
+  EXPECT_TRUE(session.SendKey(Number(0), true).hanja_ui_only);
+  const auto output = session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kCancel},
+      true);
+  EXPECT_TRUE(output.hanja_ui_only);
+  EXPECT_EQ(output.preedit, "학");
+  EXPECT_TRUE(output.commit.empty());
+  EXPECT_FALSE(output.hanja_commit);
+  EXPECT_EQ(session.candidates(), nullptr);
+  EXPECT_EQ(session.SendKey({Kind::kEnter}, true).commit, "학");
+}
+
+TEST_F(KoreanHanjaTest, ConsonantSymbolsPageAndUsePageLocalNumber) {
+  session.SendKey(Physical(0x13), true);
+  EXPECT_TRUE(Open("ㄱ").hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_GT(session.candidates()->size(), KoreanSession::kHanjaPageSize);
+  EXPECT_EQ((*session.candidates())[1].text, "！");
+  session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kNextPage},
+      true);
+  EXPECT_EQ(session.candidate_index(), KoreanSession::kHanjaPageSize);
+  const std::string selected =
+      (*session.candidates())[KoreanSession::kHanjaPageSize].text;
+  const auto output = session.SendKey(Number(0), true);
+  EXPECT_EQ(output.commit, selected);
+  ASSERT_TRUE(output.hanja_commit);
+  EXPECT_TRUE(output.hanja_commit->choices.empty());
+}
+
+TEST_F(KoreanHanjaTest, LearningPromotesExplicitSelectionAndIsOptional) {
+  Open("사기");
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_GE(session.candidates()->size(), 2);
+  const std::string default_candidate = session.candidates()->front().text;
+  const auto learned = session.SendKey(Number(1), true);
+  ASSERT_TRUE(learned.hanja_commit);
+  ASSERT_EQ(learned.hanja_commit->choices.size(), 1);
+  auto history = std::make_shared<hanja::History>();
+  history->Remember(learned.hanja_commit->choices.front());
+  request.history = history;
+  request.learn = false;
+  Open("사기");
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, learned.commit);
+  const auto read_only = session.SendKey(Number(0), true);
+  ASSERT_TRUE(read_only.hanja_commit);
+  EXPECT_TRUE(read_only.hanja_commit->choices.empty());
+
+  request.history.reset();
+  Open("사기");
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, default_candidate);
+}
+
+TEST_F(KoreanHanjaTest, SensitiveScopeCannotOpenOrLearnCandidates) {
+  request.learn = true;
+  EXPECT_FALSE(Open("사기", false).consumed);
+  EXPECT_EQ(session.candidates(), nullptr);
+  Open("사기");
+  ASSERT_NE(session.candidates(), nullptr);
+  const auto output = session.SendKey(Number(1), false);
+  EXPECT_FALSE(output.consumed);
+  EXPECT_FALSE(output.hanja_commit);
+  EXPECT_TRUE(output.commit.empty());
+  EXPECT_EQ(session.candidates(), nullptr);
+}
+
+TEST_F(KoreanHanjaTest, NormalizesDecomposedAndMixedHangulForLookup) {
+  for (const auto original : {"학교", "학교"}) {
+    Open(original);
+    ASSERT_NE(session.candidates(), nullptr);
+    EXPECT_EQ(session.candidate_reading(), "학교");
+    EXPECT_EQ(session.candidates()->front().text, "學校");
+    EXPECT_FALSE(session.candidates()->front().annotation.empty());
+    const auto output = session.SendKey(Number(0), true);
+    ASSERT_TRUE(output.hanja_commit);
+    EXPECT_EQ(output.hanja_commit->original, original);
+    EXPECT_EQ(output.hanja_commit->choices.front().reading, "학교");
+    EXPECT_EQ(output.commit, "學校");
+  }
+}
+
+TEST_F(KoreanHanjaTest, PerCharacterKeepPreservesOriginalJamo) {
+  Open("학교");
+  Open({});
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_EQ(session.candidates()->back().text, "학");
+  while (session.candidate_index() + 1 < session.candidates()->size()) {
+    session.SendKey(
+        {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kNext},
+        true);
+  }
+  EXPECT_TRUE(session.SendKey({Kind::kEnter}, true).hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "교");
+  const auto result = session.SendKey(Number(0), true);
+  ASSERT_TRUE(result.hanja_commit);
+  EXPECT_EQ(result.hanja_commit->choices.size(), 1);
+  EXPECT_TRUE(result.commit.starts_with("학"));
+}
+
+TEST_F(KoreanHanjaTest, LayoutPendingEnterAndSpaceCommitOriginalHangul) {
+  for (const auto key : {Key{Kind::kEnter}, Key{Kind::kSpace}}) {
+    TypeHak();
+    Open("학");
+    ASSERT_NE(session.candidates(), nullptr);
+    ASSERT_TRUE(session.DiscardStaleHanja());
+    const auto result = session.SendKey(key, true);
+    EXPECT_FALSE(result.hanja_commit);
+    EXPECT_EQ(result.commit, key.kind == Kind::kEnter ? "학" : "학 ");
+  }
+}
+
+TEST_F(KoreanHanjaTest, LayoutReappearingEnablesCandidatesAfterNewRequest) {
+  TypeHak();
+  Open("학");
+  ASSERT_TRUE(session.DiscardStaleHanja());
+  Open("학");
+  session.MarkHanjaPresented();
+  ASSERT_FALSE(session.DiscardStaleHanja());
+  EXPECT_TRUE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+}
+
+TEST_F(KoreanHanjaTest, EnterAndNumberSelectNewPageBeforeRendererReply) {
+  for (const auto select : {Key{Kind::kEnter}, Number(1)}) {
+    Open("ㄱ");
+    ASSERT_NE(session.candidates(), nullptr);
+    session.MarkHanjaPresented();
+    ASSERT_FALSE(session.DiscardStaleHanja());
+    EXPECT_TRUE(session
+                    .SendKey({.kind = Kind::kBoundary,
+                              .candidate_action = CandidateAction::kNextPage},
+                             true)
+                    .hanja_ui_only);
+    ASSERT_EQ(session.candidate_index(), KoreanSession::kHanjaPageSize);
+    const size_t index = session.candidate_index() + select.candidate_number;
+    const auto expected = (*session.candidates())[index].text;
+
+    // The renderer hasn't acknowledged page two.
+    ASSERT_FALSE(session.DiscardStaleHanja());
+    const auto result = session.SendKey(select, true);
+    ASSERT_TRUE(result.hanja_commit);
+    EXPECT_EQ(result.commit, expected);
+  }
+}
+
+TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
+  auto snapshot = hanja::History::Load();
+  ASSERT_TRUE(snapshot.Save({{"학", "學"}}));
+  request.history = std::make_shared<hanja::History>(hanja::History::Load());
+  Open("학교");
+  Open({});
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_EQ(session.candidates()->front().text, "學");
+  EXPECT_TRUE(session.SendKey(Number(0), true).hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "교");
+
+  session.MarkHanjaPresented();
+  ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_TRUE(session.DiscardStaleHanja());
+  EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+  EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
+}
+
+using HanjaHistoryTest = testing::TestWithTempUserProfile;
+
+TEST_F(HanjaHistoryTest, PersistsLatestChoiceAndCanBeCleared) {
+  EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+  const auto initial = hanja::History::Load();
+  ASSERT_TRUE(initial.Save({{"사기", "詐欺"}, {"학교", "學校"}}));
+  ASSERT_TRUE(initial.Save({{"사기", "士氣"}}));
+  const auto history = hanja::History::Load();
+  EXPECT_EQ(history.Preferred("사기"), "士氣");
+  EXPECT_EQ(history.Preferred("학교"), "學校");
+  ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_TRUE(hanja::History::Load().Preferred("사기").empty());
+}
+
+TEST_F(HanjaHistoryTest, ClearDiscardsSnapshotsHeldByOtherEditors) {
+  auto first_editor = hanja::History::Load();
+  ASSERT_TRUE(first_editor.Save({{"학", "學"}}));
+  const auto open_conversion = hanja::History::Load();
+  ASSERT_EQ(open_conversion.Preferred("학"), "學");
+
+  ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_FALSE(open_conversion.IsCurrent());
+  ASSERT_TRUE(open_conversion.Save({{"학", "鶴"}, {"교", "校"}}));
+  const auto new_conversion = hanja::History::Load();
+  EXPECT_TRUE(new_conversion.IsCurrent());
+  EXPECT_TRUE(new_conversion.Preferred("학").empty());
+  EXPECT_TRUE(new_conversion.Preferred("교").empty());
+  ASSERT_TRUE(new_conversion.Save({{"교", "交"}}));
+  EXPECT_EQ(hanja::History::Load().Preferred("교"), "交");
+}
+
+#ifdef _WIN32
+TEST_F(HanjaHistoryTest, SharedPasswordInitializationHonorsProfileLock) {
+  ProcessMutex existing_writer("encrypt-key");
+  ASSERT_TRUE(existing_writer.Lock());
+  std::string password;
+  EXPECT_FALSE(PasswordManager::GetPassword(&password));
+  EXPECT_TRUE(existing_writer.UnLock());
+  ASSERT_TRUE(PasswordManager::GetPassword(&password));
+  std::string readback;
+  ASSERT_TRUE(PasswordManager::GetPassword(&readback));
+  EXPECT_EQ(readback, password);
+}
+#endif
+
 KoreanSession WithDalk() {
   KoreanSession session(KoreanLayout::kDubeolsik);
   for (uint8_t scan : {0x12, 0x25, 0x21, 0x13}) {
@@ -302,6 +630,49 @@ struct FakeTextStore {
     return EditResult::kApplied;
   }
 };
+
+TEST(KoreanEditTest, HanjaWriteRefusedBeforeFocusRoundTripCannotRetry) {
+  auto session = WithDalk();
+  KoreanSession::Output output;
+  output.commit = "學";
+  output.hanja_commit.emplace("닭", std::vector<hanja::Choice>{});
+  KoreanEdit edit(std::move(session), std::move(output), true);
+  FakeTextStore host;
+  host.blocked = EditStep::kReplace;
+  const int selection_focus = 1;
+  int live_focus = selection_focus;
+  const auto matches_focus = [&] { return live_focus == selection_focus; };
+  const auto apply = [&](EditStep step) { return host.Apply(edit, step); };
+  ASSERT_EQ(edit.Run(apply, matches_focus), EditResult::kRetry);
+  live_focus = 3;  // A -> B -> A, with the same text and selection.
+  host.blocked.reset();
+  EXPECT_EQ(edit.Run(apply, matches_focus), EditResult::kInvalidated);
+  EXPECT_FALSE(edit.applied_text());
+  EXPECT_EQ(host.text, "닭");
+  EXPECT_EQ(host.calls, (std::vector<std::string>{"blocked"}));
+}
+
+TEST(KoreanEditTest,
+     HanjaCaretRetryDoesNotMoveNewSelectionAfterFocusRoundTrip) {
+  auto session = WithDalk();
+  KoreanSession::Output output;
+  output.commit = "學";
+  output.hanja_commit.emplace("닭", std::vector<hanja::Choice>{});
+  KoreanEdit edit(std::move(session), std::move(output), true);
+  FakeTextStore host;
+  host.reject_caret = true;
+  bool matches = true;
+  const auto matches_focus = [&] { return matches; };
+  const auto apply = [&](EditStep step) { return host.Apply(edit, step); };
+  ASSERT_EQ(edit.Run(apply, matches_focus), EditResult::kRetry);
+  matches = false;
+  host.reject_caret = false;
+  EXPECT_EQ(edit.Run(apply, matches_focus), EditResult::kApplied);
+  EXPECT_TRUE(edit.owns_key());
+  EXPECT_EQ(host.text, "學");
+  EXPECT_EQ(host.calls,
+            (std::vector<std::string>{"replace", "caret denied", "end"}));
+}
 
 TEST(KoreanEditTest, RefusedSyncCommitsBeforeSpaceOrNativeComma) {
   for (const auto key : {Key{Kind::kSpace}, Physical(0x33)}) {

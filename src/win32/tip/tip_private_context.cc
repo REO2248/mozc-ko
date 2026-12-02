@@ -92,6 +92,7 @@ class TipPrivateContext::InternalState {
   VKBackBasedDeleter deleter_;
   std::shared_ptr<KoreanContextState> korean_state_;
   bool right_alt_toggles_ = true;
+  bool right_ctrl_converts_ = true;
 };
 
 TipPrivateContext::TipPrivateContext()
@@ -111,6 +112,8 @@ void TipPrivateContext::EnsureInitialized() {
     state_->korean_state_ =
         std::make_shared<KoreanContextState>(ReadKoreanLayout());
     state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
+    state_->right_ctrl_converts_ =
+        ReadKoreanSetting(L"RightCtrlConverts", 1) != 0;
   }
   return;
 #endif
@@ -141,6 +144,10 @@ std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {
 
 bool TipPrivateContext::right_alt_toggles() const {
   return state_->right_alt_toggles_;
+}
+
+bool TipPrivateContext::right_ctrl_converts() const {
+  return state_->right_ctrl_converts_;
 }
 
 SurrogatePairObserver* TipPrivateContext::GetSurrogatePairObserver() {

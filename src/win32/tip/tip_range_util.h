@@ -69,6 +69,23 @@ class TipRangeUtil {
   static HRESULT GetInputScopes(ITfRange* range, TfEditCookie read_cookie,
                                 std::vector<InputScope>* input_scopes);
 
+  // As above, but rejects conflicting or partially covered scopes. Used
+  // before reading or replacing a Hanja target.
+  static HRESULT GetUniformInputScopes(ITfRange* range, TfEditCookie cookie,
+                                       std::vector<InputScope>* input_scopes);
+  static HRESULT GetUniformInputScopes(ITfReadOnlyProperty* property,
+                                       ITfRange* range, TfEditCookie cookie,
+                                       std::vector<InputScope>* input_scopes);
+
+  static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
+                                TfEditCookie cookie);
+  static bool ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,
+                                     TfEditCookie cookie);
+
+  // A failed enumeration must also invalidate a target.
+  static bool EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
+                               ITfRange* target);
+
   // Retrieves whether the specified |range| is for vertical writing or not.
   // Returns the general result code.
   static HRESULT IsVerticalWriting(ITfRange* range, TfEditCookie read_cookie,

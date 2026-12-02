@@ -88,6 +88,28 @@ HRESULT GetReadOnlyAppProperty(ITfRange* range, TfEditCookie read_cookie,
   return S_OK;
 }
 
+HRESULT ReadInputScopes(const VARIANT& variant,
+                        std::vector<InputScope>* scopes) {
+  if (variant.vt == VT_EMPTY) {
+    return S_OK;
+  }
+  if (variant.vt != VT_UNKNOWN) {
+    return E_UNEXPECTED;
+  }
+  auto input_scope = ComQuery<ITfInputScope>(variant.punkVal);
+  if (!input_scope) {
+    return E_NOINTERFACE;
+  }
+  InputScope* buffer = nullptr;
+  UINT size = 0;
+  const HRESULT hr = input_scope->GetInputScopes(&buffer, &size);
+  if (SUCCEEDED(hr) && size != 0) {
+    scopes->assign(buffer, buffer + size);
+  }
+  ::CoTaskMemFree(buffer);
+  return hr;
+}
+
 }  // namespace
 
 HRESULT TipRangeUtil::SetSelection(ITfContext* context,
@@ -203,24 +225,108 @@ HRESULT TipRangeUtil::GetInputScopes(ITfRange* range, TfEditCookie read_cookie,
   if (FAILED(result)) {
     return result;
   }
-  if (variant.vt != VT_UNKNOWN) {
+  return variant.vt == VT_UNKNOWN ? ReadInputScopes(variant, input_scopes)
+                                  : S_OK;
+}
+
+HRESULT TipRangeUtil::GetUniformInputScopes(
+    ITfRange* range, TfEditCookie cookie,
+    std::vector<InputScope>* input_scopes) {
+  input_scopes->clear();
+  wil::com_ptr_nothrow<ITfContext> context;
+  wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
+  if (!range || FAILED(range->GetContext(&context)) || !context ||
+      FAILED(context->GetAppProperty(kGuidPropInputscope, &property))) {
+    return E_FAIL;
+  }
+  return GetUniformInputScopes(property.get(), range, cookie, input_scopes);
+}
+
+HRESULT TipRangeUtil::GetUniformInputScopes(
+    ITfReadOnlyProperty* property, ITfRange* range, TfEditCookie cookie,
+    std::vector<InputScope>* input_scopes) {
+  input_scopes->clear();
+  if (!property) {
     return S_OK;
   }
+  wil::unique_variant value;
+  const HRESULT hr = property->GetValue(cookie, range, value.addressof());
+  if (hr == S_OK && value.vt != VT_EMPTY) {
+    return ReadInputScopes(value, input_scopes);
+  }
+  if (FAILED(hr)) {
+    return hr;
+  }
 
-  auto input_scope = ComQuery<ITfInputScope>(variant.punkVal);
-  if (!input_scope) {
-    return E_NOINTERFACE;
+  // GetValue uses VT_EMPTY for both absent and mixed properties. Only an
+  // enumeration with no nonempty value can establish an unscoped range.
+  wil::com_ptr_nothrow<IEnumTfRanges> ranges;
+  if (FAILED(property->EnumRanges(cookie, &ranges, range)) || !ranges) {
+    return E_FAIL;
   }
-  InputScope* input_scopes_buffer = nullptr;
-  UINT num_input_scopes = 0;
-  result = input_scope->GetInputScopes(&input_scopes_buffer, &num_input_scopes);
-  if (FAILED(result)) {
-    return result;
+  for (;;) {
+    ULONG fetched = 0;
+    wil::com_ptr_nothrow<ITfRange> part;
+    const HRESULT next = ranges->Next(1, &part, &fetched);
+    if (next == S_FALSE && fetched == 0) {
+      return S_OK;
+    }
+    if (next != S_OK || fetched != 1 || !part ||
+        FAILED(property->GetValue(cookie, part.get(),
+                                  value.reset_and_addressof())) ||
+        value.vt != VT_EMPTY) {
+      return E_FAIL;
+    }
   }
-  input_scopes->assign(input_scopes_buffer,
-                       input_scopes_buffer + num_input_scopes);
-  ::CoTaskMemFree(input_scopes_buffer);
-  return S_OK;
+}
+
+bool TipRangeUtil::IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
+                                     TfEditCookie cookie) {
+  LONG start = 0;
+  LONG end = 0;
+  return selection && range &&
+         SUCCEEDED(
+             selection->CompareStart(cookie, range, TF_ANCHOR_END, &start)) &&
+         SUCCEEDED(selection->CompareEnd(cookie, range, TF_ANCHOR_END, &end)) &&
+         start == 0 && end == 0;
+}
+
+bool TipRangeUtil::ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,
+                                          TfEditCookie cookie) {
+  LONG gap = 0;
+  return range && prefix &&
+         SUCCEEDED(prefix->CompareEnd(cookie, range, TF_ANCHOR_START, &gap)) &&
+         gap == 0 &&
+         SUCCEEDED(range->ShiftStartToRange(cookie, prefix, TF_ANCHOR_START));
+}
+
+// Even a replacement with identical characters invalidates these anchors.
+bool TipRangeUtil::EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
+                                    ITfRange* target) {
+  wil::com_ptr_nothrow<IEnumTfRanges> updates;
+  if (FAILED(record->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, nullptr, 0,
+                                               &updates)) ||
+      !updates) {
+    return true;
+  }
+  for (;;) {
+    wil::com_ptr_nothrow<ITfRange> changed;
+    ULONG fetched = 0;
+    const HRESULT next = updates->Next(1, &changed, &fetched);
+    if (next == S_FALSE && fetched == 0) {
+      return false;
+    }
+    LONG start_to_end = 0;
+    LONG end_to_start = 0;
+    if (next != S_OK || fetched != 1 || !changed ||
+        FAILED(changed->CompareStart(cookie, target, TF_ANCHOR_END,
+                                     &start_to_end)) ||
+        FAILED(changed->CompareEnd(cookie, target, TF_ANCHOR_START,
+                                   &end_to_start)) ||
+        (start_to_end <= 0 && end_to_start >= 0)) {
+      return true;
+    }
+  }
 }
 
 HRESULT TipRangeUtil::IsVerticalWriting(ITfRange* range,

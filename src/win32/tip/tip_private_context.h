@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <string>
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
@@ -74,7 +75,28 @@ struct KoreanNativeKey {
 struct KoreanContextState {
   explicit KoreanContextState(KoreanLayout layout) : session(layout) {}
 
+  void CancelHanja() {
+    session.CancelHanja();
+    hanja_range.reset();
+    hanja_selection.reset();
+    hanja_original.clear();
+    hanja_visibility_token = 0;
+  }
+
+  void ClearRecentHangul() {
+    recent_hangul_range.reset();
+    recent_hangul.clear();
+  }
+
+  void ClearCommittedPrefix() {
+    committed_prefix_range.reset();
+    committed_prefix.clear();
+  }
+
   void AbandonEdit() {
+    CancelHanja();
+    ClearRecentHangul();
+    ClearCommittedPrefix();
     edit.reset();
     preedit_start.reset();
     pending_caret.reset();
@@ -87,6 +109,15 @@ struct KoreanContextState {
   }
 
   KoreanSession session;
+  wil::com_ptr_nothrow<ITfRange> hanja_range;
+  wil::com_ptr_nothrow<ITfRange> hanja_selection;
+  std::wstring hanja_original;
+  uint32_t hanja_visibility_token = 0;
+  int32_t hanja_focus_revision = 0;
+  wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
+  std::wstring recent_hangul;
+  wil::com_ptr_nothrow<ITfRange> committed_prefix_range;
+  std::wstring committed_prefix;
   wil::com_ptr_nothrow<ITfComposition> composition;
   wil::com_ptr_nothrow<ITfComposition> ended_during_start;
   wil::com_ptr_nothrow<ITfRange> preedit_start;
@@ -123,6 +154,7 @@ class TipPrivateContext {
 
   std::shared_ptr<KoreanContextState> korean_state() const;
   bool right_alt_toggles() const;
+  bool right_ctrl_converts() const;
 
   const commands::Output& last_output() const;
   commands::Output* mutable_last_output();

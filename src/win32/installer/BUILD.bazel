@@ -95,7 +95,11 @@ genrule(
         "//data/installer:credits_en.html",
         "@qt_win//:bin/Qt6Core.dll",
         "@wix//:wix.exe",
-    ] + select({
+    ] + ([
+        "//data/libhangul:NOTICE",
+        "//hanja:hanja_data",
+        "//hanja:symbol_data",
+    ] if BRANDING == "Mozc" else []) + select({
         ":build_arm64_binaries": [
             "//win32/tip:mozc_tip64arm",
             "//win32/tip:mozc_tip64x",
@@ -122,7 +126,11 @@ genrule(
         "--wix_path=$(location @wix//:wix.exe)",
         "--branding=" + BRANDING,
         "--vs_install_dir=\"$$BAZEL_VC\"",
-    ]) + select({
+    ]) + (" " + " ".join([
+        "--hanja_data=$(location //hanja:hanja_data)",
+        "--symbol_data=$(location //hanja:symbol_data)",
+        "--hanja_notice=$(location //data/libhangul:NOTICE)",
+    ]) if BRANDING == "Mozc" else "") + select({
         ":build_arm64_binaries": " " + " ".join([
             "--mozc_tip64arm=$(location //win32/tip:mozc_tip64arm)",
             "--mozc_tip64x=$(location //win32/tip:mozc_tip64x)",

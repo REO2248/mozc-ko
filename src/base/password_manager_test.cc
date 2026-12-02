@@ -31,6 +31,15 @@
 
 #include <string>
 
+#ifdef _WIN32
+#include <wil/resource.h>
+#include <windows.h>
+
+#include "base/win32/wide_char.h"
+#endif
+
+#include "base/file_util.h"
+#include "base/system_util.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
@@ -56,6 +65,49 @@ TEST_F(PasswordManagerTest, PasswordManagerTest) {
   EXPECT_TRUE(PasswordManager::GetPassword(&password2));
   EXPECT_EQ(password1, password2);
 }
+
+#ifdef _WIN32
+TEST_F(PasswordManagerTest, UndecryptableKeyIsAtomicallyReplaced) {
+  std::string original;
+  ASSERT_TRUE(PasswordManager::GetPassword(&original));
+  const std::string path = FileUtil::JoinPath(
+      SystemUtil::GetUserProfileDirectory(), "encrypt_key.db");
+  const std::string temporary = path + ".fixture";
+  ASSERT_TRUE(FileUtil::SetContents(temporary, "invalid DPAPI blob").ok());
+  ASSERT_TRUE(FileUtil::AtomicRename(temporary, path).ok());
+
+  std::string recovered = "stale";
+  ASSERT_TRUE(PasswordManager::GetPassword(&recovered));
+  EXPECT_EQ(recovered.size(), original.size());
+  EXPECT_NE(recovered, original);
+  std::string reopened;
+  ASSERT_TRUE(PasswordManager::GetPassword(&reopened));
+  EXPECT_EQ(reopened, recovered);
+}
+
+TEST_F(PasswordManagerTest, ReadFailurePreservesExistingKey) {
+  std::string original;
+  ASSERT_TRUE(PasswordManager::GetPassword(&original));
+  const std::string path = FileUtil::JoinPath(
+      SystemUtil::GetUserProfileDirectory(), "encrypt_key.db");
+  const auto contents = FileUtil::GetContents(path);
+  ASSERT_TRUE(contents.ok());
+  wil::unique_hfile locked(::CreateFileW(win32::Utf8ToWide(path).c_str(),
+                                         GENERIC_READ, 0, nullptr,
+                                         OPEN_EXISTING, 0, nullptr));
+  ASSERT_TRUE(locked.is_valid());
+  std::string result = "stale";
+  EXPECT_FALSE(PasswordManager::GetPassword(&result));
+  EXPECT_TRUE(result.empty());
+  locked.reset();
+
+  const auto unchanged = FileUtil::GetContents(path);
+  ASSERT_TRUE(unchanged.ok());
+  EXPECT_EQ(*unchanged, *contents);
+  ASSERT_TRUE(PasswordManager::GetPassword(&result));
+  EXPECT_EQ(result, original);
+}
+#endif
 
 }  // namespace
 }  // namespace mozc

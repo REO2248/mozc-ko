@@ -68,8 +68,10 @@ using ::mozc::commands::SessionCommand;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
-                                bool right_alt_toggles, bool down) {
+                                bool right_alt_toggles,
+                                bool right_ctrl_converts, bool down) {
   using Kind = KoreanSession::Key::Kind;
+  using Action = KoreanSession::Key::CandidateAction;
   if (!down) {
     return {.kind = Kind::kKeyUp};
   }
@@ -83,8 +85,14 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
   if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
     return {.kind = Kind::kToggle, .repeat = repeat};
   }
-  if (vk == VK_HANJA) {
-    return {.kind = Kind::kHanja};
+  const bool right_ctrl = vk == VK_RCONTROL || (vk == VK_CONTROL && extended);
+  if (vk == VK_HANJA || (right_ctrl_converts && right_ctrl &&
+                         (::GetKeyState(VK_LCONTROL) & 0x8000) == 0 &&
+                         (::GetKeyState(VK_MENU) & 0x8000) == 0 &&
+                         (::GetKeyState(VK_SHIFT) & 0x8000) == 0 &&
+                         (::GetKeyState(VK_LWIN) & 0x8000) == 0 &&
+                         (::GetKeyState(VK_RWIN) & 0x8000) == 0)) {
+    return {.kind = Kind::kHanja, .repeat = repeat};
   }
   switch (vk) {
     case VK_SHIFT:
@@ -117,28 +125,40 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     case VK_RETURN:
       return {.kind = Kind::kEnter};
     case VK_LEFT:
-    case VK_RIGHT:
     case VK_UP:
+      return {.kind = Kind::kBoundary, .candidate_action = Action::kPrevious};
+    case VK_RIGHT:
     case VK_DOWN:
+      return {.kind = Kind::kBoundary, .candidate_action = Action::kNext};
     case VK_HOME:
     case VK_END:
-    case VK_PRIOR:
-    case VK_NEXT:
     case VK_INSERT:
     case VK_DELETE:
     case VK_TAB:
+    case VK_PRIOR:
+      return {.kind = Kind::kBoundary,
+              .candidate_action = Action::kPreviousPage};
+    case VK_NEXT:
+      return {.kind = Kind::kBoundary, .candidate_action = Action::kNextPage};
     case VK_ESCAPE:
+      return {.kind = Kind::kBoundary, .candidate_action = Action::kCancel};
     case VK_PACKET:
       return {.kind = Kind::kBoundary};
   }
   if (vk >= VK_F1 && vk <= VK_F24) {
     return {.kind = Kind::kBoundary};
   }
+  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+  const bool is_digit = !shift && ((vk >= '1' && vk <= '9') ||
+                                   (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9));
   return {.kind = Kind::kPhysical,
           .scan_code = scan_code,
           .extended = extended,
-          .shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0,
-          .repeat = repeat};
+          .shift = shift,
+          .repeat = repeat,
+          .candidate_action = is_digit ? Action::kSelectNumber : Action::kNone,
+          .candidate_number = static_cast<uint8_t>(
+              vk >= VK_NUMPAD1 ? vk - VK_NUMPAD1 : vk - '1')};
 }
 
 HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
@@ -149,8 +169,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   if (!state || (lparam & TipEditSession::kKoreanReplay)) {
     return S_OK;
   }
-  const auto key =
-      GetKoreanKey(wparam, lparam, state->right_alt_toggles(), is_key_down);
+  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles(),
+                                state->right_ctrl_converts(), is_key_down);
   if (TipStatus::IsDisabledContext(context) ||
       TipStatus::IsEmptyContext(context)) {
     return S_OK;

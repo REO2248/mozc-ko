@@ -59,6 +59,7 @@
 #include "base/win32/hresult.h"
 #include "base/win32/hresultor.h"
 #include "base/win32/win_util.h"
+#include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
 #include "win32/tip/korean_replay_keyboard.h"
@@ -559,9 +560,8 @@ class TipTextServiceImpl
     // Do nothing even when we fail to initialize the renderer callback
     // because 1), it is not so critical, and 2) it actually fails in
     // Internet Explorer 10 on Windows 8.
-#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     InitRendererCallbackWindow();
-#else
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
     // Watch only this host thread. The TSF range mouse sink cannot see a
     // toolbar click that leaves the current text range and selection intact.
     korean_message_hook_ = ::SetWindowsHookExW(WH_GETMESSAGE, KoreanMessageHook,
@@ -965,6 +965,19 @@ class TipTextServiceImpl
 
   // TipLangBarCallback
   STDMETHODIMP OnMenuSelect(ItemId menu_id) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (menu_id == TipLangBarCallback::kClearHanjaHistory) {
+      const HWND owner = ::GetFocus();
+      if (::MessageBoxW(owner, L"Clear Hanja selection history?", L"mozc-ko",
+                        MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) ==
+              IDOK &&
+          !hanja::History::Clear()) {
+        ::MessageBoxW(owner, L"Could not clear Hanja selection history.",
+                      L"mozc-ko", MB_OK | MB_ICONERROR);
+      }
+      return S_OK;
+    }
+#endif
     switch (menu_id) {
       case TipLangBarCallback::kDirect:
       case TipLangBarCallback::kHiragana:
@@ -1576,13 +1589,27 @@ class TipTextServiceImpl
       return;
     }
     wil::com_ptr_nothrow<ITfContext> context;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (FAILED(document_manager->GetTop(&context))) {
+#else
     if (FAILED(document_manager->GetBase(&context))) {
+#endif
       return;
     }
     if (!context) {
       return;
     }
     UpdateUiEditSessionImpl::BeginRequest(this, context.get());
+  }
+
+  static UINT RendererCallbackMessage() {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+    static const UINT message =
+        ::RegisterWindowMessageW(kMessageReceiverMessageName);
+#else
+    static const UINT message = ::RegisterWindowMessageW(kHanjaRendererReceipt);
+#endif
+    return message;
   }
 
   HRESULT InitRendererCallbackWindow() {
@@ -1596,10 +1623,7 @@ class TipTextServiceImpl
       return E_FAIL;
     }
 
-    // Do not care about thread safety.
-    static UINT renderer_callback_message =
-        ::RegisterWindowMessage(mozc::kMessageReceiverMessageName);
-
+    const UINT renderer_callback_message = RendererCallbackMessage();
     if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
                                          renderer_callback_message)) {
       ::DestroyWindow(renderer_callback_window_handle_);
@@ -1626,11 +1650,8 @@ class TipTextServiceImpl
       return ::DefWindowProcW(window_handle, message, wparam, lparam);
     }
 
-    // Do not care about thread safety.
-    static UINT renderer_callback_message =
-        ::RegisterWindowMessage(mozc::kMessageReceiverMessageName);
     if (window_handle == self->renderer_callback_window_handle_) {
-      if (message == renderer_callback_message) {
+      if (message == RendererCallbackMessage()) {
         self->OnRendererCallback(wparam, lparam);
         return 0;
       }
@@ -1647,14 +1668,29 @@ class TipTextServiceImpl
       return;
     }
     wil::com_ptr_nothrow<ITfContext> context;
-    if (FAILED(document_manager->GetBase(&context))) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (FAILED(document_manager->GetTop(&context)) || !context) {
       return;
     }
-    if (!context) {
+    if (auto* private_context = GetPrivateContext(context.get())) {
+      auto state = private_context->korean_state();
+      const HWND window = reinterpret_cast<HWND>(lparam);
+      if (wparam != 0 && wparam == state->hanja_visibility_token &&
+          ::IsWindowVisible(window) &&
+          ::GetPropW(window, kHanjaVisibleReceiver) ==
+              renderer_callback_window_handle_ &&
+          reinterpret_cast<uintptr_t>(::GetPropW(window, kHanjaVisibleToken)) ==
+              wparam) {
+        state->session.MarkHanjaPresented();
+      }
+    }
+#else
+    if (FAILED(document_manager->GetBase(&context)) || !context) {
       return;
     }
     TipEditSession::OnRendererCallbackAsync(this, context.get(), wparam,
                                             lparam);
+#endif
   }
 
   // Represents the status of the thread manager which owns this IME object.

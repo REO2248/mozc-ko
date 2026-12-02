@@ -861,7 +861,6 @@ mozc_cc_library(
         ":const",
         ":file_stream",
         ":file_util",
-        ":mmap",
         ":obfuscator_support",
         ":random",
         ":system_util",
@@ -878,7 +877,7 @@ mozc_cc_library(
         "@com_google_absl//absl/synchronization",
     ] + mozc_select(
         apple = ["//base/mac:mac_util"],
-        windows = ["//base/win32:wide_char"],
+        windows = [":process_mutex", "//base/win32:wide_char"],
     ),
 )
 
@@ -895,10 +894,15 @@ mozc_cc_test(
     visibility = ["//visibility:private"],
     deps = [
         ":encryptor",
+        ":file_util",
+        ":system_util",
         ":random",
         "//testing:gunit_main",
         "//testing:mozctest",
-    ],
+    ] + mozc_select(windows = [
+        "//base/win32:wide_char",
+        "@com_microsoft_wil//:wil",
+    ]),
 )
 
 mozc_cc_library(

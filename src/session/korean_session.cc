@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <string_view>
+#include <utility>
 
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
@@ -43,14 +44,21 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
   if (key.kind == Key::Kind::kModifier || key.kind == Key::Kind::kKeyUp) {
     return false;
   }
-  if (IsComposing()) {
+  if (key.kind == Key::Kind::kHanja) {
+    return active && !key.repeat;
+  }
+  if (IsComposing() || conversion_) {
     return true;
   }
   auto snapshot = *this;
   return snapshot.SendKey(key, active).consumed;
 }
 
-KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active) {
+KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
+                                             const HanjaRequest* request) {
+  if (auto output = HandleHanjaKey(key, active, request)) {
+    return std::move(*output);
+  }
   using Kind = Key::Kind;
   switch (key.kind) {
     case Kind::kToggle:
@@ -58,9 +66,6 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active) {
         return {{.preedit = engine_.Preedit()}};
       }
       return {engine_.Flush(), true};
-    case Kind::kHanja:
-      // Reserved for M3.
-      return {{.preedit = engine_.Preedit()}};
     case Kind::kModifier:
     case Kind::kKeyUp:
       return {{.preedit = engine_.Preedit(), .consumed = false}};
