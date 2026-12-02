@@ -129,8 +129,6 @@ void NormalizeConfig(Config* config) {
   }
 #endif  // NDEBUG
 
-  mozc::internal::SetConfigVLogLevel(config->verbose_level());
-
   // Initialize platform specific configuration.
   if (config->session_keymap() == Config::NONE) {
     config->set_session_keymap(ConfigHandler::GetDefaultKeyMap());
@@ -158,7 +156,7 @@ class ConfigHandlerImpl final {
   std::shared_ptr<const Config> GetSharedConfig() const;
   std::shared_ptr<const Config> GetSharedDefaultConfig() const;
 
-  void SetConfig(Config config);
+  bool SetConfig(Config config);
   void Reload();
 
   void SetConfigFileName(absl::string_view filename)
@@ -175,6 +173,7 @@ class ConfigHandlerImpl final {
   AtomicSharedPtr<Config> config_;
   std::shared_ptr<const Config> default_config_;
   mutable absl::Mutex mutex_;
+  absl::Mutex write_mutex_;
 };
 
 ConfigHandlerImpl* GetConfigHandlerImpl() {
@@ -194,16 +193,18 @@ std::shared_ptr<const Config> ConfigHandlerImpl::GetSharedDefaultConfig()
 
 // update internal data
 void ConfigHandlerImpl::SetConfigInternal(std::shared_ptr<Config> config) {
+  mozc::internal::SetConfigVLogLevel(config->verbose_level());
   config_.store(std::move(config));
 }
 
-void ConfigHandlerImpl::SetConfig(Config config) {
+bool ConfigHandlerImpl::SetConfig(Config config) {
+  absl::MutexLock lock(write_mutex_);
   const uint64_t config_hash = CityFingerprint(config.SerializeAsString());
 
   // If the wire format of config is identical to the one of the previously
   // stored config, skip updating.
   if (config_hash_ == config_hash) {
-    return;
+    return true;
   }
 
   auto output_config = std::make_shared<Config>(std::move(config));
@@ -217,18 +218,21 @@ void ConfigHandlerImpl::SetConfig(Config config) {
   const uint64_t content_hash =
       CityFingerprint(output_config->SerializeAsString());
   if (content_hash_ == content_hash) {
-    return;
+    return true;
   }
-  content_hash_ = content_hash;
 
-  // Set metadata and update `config_hash_`.
   SetMetaData(output_config.get());
-  config_hash_ = CityFingerprint(output_config->SerializeAsString());
+  const std::string serialized = output_config->SerializeAsString();
 
   const std::string filename = GetConfigFileName();
 
   MOZC_VLOG(1) << "Setting new config: " << filename;
-  ConfigFileStream::AtomicUpdate(filename, output_config->SerializeAsString());
+  if (!ConfigFileStream::AtomicUpdate(filename, serialized)) {
+    LOG(ERROR) << "Could not persist config: " << filename;
+    return false;
+  }
+  content_hash_ = content_hash;
+  config_hash_ = CityFingerprint(serialized);
 
   if constexpr (port::IsWindows()) {
     ConfigFileStream::FixupFilePermissionForWindows(filename);
@@ -243,10 +247,12 @@ void ConfigHandlerImpl::SetConfig(Config config) {
 #endif  // DEBUG
 
   SetConfigInternal(output_config);
+  return true;
 }
 
 // Reload from file
 void ConfigHandlerImpl::Reload() {
+  absl::MutexLock lock(write_mutex_);
   const std::string filename = GetConfigFileName();
 
   MOZC_VLOG(1) << "Reloading config file: " << filename;
@@ -263,6 +269,8 @@ void ConfigHandlerImpl::Reload() {
   // we set default config when file is broken
   NormalizeConfig(input_config.get());
 
+  config_hash_ = 0;
+  content_hash_ = 0;
   SetConfigInternal(input_config);
 }
 
@@ -287,8 +295,8 @@ std::shared_ptr<const Config> ConfigHandler::GetSharedConfig() {
   return GetConfigHandlerImpl()->GetSharedConfig();
 }
 
-void ConfigHandler::SetConfig(Config config) {
-  GetConfigHandlerImpl()->SetConfig(std::move(config));
+bool ConfigHandler::SetConfig(Config config) {
+  return GetConfigHandlerImpl()->SetConfig(std::move(config));
 }
 
 // static

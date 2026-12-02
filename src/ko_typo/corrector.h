@@ -90,7 +90,9 @@ class Corrector {
   SearchResult SearchUnknown(std::span<const hangul::KeyStroke> keys,
                              std::string_view original,
                              std::chrono::steady_clock::time_point deadline,
-                             size_t limit) const;
+                             size_t limit,
+                             absl::FunctionRef<std::chrono::steady_clock::time_point()> now =
+                                 std::chrono::steady_clock::now) const;
   std::vector<Candidate> Suggest(std::span<const hangul::KeyStroke> keys,
                                  size_t limit = 3) const;
 

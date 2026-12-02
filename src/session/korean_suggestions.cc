@@ -26,7 +26,6 @@ namespace {
 #include "session/korean_prediction_model.inc"
 #include "session/korean_typo_vocabulary.inc"
 
-using Clock = std::chrono::steady_clock;
 using ko_predict::FieldMode;
 using Query = KoreanSuggestionModel::Query;
 
@@ -150,9 +149,9 @@ KoreanSuggestionModel::~KoreanSuggestionModel() = default;
 std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
     Query query, std::string_view text,
     std::span<const hangul::KeyStroke> strokes) const {
-  const auto start = Clock::now();
+  const auto start = options_.now();
   const auto deadline = start + options_.budget;
-  const auto expired = [&] { return Clock::now() >= deadline; };
+  const auto expired = [&] { return options_.now() >= deadline; };
   if (text.size() > kMaxWordBytes || expired()) {
     return {};
   }
@@ -163,7 +162,8 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
   if (query == Query::kWord && impl_->corrector && !strokes.empty()) {
     const auto typo_deadline = start + options_.budget * 3 / 4;
     corrections =
-        impl_->corrector->SearchUnknown(strokes, text, typo_deadline, 2)
+        impl_->corrector->SearchUnknown(strokes, text, typo_deadline, 2,
+                                        options_.now)
             .candidates;
   }
   const size_t limit = kMaxRows - corrections.size();

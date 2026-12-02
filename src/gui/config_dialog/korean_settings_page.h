@@ -1,0 +1,46 @@
+// Copyright 2026, mozc-ko contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#ifndef MOZC_GUI_CONFIG_DIALOG_KOREAN_SETTINGS_PAGE_H_
+#define MOZC_GUI_CONFIG_DIALOG_KOREAN_SETTINGS_PAGE_H_
+
+#include <QCoreApplication>
+#include <QWidget>
+#include <array>
+
+#include "protocol/config.pb.h"
+
+class QCheckBox;
+class QComboBox;
+class QPushButton;
+
+namespace mozc::gui {
+
+class KoreanSettingsPage : public QWidget {
+  Q_DECLARE_TR_FUNCTIONS(KoreanSettingsPage)
+
+ public:
+  explicit KoreanSettingsPage(QWidget* parent);
+
+  void Load(const config::KoreanConfig& settings,
+            config::Config::HistoryLearningLevel history_policy,
+            bool incognito);
+  void Save(const config::Config& initial, config::Config* config) const;
+
+  QPushButton* clear_history_button() const { return clear_history_; }
+
+ private:
+  QComboBox* layout_;
+  QComboBox* order_;
+  QComboBox* isolated_jamo_;
+  QComboBox* commit_isolated_jamo_;
+  QComboBox* history_policy_;
+  std::array<QComboBox*, 7> engine_switches_;
+  std::array<QCheckBox*, 12> switches_;
+  QCheckBox* incognito_;
+  QPushButton* clear_history_;
+};
+
+}  // namespace mozc::gui
+
+#endif  // MOZC_GUI_CONFIG_DIALOG_KOREAN_SETTINGS_PAGE_H_

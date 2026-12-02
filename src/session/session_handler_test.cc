@@ -47,7 +47,9 @@
 #include "absl/time/time.h"
 #include "base/clock.h"
 #include "base/clock_mock.h"
+#include "base/file_util.h"
 #include "base/port.h"
+#include "base/system_util.h"
 #include "config/config_handler.h"
 #include "data_manager/data_manager.h"
 #include "data_manager/testing/mock_data_manager.h"
@@ -457,6 +459,26 @@ TEST_F(SessionHandlerTest, ElapsedTimeTest) {
   Clock::SetClockForUnitTest(&clock);
   EXPECT_TRUE(CreateSession(handler, &id));
   Clock::SetClockForUnitTest(nullptr);
+}
+
+TEST_F(SessionHandlerTest, SetConfigReportsAReplaceFailure) {
+  const std::string original =
+      config::ConfigHandler::GetConfigFileNameForTesting();
+  const std::string blocked =
+      FileUtil::JoinPath(SystemUtil::GetUserProfileDirectory(), "replace-blocked.db");
+  ASSERT_OK(FileUtil::CreateDirectory(blocked));
+  config::ConfigHandler::SetConfigFileNameForTesting(blocked);
+  commands::Command command;
+  auto* input = command.mutable_input();
+  input->set_type(commands::Input::SET_CONFIG);
+  *input->mutable_config() = config::ConfigHandler::GetCopiedConfig();
+  input->mutable_config()->mutable_korean_config()->set_clear_history_token("clear");
+  EXPECT_TRUE(handler_->EvalCommand(&command));
+  EXPECT_EQ(command.output().error_code(), commands::Output::SESSION_FAILURE);
+  EXPECT_FALSE(command.output().has_config());
+  EXPECT_FALSE(config::ConfigHandler::GetCopiedConfig().has_korean_config());
+  config::ConfigHandler::SetConfigFileNameForTesting(original);
+  EXPECT_OK(FileUtil::RemoveDirectory(blocked));
 }
 
 TEST_F(SessionHandlerTest, ConfigTest) {

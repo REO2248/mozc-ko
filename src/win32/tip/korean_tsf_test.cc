@@ -26,6 +26,7 @@
 #include "base/mmap.h"
 #include "base/system_util.h"
 #include "base/win32/com_implements.h"
+#include "base/win32/wide_char.h"
 #include "config/config_handler.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
@@ -48,8 +49,129 @@ namespace mozc::win32::tsf {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+// Functional tests exercise renderer and TSF state independently of CPU load.
+auto FrozenSuggestionTime() { return std::chrono::steady_clock::time_point{}; }
 using renderer::win32::TextRenderer;
 using renderer::win32::WindowManager;
+
+using KoreanHistoryProcessTest = testing::TestWithTempUserProfile;
+
+TEST_F(KoreanHistoryProcessTest, ClearDropsLearnedData) {
+  constexpr wchar_t kPathEnv[] = L"MOZC_KO_TEST_CLEAR_CONFIG_PATH";
+  constexpr wchar_t kReadyEnv[] = L"MOZC_KO_TEST_CLEAR_READY_EVENT";
+  constexpr char kClearToken[] = "cross-process-clear";
+  const std::string original =
+      config::ConfigHandler::GetConfigFileNameForTesting();
+  const auto restore = wil::scope_exit([&] {
+    config::ConfigHandler::SetConfigFileNameForTesting(original);
+  });
+  wchar_t path[MAX_PATH];
+  const DWORD path_length = ::GetEnvironmentVariableW(kPathEnv, path, MAX_PATH);
+  if (path_length > 0) {
+    ASSERT_LT(path_length, MAX_PATH);
+    config::ConfigHandler::SetConfigFileNameForTesting(WideToUtf8(path));
+    ASSERT_TRUE(TipPrivateContext::ClearKoreanHistoryIfRequested());
+    const std::wstring filename(path);
+    const std::wstring directory =
+        filename.substr(0, filename.find_last_of(L"\\/"));
+    const HANDLE watch = ::FindFirstChangeNotificationW(
+        directory.c_str(), FALSE,
+        FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+    ASSERT_NE(watch, INVALID_HANDLE_VALUE);
+    const auto close_watch =
+        wil::scope_exit([&] { ::FindCloseChangeNotification(watch); });
+    KoreanSession session(KoreanLayout::kDubeolsik);
+    session.EnableSuggestions(
+        {.typo = false, .learning = true, .now = FrozenSuggestionTime});
+    const auto* model = session.suggestion_model();
+    ASSERT_NE(model, nullptr);
+    const auto has_learned_word = [&] {
+      return std::ranges::any_of(
+          model->Suggest(KoreanSuggestionModel::Query::kWord, "있습니자"),
+          [](const KoreanSuggestion& row) { return row.text == "있습니자다"; });
+    };
+    const KoreanSuggestionModel::Learning learning{
+        .word = "있습니자다",
+        .accepted_completion = true,
+        .history_generation = KoreanSuggestionModel::HistoryGeneration()};
+    model->Learn(learning);
+    ASSERT_TRUE(has_learned_word());
+    wchar_t ready_name[MAX_PATH];
+    const DWORD length = ::GetEnvironmentVariableW(kReadyEnv, ready_name, MAX_PATH);
+    ASSERT_GT(length, 0);
+    ASSERT_LT(length, MAX_PATH);
+    wil::unique_handle ready(::OpenEventW(EVENT_MODIFY_STATE, FALSE, ready_name));
+    ASSERT_TRUE(ready);
+    ASSERT_TRUE(::SetEvent(ready.get()));
+
+    // A notification for the temporary file can precede the atomic rename.
+    const auto deadline = Clock::now() + std::chrono::seconds(30);
+    do {
+      const DWORD result = ::WaitForSingleObject(watch, 1000);
+      ASSERT_NE(result, WAIT_FAILED);
+      if (result == WAIT_TIMEOUT) continue;
+      ASSERT_TRUE(::FindNextChangeNotification(watch));
+      config::ConfigHandler::Reload();
+      if (config::ConfigHandler::GetSharedConfig()
+              ->korean_config().clear_history_token() == kClearToken) {
+        ASSERT_TRUE(TipPrivateContext::ClearKoreanHistoryIfRequested());
+        EXPECT_FALSE(has_learned_word());
+        model->Learn(learning);  // A deferred edit carries the old generation.
+        EXPECT_FALSE(has_learned_word());
+        return;
+      }
+    } while (Clock::now() < deadline);
+    FAIL() << "Did not receive the persisted clear request";
+  }
+
+  config::ConfigHandler::SetConfigFileNameForTesting(
+      FileUtil::JoinPath(SystemUtil::GetUserProfileDirectory(), "clear-test.db"));
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(config::Config{}));
+  const std::wstring filename =
+      Utf8ToWide(config::ConfigHandler::GetConfigFileNameForTesting());
+  const auto clear_environment = wil::scope_exit([&] {
+    ::SetEnvironmentVariableW(kPathEnv, nullptr);
+    ::SetEnvironmentVariableW(kReadyEnv, nullptr);
+  });
+  ASSERT_TRUE(::SetEnvironmentVariableW(kPathEnv, filename.c_str()));
+  wchar_t module[MAX_PATH];
+  const DWORD module_length = ::GetModuleFileNameW(nullptr, module, MAX_PATH);
+  ASSERT_GT(module_length, 0);
+  ASSERT_LT(module_length, MAX_PATH);
+  std::array<wil::unique_handle, 2> ready;
+  std::array<wil::unique_handle, 2> children;
+  std::array<HANDLE, 2> ready_handles;
+  for (size_t i = 0; i < children.size(); ++i) {
+    const std::wstring event_name = L"Local\\mozc-ko-clear-test-" +
+                                    std::to_wstring(::GetCurrentProcessId()) +
+                                    L"-" + std::to_wstring(i);
+    ready[i].reset(::CreateEventW(nullptr, TRUE, FALSE, event_name.c_str()));
+    ASSERT_TRUE(ready[i]);
+    ready_handles[i] = ready[i].get();
+    ASSERT_TRUE(::SetEnvironmentVariableW(kReadyEnv, event_name.c_str()));
+    std::wstring command = L"\"" + std::wstring(module) +
+        L"\" --gtest_filter=KoreanHistoryProcessTest.ClearDropsLearnedData --gtest_output=";
+    STARTUPINFOW startup{.cb = sizeof(STARTUPINFOW)};
+    PROCESS_INFORMATION process{};
+    ASSERT_TRUE(::CreateProcessW(module, command.data(), nullptr, nullptr, FALSE,
+                                 CREATE_NO_WINDOW, nullptr, nullptr, &startup,
+                                 &process));
+    ::CloseHandle(process.hThread);
+    children[i].reset(process.hProcess);
+  }
+  ASSERT_EQ(::WaitForMultipleObjects(ready_handles.size(), ready_handles.data(),
+                                     TRUE, 30000),
+            WAIT_OBJECT_0);
+  auto settings = config::ConfigHandler::GetCopiedConfig();
+  settings.mutable_korean_config()->set_clear_history_token(kClearToken);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(settings));
+  for (const auto& child : children) {
+    ASSERT_EQ(::WaitForSingleObject(child.get(), 30000), WAIT_OBJECT_0);
+    DWORD code = 0;
+    ASSERT_TRUE(::GetExitCodeProcess(child.get(), &code));
+    EXPECT_EQ(code, 0);
+  }
+}
 
 constexpr GUID kInputScope = {0x1713dd5a,
                               0x68e7,
@@ -673,8 +795,38 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   std::string original_config_;
 };
 
+TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
+  Key('R', 0x13);
+  ASSERT_EQ(State().session.Preedit(), "ㄱ");
+
+  auto settings = config::ConfigHandler::GetCopiedConfig();
+  auto* korean = settings.mutable_korean_config();
+  korean->set_layout(config::KoreanConfig::SEBEOLSIK_390);
+  korean->set_completion(false);
+  korean->set_right_alt_toggles(false);
+  korean->mutable_engine_options()->set_backspace_by_syllable(true);
+  config::ConfigHandler::SetConfig(settings);
+  config::ConfigHandler::Reload();
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+      config::ConfigHandler::GetSharedConfig()->korean_config()));
+  ASSERT_NE(State().session.suggestion_model(), nullptr);
+  EXPECT_FALSE(State().session.suggestion_model()->options().completion);
+
+  Key('K', 0x25);  // Still the two-set vowel in this composition.
+  EXPECT_EQ(State().session.Preedit(), "가");
+  EXPECT_FALSE(service_.private_context.right_alt_toggles());
+  Key(VK_RETURN);
+  Key('K', 0x25);  // The same key is an initial in 390.
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
+  Key('F', 0x21);
+  EXPECT_EQ(State().session.Preedit(), "가");
+  Key(VK_BACK);
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"가");
+}
+
 TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -694,7 +846,7 @@ TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
 }
 
 TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("rlwhs");  // 기존
   Key(VK_RETURN);
   store_->PlaceCaret(0);
@@ -711,7 +863,7 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
 }
 
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
-  State().session.EnableSuggestions({.learning = true});
+  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetScope(IS_PRIVATE);
@@ -729,7 +881,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
     config::Config settings;
     config::ConfigHandler::GetDefaultConfig(&settings);
     config::ConfigHandler::SetConfig(settings);
-    State().session.EnableSuggestions({.learning = true});
+    State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
     if (!store_->text.empty()) Key(VK_SPACE);
     Type("gkr");
     ASSERT_TRUE(State().session.SuggestionPresented());
@@ -745,7 +897,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
-  State().session.EnableSuggestions({.learning = true});
+  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetReadOnly();
@@ -757,7 +909,7 @@ TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   Key(VK_DOWN);
   ASSERT_TRUE(State().session.SuggestionPresented());
@@ -774,7 +926,7 @@ TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
 }
 
 TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_FALSE(State().session.SuggestionArmed());
@@ -796,7 +948,7 @@ TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
 }
 
 TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gk");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -815,7 +967,7 @@ TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
 }
 
 TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -860,7 +1012,7 @@ TEST_F(KoreanTsfTest, UnavailableConfigurationWatchSuppressesSuggestions) {
   EXPECT_FALSE(
       TipTextService::IsKoreanConfigWatchCurrent(INVALID_HANDLE_VALUE));
   service_.simulate_failed_watch = true;
-  State().session.EnableSuggestions({.learning = true});
+  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
   Type("gkr");
   EXPECT_EQ(store_->text, L"학");
   EXPECT_FALSE(State().session.HasSuggestions());
@@ -895,7 +1047,7 @@ TEST_F(KoreanTsfTest,
     TestService* service_;
     TextStore* store_;
   };
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   auto notification =
@@ -911,7 +1063,7 @@ TEST_F(KoreanTsfTest,
 }
 
 TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -931,7 +1083,7 @@ TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
-  State().session.EnableSuggestions({});
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);

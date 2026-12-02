@@ -55,9 +55,12 @@ bool HasAnnotation(const KoreanSession& session, std::string_view annotation) {
                      rows->end();
 }
 
+// Functional tests exercise candidate contents independently of build speed.
+auto FrozenSuggestionTime() { return std::chrono::steady_clock::time_point{}; }
+
 TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   EXPECT_EQ(Type(session, "dlTtmqsl"), "있습");
   ASSERT_EQ(session.Preedit(), "니");
   ASSERT_TRUE(HasAnnotation(session, "완성"));
@@ -73,7 +76,7 @@ TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
 
 TEST(KoreanSuggestionsTest, TypingSpaceAndPlainEnterMatchHangulOnlySession) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   KoreanSession baseline(KoreanLayout::kDubeolsik);
   for (const Key& key :
        {Physical('g'), Physical('k'), Physical('r'), Physical('r'),
@@ -104,7 +107,7 @@ TEST(KoreanSuggestionsTest, TypingSpaceAndPlainEnterMatchHangulOnlySession) {
 
 TEST(KoreanSuggestionsTest, ArrowThenEnterSelectsAndNumberRequiresFocus) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   constexpr Key arrow{.kind = Kind::kBoundary,
                       .candidate_action = Action::kNext};
   constexpr Key one{.kind = Kind::kPhysical,
@@ -129,7 +132,7 @@ TEST(KoreanSuggestionsTest, ArrowThenEnterSelectsAndNumberRequiresFocus) {
 
 TEST(KoreanSuggestionsTest, NumberDateEmojiAndEnglishRepair) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   ASSERT_TRUE(session.SuggestNumberOrDate("123"));
   EXPECT_TRUE(HasRow(session, "백이십삼"));
   EXPECT_TRUE(HasRow(session, "123원"));
@@ -165,7 +168,7 @@ TEST(KoreanSuggestionsTest, SelectionRequiresReceiptForTheArmedRow) {
                       .candidate_action = Action::kSelectNumber};
   for (const Key& select : {Key{.kind = Kind::kEnter}, digit}) {
     KoreanSession session(KoreanLayout::kDubeolsik);
-    session.EnableSuggestions({});
+    session.EnableSuggestions({.now = FrozenSuggestionTime});
     Type(session, "dlT");
     ASSERT_TRUE(session.HasSuggestions());
     session.MarkHanjaPresented();
@@ -180,7 +183,7 @@ TEST(KoreanSuggestionsTest, SelectionRequiresReceiptForTheArmedRow) {
 
 TEST(KoreanSuggestionsTest, ShiftTabPassesThroughWithOriginalText) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type(session, "dlT");
   ASSERT_TRUE(session.HasSuggestions());
   session.MarkHanjaPresented();
@@ -196,7 +199,7 @@ TEST(KoreanSuggestionsTest, ShiftTabPassesThroughWithOriginalText) {
 TEST(KoreanSuggestionsTest, CorrectorHasCapacityAlongsideLearnedCompletion) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions(
-      {.learning = true, .budget = std::chrono::milliseconds(5)});
+      {.learning = true, .now = FrozenSuggestionTime});
   ASSERT_TRUE(KoreanSuggestionModel::ClearHistory());
   session.suggestion_model()->Learn(
       {.word = "있습니자다", .accepted_completion = true});
@@ -211,6 +214,7 @@ TEST(KoreanSuggestionsTest, CorrectorHasCapacityAlongsideLearnedCompletion) {
 TEST(KoreanSuggestionsTest, SpacingIsExplicitAndConfiguredJoinsArePreserved) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   KoreanSuggestionOptions options;
+  options.now = FrozenSuggestionTime;
   options.joined_terms = {"오늘밥을먹었어요"};
   options.completion = options.emoji = options.typo = false;
   session.EnableSuggestions(options);
@@ -233,7 +237,7 @@ TEST(KoreanSuggestionsTest, SpacingIsExplicitAndConfiguredJoinsArePreserved) {
 
 TEST(KoreanSuggestionsTest, ProtectedContextCannotAcceptOrLearn) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({.learning = true});
+  session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
   Type(session, "gkr");
   session.MarkHanjaPresented();
   const auto tab = session.SendKey(
@@ -253,7 +257,7 @@ TEST(KoreanSuggestionsTest, ProtectedContextCannotAcceptOrLearn) {
 
 TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginal) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({.completion = false});
+  session.EnableSuggestions({.completion = false, .now = FrozenSuggestionTime});
   Type(session, "dlTtmqslek");
   EXPECT_FALSE(HasAnnotation(session, "오타 수정"));
   session.Reset();
@@ -268,7 +272,7 @@ TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginal) {
 
 TEST(KoreanSuggestionsTest, LearningRequiresCommittedWordsAndCanBeCleared) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({.learning = true});
+  session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
   EXPECT_TRUE(KoreanSuggestionModel::ClearHistory());
   Type(session, "gkrry");
   EXPECT_FALSE(session.SendKey({.kind = Kind::kSpace}, true, nullptr, true)
@@ -313,7 +317,7 @@ TEST(KoreanSuggestionsTest, ExhaustedBudgetKeepsTheOriginalEdit) {
 
 TEST(KoreanSuggestionsTest, SpacingDoesNotChangeProtectedTokens) {
   KoreanSession session(KoreanLayout::kDubeolsik);
-  session.EnableSuggestions({});
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
   using Query = KoreanSuggestionModel::Query;
   const auto rows = session.suggestion_model()->Suggest(
       Query::kWord, "주소는https://예쁜고양이사진.example/학교에갑니다");

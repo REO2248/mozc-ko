@@ -26,6 +26,7 @@
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
+#include "hangul/layout.pb.h"
 #include "session/korean_edit.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
@@ -125,6 +126,24 @@ TEST(KoreanSessionTest, RepeatDoesNotMakeATenseInitial) {
   session.Reset();
   CheckStep(session, {Physical(0x25), "ㄱ"});
   CheckStep(session, {Physical(0x25), "ㄲ"});
+}
+
+TEST(KoreanSessionTest, ChangesLayoutAndCompositionOptionsBetweenWords) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  CheckStep(session, {Physical(0x25), "ㅏ"});
+  CheckStep(session, {{Kind::kEnter}, "", "ㅏ"});
+
+  hangul::Options options;
+  options.set_backspace_by_syllable(true);
+  session.SetInputMethod(KoreanLayout::kSebeolsik390, options);
+  CheckStep(session, {Physical(0x25), "ㄱ"});
+  CheckStep(session, {Physical(0x21), "가"});
+  CheckStep(session, {{Kind::kBackspace}, ""});
+
+  session.SetInputMethod(KoreanLayout::kSebeolsik390, {});
+  CheckStep(session, {Physical(0x25), "ㄱ"});
+  CheckStep(session, {Physical(0x21), "가"});
+  CheckStep(session, {{Kind::kBackspace}, "ㄱ"});
 }
 
 TEST(KoreanSessionTest, ToggleAndHanjaWithoutData) {
@@ -737,7 +756,10 @@ TEST_F(KoreanHanjaTest, ClearCancelsAnOpenPerCharacterConversion) {
   EXPECT_EQ(session.candidate_reading(), "교");
 
   session.MarkHanjaPresented();
+  EXPECT_TRUE(session.HanjaHistoryIsCurrent(true));
+  EXPECT_FALSE(session.HanjaHistoryIsCurrent(false));
   ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_FALSE(session.HanjaHistoryIsCurrent(true));
   EXPECT_TRUE(session.DiscardStaleHanja());
   EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
   EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());

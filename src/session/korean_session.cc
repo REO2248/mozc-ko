@@ -42,6 +42,19 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
 KoreanSession::KoreanSession(KoreanLayout layout)
     : layout_(LoadLayout(layout)), engine_(layout_) {}
 
+void KoreanSession::SetInputMethod(KoreanLayout layout,
+                                   const hangul::Options& options) {
+  auto compiled = LoadLayout(layout);
+  if (compiled != layout_) {
+    layout_ = std::move(compiled);
+    engine_ = hangul::Engine(layout_);
+    if (model_) {
+      EnableSuggestions(model_->options());
+    }
+  }
+  engine_.SetOptions(options);
+}
+
 void KoreanSession::EnableSuggestions(KoreanSuggestionOptions options) {
   model_.reset();
   if (options.completion || options.next_word || options.typo ||

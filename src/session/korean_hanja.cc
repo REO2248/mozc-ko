@@ -152,13 +152,16 @@ void KoreanSession::MarkHanjaPresented() {
 bool KoreanSession::DiscardStaleHanja() {
   // Once the conversion is presented, the session owns candidate keys
   // through page and syllable changes. The renderer can update asynchronously.
-  if (!conversion_ ||
-      (conversion_->presented &&
-       (!conversion_->history || conversion_->history->IsCurrent()))) {
+  if (!conversion_ || (conversion_->presented && HanjaHistoryIsCurrent(true))) {
     return false;
   }
   CancelHanja();
   return true;
+}
+
+bool KoreanSession::HanjaHistoryIsCurrent(bool allowed) const {
+  return !conversion_ || !conversion_->history ||
+         (allowed && conversion_->history->IsCurrent());
 }
 
 std::string_view KoreanSession::OriginalSyllable() const {

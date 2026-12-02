@@ -532,7 +532,8 @@ bool ClientImpl::SetConfig(const config::Config& config) {
   *input.mutable_config() = config;
 
   commands::Output output;
-  if (!Call(input, &output)) {
+  if (!Call(input, &output) ||
+      output.error_code() != commands::Output::SESSION_SUCCESS) {
     return false;
   }
 

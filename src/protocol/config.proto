@@ -32,6 +32,8 @@ syntax = "proto2";
 
 package mozc.config;
 
+import "hangul/layout.proto";
+
 option java_outer_classname = "ProtoConfig";
 option java_package = "org.mozc.android.inputmethod.japanese.protobuf";
 
@@ -375,4 +377,31 @@ message Config {
   reserved "hangul_config";
   reserved 999;
   reserved "chewing_config";
+
+  optional KoreanConfig korean_config = 1000;
+}
+
+// An unset field can inherit a legacy Windows registry setting.
+message KoreanConfig {
+  enum Layout {
+    DUBEOLSIK = 0;
+    SEBEOLSIK_390 = 1;
+    SEBEOLSIK_FINAL = 2;
+  }
+  optional Layout layout = 1 [default = DUBEOLSIK];
+  optional mozc.hangul.Options engine_options = 2;
+  optional bool right_alt_toggles = 3 [default = true];
+  optional bool right_ctrl_converts = 4 [default = true];
+  optional bool completion = 5 [default = true];
+  optional bool next_word = 6 [default = true];
+  optional bool typo = 7 [default = false];
+  optional bool number = 8 [default = true];
+  optional bool date = 9 [default = true];
+  optional bool emoji = 10 [default = true];
+  optional bool repair = 11 [default = true];
+  optional bool spacing = 12 [default = true];
+  optional bool learning = 13 [default = false];
+  optional bool hanja_learning = 14 [default = true];
+  // A new token clears each running TIP process's in-memory prediction history.
+  optional string clear_history_token = 15;
 }

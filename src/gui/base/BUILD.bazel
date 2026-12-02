@@ -135,8 +135,21 @@ mozc_cc_library(
         "//base/win32:com",
         "//base/win32:hresult",
         "//base/win32:wide_char",
+        "@com_google_absl//absl/functional:function_ref",
         "@com_google_absl//absl/log",
         "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_test(
+    name = "win_util_test",
+    size = "small",
+    srcs = ["win_util_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":win_util",
+        "//testing:gunit_main",
     ],
 )
 
