@@ -151,9 +151,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   }
   const auto key =
       GetKoreanKey(wparam, lparam, state->right_alt_toggles(), is_key_down);
-  if (key.kind == KoreanSession::Key::Kind::kKeyUp ||
-      key.kind == KoreanSession::Key::Kind::kModifier ||
-      TipStatus::IsDisabledContext(context) ||
+  if (TipStatus::IsDisabledContext(context) ||
       TipStatus::IsEmptyContext(context)) {
     return S_OK;
   }
@@ -163,21 +161,26 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   auto korean = state->korean_state();
-  const bool open = TipStatus::IsOpen(text_service->GetThreadManager());
+  const bool open = TipEditSession::KoreanModeForNewKey(text_service, context);
   if (korean->keys.empty() && !korean->close.pending &&
-      !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
+      !korean->replay_pending && !korean->session.NeedsKey(key, open) &&
+      !text_service->KoreanWorkBlocked(context, UINT64_MAX)) {
     return S_OK;
   }
   if (test) {
     *eaten = TRUE;
     return S_OK;
   }
-  return TipEditSession::OnKoreanKey(
-      text_service, context,
-      {key, ::GetFocus(), wparam, lparam,
-       text_service->GetThreadContext()->GetFocusRevision(),
-       korean->input_revision},
-      eaten);
+  KoreanNativeKey work{
+      .key = key,
+      .window = ::GetFocus(),
+      .wparam = wparam,
+      .lparam = lparam,
+      .focus_revision = text_service->GetThreadContext()->GetFocusRevision(),
+      .input_revision = korean->input_revision,
+      .open = open};
+  work.keyboard_valid = ::GetKeyboardState(work.keyboard.data());
+  return TipEditSession::OnKoreanKey(text_service, context, work, eaten);
 }
 #endif
 

@@ -51,6 +51,8 @@ class TipEditSession {
  public:
   static HRESULT OnKoreanKey(TipTextService* text_service, ITfContext* context,
                              const KoreanNativeKey& key, BOOL* eaten);
+  static bool KoreanModeForNewKey(TipTextService* service, ITfContext* context);
+  static bool SetKoreanMode(TipTextService* service, bool open);
   static bool IsFocusedContext(TipTextService* service, ITfContext* context);
   static bool SubmitKorean(TipTextService* service, ITfContext* context,
                            bool try_sync);

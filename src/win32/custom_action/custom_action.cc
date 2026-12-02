@@ -270,21 +270,47 @@ UINT __stdcall RestoreUserIMEEnvironment(MSIHANDLE msi_handle) {
   const bool result =
       mozc::win32::UninstallHelper::RestoreUserIMEEnvironmentMain();
 #else
-  const bool result = mozc::win32::UninstallHelper::FinishKoreanUninstall(
-      GetProperty(msi_handle, L"CustomActionData"));
+  const auto data = GetProperty(msi_handle, L"CustomActionData");
+  const bool result = data == L"absent" ||
+                      mozc::win32::UninstallHelper::FinishKoreanUninstall(data);
   if (!result) {
-    LOG(ERROR) << "Unable to finish mozc-ko user profile removal";
+    PMSIHANDLE record = MsiCreateRecord(1);
+    if (record) {
+      MsiRecordSetStringW(record, 0, L"[1]");
+      MsiRecordSetStringW(
+          record, 1, L"mozc-ko could not update this user's input methods.");
+      MsiProcessMessage(msi_handle, INSTALLMESSAGE_ERROR, record);
+    }
   }
 #endif
   return result ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
 }
 
 UINT __stdcall PrepareUserIMEEnvironment(MSIHANDLE msi_handle) {
-  const std::wstring fallback =
-      mozc::win32::UninstallHelper::FindKoreanUninstallFallback();
-  return SetProperty(msi_handle, L"RestoreUserIMEEnvironment", fallback.c_str())
-             ? ERROR_SUCCESS
-             : ERROR_INSTALL_FAILURE;
+  const auto state = mozc::win32::UninstallHelper::GetKoreanUserProfile();
+  const auto rollback = !state.enabled      ? L"absent"
+                        : state.was_default ? L"default"
+                                            : L"enabled";
+  if (!SetProperty(msi_handle, L"RestoreUserIMEEnvironment",
+                   state.enabled ? state.fallback : L"absent") ||
+      !SetProperty(msi_handle, L"RestoreUserIMEEnvironmentRollback",
+                   rollback)) {
+    return ERROR_INSTALL_FAILURE;
+  }
+  return ERROR_SUCCESS;
+}
+
+UINT __stdcall RestoreUserIMEEnvironmentRollback(MSIHANDLE msi_handle) {
+  const auto rollback = GetProperty(msi_handle, L"CustomActionData");
+  if (rollback != L"default" && rollback != L"enabled") {
+    return ERROR_SUCCESS;
+  }
+  if (!mozc::win32::UninstallHelper::RestoreKoreanUserProfile(rollback ==
+                                                              L"default")) {
+    LOG(ERROR) << "Unable to restore the mozc-ko user input method";
+    return ERROR_INSTALL_FAILURE;
+  }
+  return ERROR_SUCCESS;
 }
 
 // [Return='ignore']

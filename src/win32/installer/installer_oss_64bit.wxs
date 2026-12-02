@@ -178,7 +178,8 @@
     <CustomAction Id="UnregisterTIPRollback64" DllEntry="UnregisterTIPRollback" Execute="rollback" Impersonate="no" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="EnsureAllApplicationPackagesPermisssions" DllEntry="EnsureAllApplicationPackagesPermisssions" Execute="deferred" Impersonate="no" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="ShutdownServer" DllEntry="ShutdownServer" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
-    <CustomAction Id="RestoreUserIMEEnvironment" DllEntry="RestoreUserIMEEnvironment" Execute="commit" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="RestoreUserIMEEnvironment" DllEntry="RestoreUserIMEEnvironment" Execute="commit" Impersonate="yes" BinaryRef="mozc_installer_helper.dll" />
+    <CustomAction Id="RestoreUserIMEEnvironmentRollback" DllEntry="RestoreUserIMEEnvironmentRollback" Execute="rollback" Impersonate="yes" Return="ignore" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="PrepareUserIMEEnvironment" DllEntry="PrepareUserIMEEnvironment" Impersonate="yes" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="InitialInstallation" DllEntry="InitialInstallation" Execute="deferred" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
     <CustomAction Id="InitialInstallationCommit" DllEntry="InitialInstallationCommit" Execute="commit" Impersonate="no" BinaryRef="mozc_installer_helper.dll" />
@@ -197,7 +198,8 @@
       <StopServices />
       <DeleteServices />
       <!-- In reverse order, restore removed files before registering the TIP. -->
-      <Custom Action="PrepareUserIMEEnvironment" Before="UnregisterTIPRollback64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <Custom Action="PrepareUserIMEEnvironment" Before="RestoreUserIMEEnvironmentRollback" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
+      <Custom Action="RestoreUserIMEEnvironmentRollback" Before="UnregisterTIPRollback64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
       <Custom Action="UnregisterTIPRollback64" Before="UnregisterTIP64" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
       <Custom Action="UnregisterTIP64" Before="RemoveFiles" Condition="(REMOVE=&quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE) AND (VersionNT64)" />
       <!-- Change the invoking user's input list only when removal commits. -->

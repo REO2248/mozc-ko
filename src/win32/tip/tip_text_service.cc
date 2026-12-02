@@ -61,6 +61,7 @@
 #include "base/win32/win_util.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
+#include "win32/tip/korean_replay_keyboard.h"
 #include "win32/tip/tip_display_attributes.h"
 #include "win32/tip/tip_dll_module.h"
 #include "win32/tip/tip_edit_session.h"
@@ -113,7 +114,7 @@ volatile bool g_module_unloaded = false;
 volatile DWORD g_tls_index = TLS_OUT_OF_INDEXES;
 
 constexpr UINT kUpdateUIMessage = WM_USER;
-constexpr UINT kKoreanWorkMessage = WM_USER + 1;
+constexpr UINT_PTR kKoreanWorkTimer = 1;
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -455,6 +456,10 @@ class TipTextServiceImpl
     }
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    korean_replay_keyboard_.Restore();
+    if (korean_work_armed_) {
+      ::KillTimer(task_window_handle_, kKoreanWorkTimer);
+    }
     if (korean_message_hook_) {
       ::UnhookWindowsHookEx(korean_message_hook_);
       korean_message_hook_ = nullptr;
@@ -462,7 +467,7 @@ class TipTextServiceImpl
     SubmitFocusedComposition();
     korean_top_.reset();
     korean_replay_.reset();
-    korean_work_posted_ = false;
+    korean_work_armed_ = false;
 #endif
 
     // Stop advising the ITfThreadFocusSink events.
@@ -562,8 +567,6 @@ class TipTextServiceImpl
 #else
     // Watch only this host thread. The TSF range mouse sink cannot see a
     // toolbar click that leaves the current text range and selection intact.
-    korean_replay_message_ =
-        ::RegisterWindowMessageW(L"mozc-ko.deferred-native-key");
     korean_message_hook_ = ::SetWindowsHookExW(WH_GETMESSAGE, KoreanMessageHook,
                                                nullptr, ::GetCurrentThreadId());
 #endif
@@ -743,6 +746,12 @@ class TipTextServiceImpl
     return S_OK;
   }
   STDMETHODIMP OnPushContext(ITfContext* context) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (auto* previous = GetPrivateContext(context);
+        previous && previous->korean_state()->retired) {
+      RemovePrivateContextIfExists(context);
+    }
+#endif
     EnsurePrivateContextExists(context);
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     RefreshKoreanFocus();
@@ -756,8 +765,10 @@ class TipTextServiceImpl
     }
     TipEditSession::SubmitKorean(this, context, true);
     RefreshKoreanFocus();
-#endif
+    PostKoreanWork();
+#else
     RemovePrivateContextIfExists(context);
+#endif
     return S_OK;
   }
 
@@ -791,7 +802,7 @@ class TipTextServiceImpl
   STDMETHODIMP OnKillThreadFocus() override {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     GetThreadContext()->IncrementFocusRevision();
-    CancelKoreanReplay();
+    CancelKoreanKeyReplay();
     SubmitFocusedComposition();
 #endif
     // See the comment in OnSetThreadFocus().
@@ -818,7 +829,7 @@ class TipTextServiceImpl
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (!foreground && GetThreadContext()) {
       GetThreadContext()->IncrementFocusRevision();
-      CancelKoreanReplay();
+      CancelKoreanKeyReplay();
       SubmitFocusedComposition();
     }
 #endif
@@ -982,8 +993,9 @@ class TipTextServiceImpl
   }
   STDMETHODIMP OnItemClick(const wchar_t* description) override {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    const bool korean_open = TipStatus::IsOpen(thread_mgr_.get());
-    return TipStatus::SetIMEOpen(thread_mgr_.get(), client_id_, !korean_open)
+    return TipEditSession::SetKoreanMode(
+               this,
+               !TipEditSession::KoreanModeForNewKey(this, korean_top_.get()))
                ? S_OK
                : E_FAIL;
 #endif
@@ -1037,23 +1049,48 @@ class TipTextServiceImpl
   }
 
   void PostKoreanWork() override {
-    if (task_window_handle_ && !korean_work_posted_) {
-      korean_work_posted_ =
-          ::PostMessageW(task_window_handle_, kKoreanWorkMessage, 0, 0);
+    if (task_window_handle_ && !korean_work_armed_) {
+      korean_work_armed_ = ::SetTimer(task_window_handle_, kKoreanWorkTimer,
+                                      USER_TIMER_MINIMUM, nullptr) != 0;
     }
+  }
+
+  bool CanDeferKoreanInput(HWND window) override {
+    if (!korean_message_hook_ || !window ||
+        ::GetWindowThreadProcessId(window, nullptr) != ::GetCurrentThreadId()) {
+      return false;
+    }
+    PostKoreanWork();
+    return korean_work_armed_;
+  }
+
+  uint64_t NextKoreanOrder() override { return ++korean_order_; }
+
+  bool KoreanWorkBlocked(ITfContext* context, uint64_t order) override {
+    if (korean_replay_ && korean_replay_->key.order < order) {
+      return true;
+    }
+    for (const auto& [other, wrapper] : private_context_map_) {
+      if (other.get() == context) {
+        continue;
+      }
+      const auto state = wrapper->get()->korean_state();
+      if (state &&
+          ((!state->keys.empty() && state->keys.front().order < order) ||
+           (state->close.pending && state->close_order < order))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool PostKoreanReplay(ITfContext* context,
                         const KoreanNativeKey& key) override {
-    if (!korean_message_hook_ || !korean_replay_message_ || korean_replay_) {
-      return false;
-    }
-    const WPARAM id = ++korean_replay_sequence_;
-    if (!::PostMessageW(key.window, korean_replay_message_, id, 0)) {
+    if (!CanDeferKoreanInput(key.window) || korean_replay_) {
       return false;
     }
     korean_replay_ =
-        KoreanReplay{wil::com_ptr_nothrow<ITfContext>(context), key, id};
+        KoreanReplay{wil::com_ptr_nothrow<ITfContext>(context), key};
     return true;
   }
 
@@ -1096,7 +1133,7 @@ class TipTextServiceImpl
     if (korean_top_.get() != context.get()) {
       auto previous = std::exchange(korean_top_, context);
       GetThreadContext()->IncrementFocusRevision();
-      CancelKoreanReplay();
+      CancelKoreanKeyReplay();
       if (previous) {
         TipEditSession::SubmitKorean(this, previous.get(), true);
       }
@@ -1140,32 +1177,48 @@ class TipTextServiceImpl
     }
   }
 
+  void CancelKoreanKeyReplay() {
+    if (korean_replay_ &&
+        korean_replay_->key.action != KoreanNativeKey::Action::kMouse) {
+      CancelKoreanReplay();
+    }
+  }
+
   void OnKoreanMessage(MSG& msg) {
-    if (korean_replay_message_ && msg.message == korean_replay_message_) {
-      msg.message = WM_NULL;
-      if (korean_replay_ && msg.hwnd == korean_replay_->key.window &&
-          msg.wParam == korean_replay_->id) {
-        auto replay = std::move(*korean_replay_);
-        korean_replay_.reset();
-        const auto* context = GetPrivateContext(replay.context.get());
-        auto state = context ? context->korean_state() : nullptr;
-        if (state) {
-          state->replay_pending = false;
-        }
-        PostKoreanWork();
-        if (state && state->input_revision == replay.key.input_revision &&
-            msg.hwnd == ::GetFocus() &&
-            replay.key.focus_revision ==
-                GetThreadContext()->GetFocusRevision() &&
-            TipEditSession::IsFocusedContext(this, replay.context.get())) {
-          msg.wParam = replay.key.wparam;
-          msg.lParam = replay.key.lparam;
-          const bool system_key =
-              (msg.lParam & (LPARAM{1} << 29)) || LOWORD(msg.wParam) == VK_F10;
-          msg.message = system_key ? WM_SYSKEYDOWN : WM_KEYDOWN;
-          msg.lParam |= TipEditSession::kKoreanReplay;
-        }
+    korean_replay_keyboard_.Restore(&msg);
+    if (msg.hwnd == task_window_handle_ && msg.message == WM_TIMER &&
+        msg.wParam == kKoreanWorkTimer && korean_replay_) {
+      const auto& replay = *korean_replay_;
+      const auto* context = GetPrivateContext(replay.context.get());
+      auto state = context ? context->korean_state() : nullptr;
+      const bool mouse = replay.key.action == KoreanNativeKey::Action::kMouse;
+      if (!::IsWindow(replay.key.window) ||
+          (!mouse &&
+           (!state || state->input_revision != replay.key.input_revision ||
+            replay.key.window != ::GetFocus() ||
+            replay.key.focus_revision !=
+                GetThreadContext()->GetFocusRevision() ||
+            !TipEditSession::IsFocusedContext(this, replay.context.get())))) {
+        CancelKoreanReplay();
+        return;
       }
+      if (replay.key.keyboard_valid &&
+          !korean_replay_keyboard_.Apply(replay.key.keyboard)) {
+        return;  // The timer remains armed and retries the same message.
+      }
+      if (mouse) {
+        msg = replay.key.mouse;
+      } else {
+        msg.hwnd = replay.key.window;
+        msg.wParam = replay.key.wparam;
+        msg.lParam = replay.key.lparam | TipEditSession::kKoreanReplay;
+        const bool system =
+            (msg.lParam & (LPARAM{1} << 29)) || LOWORD(msg.wParam) == VK_F10;
+        const bool up = replay.key.key.kind == KoreanSession::Key::Kind::kKeyUp;
+        msg.message = system ? (up ? WM_SYSKEYUP : WM_SYSKEYDOWN)
+                             : (up ? WM_KEYUP : WM_KEYDOWN);
+      }
+      CancelKoreanReplay();
       return;
     }
     switch (msg.message) {
@@ -1173,14 +1226,54 @@ class TipTextServiceImpl
       case WM_RBUTTONDOWN:
       case WM_MBUTTONDOWN:
       case WM_XBUTTONDOWN:
+      case WM_LBUTTONUP:
+      case WM_RBUTTONUP:
+      case WM_MBUTTONUP:
+      case WM_XBUTTONUP:
+      case WM_LBUTTONDBLCLK:
+      case WM_RBUTTONDBLCLK:
+      case WM_MBUTTONDBLCLK:
+      case WM_XBUTTONDBLCLK:
       case WM_NCLBUTTONDOWN:
       case WM_NCRBUTTONDOWN:
       case WM_NCMBUTTONDOWN:
       case WM_NCXBUTTONDOWN:
-        SubmitFocusedComposition();
+      case WM_NCLBUTTONUP:
+      case WM_NCRBUTTONUP:
+      case WM_NCMBUTTONUP:
+      case WM_NCXBUTTONUP:
+        HoldKoreanMouseBoundary(msg);
         break;
       default:
         break;
+    }
+  }
+
+  void HoldKoreanMouseBoundary(MSG& msg) {
+    if (!korean_top_) {
+      return;
+    }
+    auto* context = GetPrivateContext(korean_top_.get());
+    if (!context) {
+      return;
+    }
+    auto state = context->korean_state();
+    if (!state->composition && !state->edit && state->keys.empty() &&
+        !state->replay_pending &&
+        !KoreanWorkBlocked(korean_top_.get(), UINT64_MAX)) {
+      return;
+    }
+    KoreanNativeKey key;
+    key.action = KoreanNativeKey::Action::kMouse;
+    key.window = msg.hwnd;
+    key.mouse = msg;
+    key.focus_revision = GetThreadContext()->GetFocusRevision();
+    key.input_revision = state->input_revision;
+    key.keyboard_valid = ::GetKeyboardState(key.keyboard.data());
+    BOOL eaten = FALSE;
+    TipEditSession::OnKoreanKey(this, korean_top_.get(), key, &eaten);
+    if (eaten) {
+      msg.message = WM_NULL;
     }
   }
 
@@ -1525,7 +1618,7 @@ class TipTextServiceImpl
         self->OnUpdateUI();
         return 0;
       }
-      if (message == kKoreanWorkMessage) {
+      if (message == WM_TIMER && wparam == kKoreanWorkTimer) {
         self->OnKoreanWork();
         return 0;
       }
@@ -1534,16 +1627,27 @@ class TipTextServiceImpl
   }
 
   void OnKoreanWork() {
-    korean_work_posted_ = false;
     std::vector<wil::com_ptr_nothrow<ITfContext>> contexts;
     for (const auto& [context, wrapper] : private_context_map_) {
-      auto state = wrapper->get()->korean_state();
-      if (state && (!state->keys.empty() || state->close.pending)) {
+      const auto state = wrapper->get()->korean_state();
+      if (state &&
+          (!state->keys.empty() || state->close.pending || state->retired)) {
         contexts.push_back(context);
       }
     }
     for (const auto& context : contexts) {
       TipEditSession::ContinueKoreanWork(this, context.get());
+      const auto* private_context = GetPrivateContext(context.get());
+      const auto state =
+          private_context ? private_context->korean_state() : nullptr;
+      if (state && state->retired && state->keys.empty() &&
+          !state->close.pending && !state->replay_pending) {
+        RemovePrivateContextIfExists(context.get());
+      }
+    }
+    if (!korean_replay_ && contexts.empty()) {
+      ::KillTimer(task_window_handle_, kKoreanWorkTimer);
+      korean_work_armed_ = false;
     }
   }
 
@@ -1677,14 +1781,13 @@ class TipTextServiceImpl
   struct KoreanReplay {
     wil::com_ptr_nothrow<ITfContext> context;
     KoreanNativeKey key;
-    WPARAM id;
   };
   HHOOK korean_message_hook_ = nullptr;
-  UINT korean_replay_message_ = 0;
-  WPARAM korean_replay_sequence_ = 0;
   wil::com_ptr_nothrow<ITfContext> korean_top_;
   std::optional<KoreanReplay> korean_replay_;
-  bool korean_work_posted_ = false;
+  bool korean_work_armed_ = false;
+  uint64_t korean_order_ = 0;
+  KoreanReplayKeyboard korean_replay_keyboard_;
   HWND task_window_handle_;
   HWND renderer_callback_window_handle_;
 };

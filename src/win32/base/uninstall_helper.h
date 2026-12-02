@@ -58,10 +58,22 @@ class UninstallHelper {
   static bool RestoreUserIMEEnvironmentMain();
   // Snapshot the fallback before machine-wide unregister hides the old
   // profile. User settings are written only in the MSI commit action.
-  static std::wstring FindKoreanUninstallFallback();
+  struct KoreanProfile {
+    std::wstring fallback;
+    bool enabled = false;
+    bool was_default = false;
+  };
+  static KoreanProfile GetKoreanUserProfile();
   static std::wstring SelectKoreanUninstallFallback(
       std::span<const tagLAYOUTORTIPPROFILE> profiles);
   static bool FinishKoreanUninstall(std::wstring_view fallback);
+  static bool RestoreKoreanUserProfile(bool was_default);
+
+  template <typename SetDefault, typename Remove>
+  static bool ApplyKoreanUserRemoval(bool change_default,
+                                     SetDefault set_default, Remove remove) {
+    return (!change_default || set_default()) && remove();
+  }
 };
 
 }  // namespace win32

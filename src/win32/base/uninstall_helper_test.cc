@@ -51,5 +51,18 @@ TEST(UninstallHelperTest, SkipsDisabledKoreanLayoutAndPreservesOtherDefault) {
   EXPECT_TRUE(UninstallHelper::SelectKoreanUninstallFallback(profiles).empty());
 }
 
+TEST(UninstallHelperTest, UserApiFailuresReachTheInstaller) {
+  bool removed = false;
+  EXPECT_FALSE(UninstallHelper::ApplyKoreanUserRemoval(
+      true, [] { return false; },
+      [&] {
+        removed = true;
+        return true;
+      }));
+  EXPECT_FALSE(removed);
+  EXPECT_FALSE(UninstallHelper::ApplyKoreanUserRemoval(
+      true, [] { return true; }, [] { return false; }));
+}
+
 }  // namespace
 }  // namespace mozc::win32

@@ -78,7 +78,8 @@ class TipEditSessionImpl {
 
   static HRESULT ApplyKoreanKey(TipTextService* text_service,
                                 ITfContext* context, TfEditCookie cookie,
-                                const KoreanSession::Key& key, BOOL* eaten);
+                                const KoreanSession::Key& key, bool open,
+                                BOOL* eaten);
   static HRESULT EndKoreanComposition(
       TipTextService* text_service, ITfContext* context, TfEditCookie cookie,
       const std::shared_ptr<KoreanContextState>& state);

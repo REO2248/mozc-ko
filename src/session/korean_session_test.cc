@@ -278,8 +278,11 @@ struct FakeTextStore {
         calls.push_back("replace");
         text = edit.output.commit.empty() ? edit.output.preedit
                                           : edit.output.commit;
+        break;
+      case EditStep::kCaret:
         if (reject_caret) {
           calls.push_back("caret denied");
+          return EditResult::kRetry;
         }
         break;
       case EditStep::kEnd:
@@ -307,7 +310,10 @@ TEST(KoreanEditTest, RefusedSyncCommitsBeforeSpaceOrNativeComma) {
     FakeTextStore host;
     EXPECT_TRUE(
         DeliverKoreanKey([]() -> std::optional<bool> { return std::nullopt; },
-                         [&] { queued = true; }));
+                         [&] {
+                           queued = true;
+                           return true;
+                         }));
     EXPECT_TRUE(queued);
     EXPECT_EQ(host.text, "닭");
     auto output = session.SendKey(key, true);
@@ -342,6 +348,8 @@ TEST(KoreanEditTest, PartialWriteIsNeverRepeatedAfterCaretAndEndFailure) {
     auto apply = [&](EditStep step) { return host.Apply(edit, step); };
     EXPECT_EQ(edit.Run(apply), EditResult::kRetry);
     EXPECT_TRUE(edit.applied_text());
+    host.reject_caret = false;
+    EXPECT_EQ(edit.Run(apply), EditResult::kRetry);
     host.blocked.reset();
     EXPECT_EQ(edit.Run(apply), EditResult::kApplied);
     EXPECT_EQ(host.calls, (std::vector<std::string>{"replace", "caret denied",
@@ -395,6 +403,63 @@ TEST(KoreanEditTest, ClosingRemainsPendingAfterRejectedOrFailedEdit) {
   close = {};
   EXPECT_FALSE(close.pending);
   EXPECT_FALSE(close.retried);
+}
+
+TEST(KoreanEditTest, MissingCarrierLeavesOriginalKeyToHost) {
+  EXPECT_FALSE(
+      DeliverKoreanKey([]() -> std::optional<bool> { return std::nullopt; },
+                       [] { return false; }));
+}
+
+TEST(KoreanEditTest, NativeDeliveryFailureDoesNotRetireOrReapplyTheEdit) {
+  auto session = WithDalk();
+  auto output = session.SendKey(Physical(0x33), true);
+  KoreanEdit edit(std::move(session), output, true);
+  FakeTextStore host;
+  auto apply = [&](EditStep step) { return host.Apply(edit, step); };
+  ASSERT_EQ(edit.Run(apply), EditResult::kApplied);
+  bool pending = !output.consumed;
+  EXPECT_FALSE(DeliverKoreanNative(pending, [] { return false; }));
+  EXPECT_TRUE(pending);
+  EXPECT_TRUE(DeliverKoreanNative(pending, [&] {
+    host.text += ',';
+    return true;
+  }));
+  EXPECT_FALSE(pending);
+  EXPECT_EQ(host.text, "닭,");
+  EXPECT_EQ(host.calls, (std::vector<std::string>{"replace", "end"}));
+}
+
+TEST(KoreanEditTest, FailedEndKeepsNativeLeftBehindAcceptedCaret) {
+  auto session = WithDalk();
+  auto output = session.SendKey({Kind::kBoundary}, true);
+  KoreanEdit edit(std::move(session), output, true);
+  FakeTextStore host;
+  host.blocked = EditStep::kEnd;
+  auto apply = [&](EditStep step) { return host.Apply(edit, step); };
+  EXPECT_EQ(edit.Run(apply), EditResult::kRetry);
+  EXPECT_FALSE(edit.owns_key());
+  EXPECT_EQ(edit.Run(apply), EditResult::kRetry);
+  host.blocked.reset();
+  ASSERT_EQ(edit.Run(apply), EditResult::kApplied);
+  bool pending = !output.consumed;
+  EXPECT_TRUE(DeliverKoreanNative(pending, [&] {
+    host.calls.push_back("left");
+    return true;
+  }));
+  EXPECT_EQ(host.calls, (std::vector<std::string>{"replace", "blocked",
+                                                  "blocked", "end", "left"}));
+}
+
+TEST(KoreanEditTest, AcceptedHangulUsesOriginalModeBeforeExternalOff) {
+  auto session = WithDalk();
+  const bool open_at_keydown = true;
+  bool compartment = false;
+  auto key = session.SendKey(Physical(0x25), open_at_keydown);
+  EXPECT_EQ(key.commit, "달");
+  EXPECT_EQ(key.preedit, "가");
+  EXPECT_EQ(session.SendKey({Kind::kBoundary}, compartment).commit, "가");
+  EXPECT_FALSE(session.SendKey(Physical(0x25), compartment).consumed);
 }
 
 }  // namespace

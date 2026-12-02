@@ -206,6 +206,7 @@ mozc_cc_library(
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        ":korean_replay_keyboard",
         ":tip_display_attributes",
         ":tip_dll_module",
         ":tip_edit_session",
@@ -238,6 +239,25 @@ mozc_cc_library(
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/log",
         "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_library(
+    name = "korean_replay_keyboard",
+    hdrs = ["korean_replay_keyboard.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+mozc_cc_test(
+    name = "korean_replay_keyboard_test",
+    size = "small",
+    srcs = ["korean_replay_keyboard_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":korean_replay_keyboard",
+        "//testing:gunit_main",
     ],
 )
 

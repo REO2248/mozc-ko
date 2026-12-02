@@ -19,7 +19,17 @@ bool DeliverKoreanKey(TrySync try_sync, Defer defer) {
   if (const auto eaten = try_sync(); eaten.has_value()) {
     return *eaten;
   }
-  defer();
+  return defer();
+}
+
+// Keep a completed native action at the head until the host has accepted it.
+// A delivery retry must not call the edit again.
+template <typename AcceptNative>
+bool DeliverKoreanNative(bool& pending, AcceptNative accept) {
+  if (pending && !accept()) {
+    return false;
+  }
+  pending = false;
   return true;
 }
 
@@ -41,7 +51,7 @@ struct KoreanCloseRequest {
 // never insert the same text or apply the same Backspace twice.
 class KoreanEdit {
  public:
-  enum class Step { kReplace, kEnd, kBeginPreedit, kDone };
+  enum class Step { kReplace, kCaret, kEnd, kBeginPreedit, kDone };
   enum class Result { kApplied, kRetry, kInvalidated, kCommittedPreedit };
 
   KoreanEdit(KoreanSession next, KoreanSession::Output output,
@@ -63,9 +73,13 @@ class KoreanEdit {
       switch (step_) {
         case Step::kReplace:
           applied_text_ = true;
-          step_ = !output.commit.empty() || output.preedit.empty()
-                      ? Step::kEnd
-                      : Step::kDone;
+          after_caret_ = !output.commit.empty() || output.preedit.empty()
+                             ? Step::kEnd
+                             : Step::kDone;
+          step_ = Step::kCaret;
+          break;
+        case Step::kCaret:
+          step_ = after_caret_;
           break;
         case Step::kEnd:
           step_ = !output.commit.empty() && !output.preedit.empty()
@@ -76,7 +90,8 @@ class KoreanEdit {
           if (result == Result::kCommittedPreedit) {
             next.Reset();
           }
-          step_ = Step::kDone;
+          after_caret_ = Step::kDone;
+          step_ = Step::kCaret;
           break;
         case Step::kDone:
           break;
@@ -86,12 +101,14 @@ class KoreanEdit {
   }
 
   bool applied_text() const { return applied_text_; }
+  bool owns_key() const { return applied_text_ && output.consumed; }
 
   KoreanSession next;
   const KoreanSession::Output output;
 
  private:
   Step step_;
+  Step after_caret_ = Step::kDone;
   bool applied_text_ = false;
 };
 

@@ -89,27 +89,28 @@ bool SameComposition(ITfComposition* first, ITfComposition* second) {
   return identity && identity.get() == ComQuery<IUnknown>(second).get();
 }
 
-wil::com_ptr_nothrow<ITfRange> UpdateKoreanDecoration(TipTextService* service,
-                                                      ITfContext* context,
-                                                      TfEditCookie cookie,
-                                                      ITfRange* range,
-                                                      bool underline) {
-  if (underline) {
-    wil::com_ptr_nothrow<ITfProperty> attribute;
-    if (SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE, &attribute))) {
-      wil::unique_variant value;
-      value.vt = VT_I4;
-      value.lVal = service->input_attribute();
-      attribute->SetValue(cookie, range, value.addressof());
-    }
+void UnderlineKoreanRange(TipTextService* service, ITfContext* context,
+                          TfEditCookie cookie, ITfRange* range) {
+  wil::com_ptr_nothrow<ITfProperty> attribute;
+  if (SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE, &attribute)) &&
+      attribute) {
+    wil::unique_variant value;
+    value.vt = VT_I4;
+    value.lVal = service->input_attribute();
+    attribute->SetValue(cookie, range, value.addressof());
   }
-  wil::com_ptr_nothrow<ITfRange> caret;
-  if (SUCCEEDED(range->Clone(&caret)) &&
-      SUCCEEDED(caret->Collapse(cookie, TF_ANCHOR_END))) {
-    TipRangeUtil::SetSelection(context, cookie, caret.get(), TF_AE_END);
-    return caret;
+}
+
+bool PlaceKoreanCaret(ITfContext* context, TfEditCookie cookie,
+                      ITfRange* caret) {
+  if (TipRangeUtil::SetSelection(context, cookie, caret, TF_AE_END) == S_OK) {
+    return true;
   }
-  return nullptr;
+  wil::com_ptr_nothrow<ITfRange> selection;
+  TfActiveSelEnd active_end = TF_AE_NONE;
+  return SUCCEEDED(TipRangeUtil::GetDefaultSelection(
+             context, cookie, &selection, &active_end)) &&
+         TipRangeUtil::IsRangeCovered(cookie, selection.get(), caret);
 }
 
 HRESULT SetReadingProperties(ITfContext* context, ITfRange* range,
@@ -562,8 +563,17 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
       *update_ui = true;
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    if (input_mode_manager->OnChangeKoreanOpenClose(
-            TipStatus::IsOpen(text_service->GetThreadManager())) ==
+    bool open = TipStatus::IsOpen(text_service->GetThreadManager());
+    if (const auto state = GetKoreanState(text_service, context)) {
+      for (const auto& work : state->keys) {
+        if (work.action == KoreanNativeKey::Action::kSetMode ||
+            work.action == KoreanNativeKey::Action::kModeChanged) {
+          open = input_mode_manager->GetTsfOpenClose();
+          break;
+        }
+      }
+    }
+    if (input_mode_manager->OnChangeKoreanOpenClose(open) ==
         TipInputModeManager::kUpdateUI) {
       *update_ui = true;
     }
@@ -577,7 +587,7 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   auto state = GetKoreanState(text_service, context);
   auto composition = state ? state->composition : nullptr;
-  if (state && !state->editing) {
+  if (state && !state->editing && !state->pending_caret) {
     BOOL moved = FALSE;
     if (SUCCEEDED(edit_record->GetSelectionStatus(&moved)) && moved) {
       wil::com_ptr_nothrow<ITfRange> selection;
@@ -747,6 +757,7 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
     ++state->revision;
     state->composition.reset();
     state->preedit_start.reset();
+    state->pending_caret.reset();
     state->edit.reset();
     state->session.Reset();
     state->close = {};
@@ -799,7 +810,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                            ITfContext* context,
                                            TfEditCookie cookie,
                                            const KoreanSession::Key& key,
-                                           BOOL* eaten) {
+                                           bool open, BOOL* eaten) {
   auto state = GetKoreanState(service, context);
   if (!state || state->editing) {
     return E_PENDING;
@@ -808,7 +819,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     const HRESULT result =
         EndKoreanComposition(service, context, cookie, state);
     if (FAILED(result)) {
-      return result;
+      return E_PENDING;
     }
     if (GetKoreanState(service, context) != state) {
       return S_OK;
@@ -832,9 +843,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     wil::com_ptr_nothrow<ITfRange> selection;
     TfActiveSelEnd active_end = TF_AE_NONE;
     std::vector<InputScope> scopes;
-    ITfThreadMgr* manager = service->GetThreadManager();
-    const bool active = TipStatus::IsOpen(manager) &&
-                        !TipStatus::IsDisabledContext(context) &&
+    const bool active = open && !TipStatus::IsDisabledContext(context) &&
                         !TipStatus::IsEmptyContext(context) &&
                         SUCCEEDED(TipRangeUtil::GetDefaultSelection(
                             context, cookie, &selection, &active_end)) &&
@@ -858,6 +867,27 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   const auto result = edit->Run([&](Step step) -> Result {
     if (!is_current()) {
       return Result::kInvalidated;
+    }
+    if (step == Step::kCaret) {
+      if (!TipEditSession::IsFocusedContext(service, context)) {
+        // This edit still owns the old text range, but its caret belongs to
+        // the host after a focus change.
+        state->pending_caret.reset();
+        return Result::kApplied;
+      }
+      wil::com_ptr_nothrow<ITfRange> caret;
+      if (!state->pending_caret ||
+          FAILED(state->pending_caret->Clone(&caret)) ||
+          FAILED(caret->Collapse(cookie, TF_ANCHOR_END)) || !is_current() ||
+          !PlaceKoreanCaret(context, cookie, caret.get())) {
+        return Result::kRetry;
+      }
+      if (!is_current()) {
+        return Result::kInvalidated;
+      }
+      state->last_caret = std::move(caret);
+      state->pending_caret.reset();
+      return Result::kApplied;
     }
     if (step == Step::kEnd) {
       if (!output.commit.empty() && !output.preedit.empty() &&
@@ -944,6 +974,9 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (!is_current()) {
       return Result::kInvalidated;
     }
+    if (!is_current()) {
+      return Result::kInvalidated;
+    }
     if (!unchanged &&
         FAILED(range->SetText(cookie, 0, text.data(), text.size()))) {
       return Result::kRetry;
@@ -955,24 +988,25 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       return Result::kInvalidated;
     }
     const bool composed = !!state->composition;
-    auto caret =
-        UpdateKoreanDecoration(service, context, cookie, range.get(),
-                               composed && !is_commit && !text.empty());
+    state->pending_caret = range;
+    if (composed && !is_commit && !text.empty() && is_current()) {
+      UnderlineKoreanRange(service, context, cookie, range.get());
+    }
     if (!is_current()) {
       return Result::kInvalidated;
     }
-    state->last_caret = std::move(caret);
     return composed ? Result::kApplied : Result::kCommittedPreedit;
   });
 
   if (result == Result::kRetry) {
-    *eaten = edit->applied_text();
+    *eaten = edit->owns_key();
     return E_PENDING;
   }
   if (result == Result::kInvalidated) {
     if (is_current()) {
       state->edit.reset();
       state->preedit_start.reset();
+      state->pending_caret.reset();
       state->session.Reset();
     }
     return S_OK;
@@ -983,11 +1017,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   state->preedit_start.reset();
   *eaten = output.consumed;
   if (output.toggle) {
-    ITfThreadMgr* manager = service->GetThreadManager();
-    if (!TipStatus::SetIMEOpen(manager, service->GetClientID(),
-                               !TipStatus::IsOpen(manager))) {
+    state->changing_mode = true;
+    const auto restore = wil::scope_exit([&] { state->changing_mode = false; });
+    if (!TipStatus::SetIMEOpen(service->GetThreadManager(),
+                               service->GetClientID(), !open)) {
       LOG(ERROR) << "Unable to update the Korean IME open/close compartment";
-      return E_FAIL;
+      return E_PENDING;
     }
   }
   return S_OK;
