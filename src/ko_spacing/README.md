@@ -9,17 +9,27 @@ scoring runs. The library has no session dependencies.
 
 Caller-supplied protected spans are nonempty half-open UTF-8 byte ranges
 in the original snapshot, sorted without overlaps and aligned to code
-point boundaries. Protected bytes also split scoring runs. Automatic
-protection conservatively skips entire whitespace-delimited tokens
-containing path separators, `@`, an internal hostname/filename dot,
-a URI scheme or drive prefix, or ASCII/fullwidth digits. It also skips
-the next token after a bare number, matching quoted paths with spaces,
-and backtick-delimited inline code. Use caller spans for syntax that
-needs field-specific parsing, such as unquoted paths with embedded spaces.
+point boundaries. Automatic protection keeps URL, email and path
+interiors intact, including quoted paths and paths with escaped spaces.
+Complete mode can suggest spacing next to a structured token when its
+edge is identifiable, such as a URI scheme after Hangul or an
+angle-bracketed address. An ambiguous, unquoted structured token stays
+intact. Use caller spans for field-specific parsing, including paths
+with unescaped internal spaces.
+
+Mixed Hangul and Latin/digit expressions can receive insertions at word
+edges. A small set of rules keeps recognizable particles attached and
+uses the allowed compact form for a digit followed by a counter, such
+as `3개월`. Written quantities such as `한 개` and `삼십오 그램` use a
+space in clear standalone cases. The rules also separate units after
+a Hangul magnitude (`5만 원`) and the dependent noun `만` in elapsed-time
+expressions (`3개월 만에`). [National Institute of Korean Language, articles 41–44](https://korean.go.kr/kornorms/regltn/regltnView.do)
+
 For a user-fixed join, supply the original UTF-8 byte offset of the
-right syllable in `fixed_joins`. The offsets are strictly increasing
-and must point between adjacent precomposed Hangul syllables. Joins
-and existing spaces constrain Viterbi and the confidence calculation.
+right code point in `fixed_joins`. The offsets are strictly increasing
+and must point between non-whitespace characters with precomposed
+Hangul on at least one side. User joins and existing spaces take
+precedence over rules and constrain Viterbi.
 
 The linear model uses local syllable n-grams and initial and final jamo
 features. Training uses an averaged structured perceptron. The model
@@ -28,15 +38,15 @@ and four transition weights as little-endian signed 16-bit values. A
 two-state Viterbi pass selects joins and spaces, with ties favoring
 joins. Each suggested boundary carries the score difference between the
 best path that spaces that gap and the best path that joins it, subject
-to the user's existing spaces. This score has no probability
-calibration.
+to the fixed gaps. This score has no probability calibration. Rule-based
+insertions carry a zero score.
 
 Complete mode scores the full run. Preview mode holds back any gap with
 fewer than five syllables to its right. Its path score for each visible
 gap uses earlier preview decisions and fixed right context. Appending
 Hangul leaves its decision and margin stable while the existing
-constraints and automatic protection stay the same. Complete mode can score the
-remaining gaps when an explicit candidate is requested.
+constraints and automatic protection stay the same. Complete mode
+scores the remaining gaps and enables mixed-script edge suggestions.
 
 ## Reproduce
 
@@ -92,16 +102,23 @@ spelling in the TSVs, including where another spacing is permissible.
 
 On Windows 11 x64 with an Intel Core Ultra 7 265KF, Bazel 9.0.2 and
 clang-cl 23.1.6 in `release_build`, 20,000 calls after 1,000 warmups
-measured p50 **1.70 µs**, p95 **2.50 µs** and p99 **5.40 µs** in complete
-mode and p50 **1.60 µs**, p95 **2.60 µs** and p99 **6.30 µs** in preview.
+measured p50 **2.00 µs**, p95 **2.50 µs** and p99 **3.80 µs** in complete
+mode and p50 **1.90 µs**, p95 **2.40 µs** and p99 **3.80 µs** in preview.
 The benchmark rotates four 64-syllable unspaced strings and includes
 UTF-8 decoding, inference and result construction.
 
-The reviewer's independent 230-sentence Hangul-run evaluation still
-scores F1 0.9260. Its separate mixed-text probe, which also removes and
-scores gaps between Latin letters, digits and Hangul, drops from F1
-0.8449 to 0.3349 because automatic protection suppresses insertions in
-entire tokens carrying a protection marker.
+The reviewer's mixed-text probe removes and scores spaces between
+Latin letters, digits and Hangul in 30 sentences. Narrowed protection
+and the new edge rules score precision 0.9765 and recall 0.9708
+(166 true positives, 4 false positives and 5 false negatives).
+
+| Evaluation set | F1 before protection | F1 with broad protection | F1 with narrowed protection |
+| --- | ---: | ---: | ---: |
+| Held-out domains | 0.9676 | 0.9676 | 0.9676 |
+| Hard-case sentences | 0.9346 | 0.9346 | 0.9346 |
+| Hard-case annotated expressions | 0.7164 | 0.7164 | 0.7164 |
+| Reviewer's 230 sentences, Hangul runs | 0.9260 | 0.9260 | 0.9260 |
+| Reviewer's 30 mixed-text sentences | 0.8449 | 0.3349 | 0.9736 |
 
 Session integration, confidence threshold selection and typing-time
 evaluation remain follow-up work. The annotated-expression result

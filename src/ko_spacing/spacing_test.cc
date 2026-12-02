@@ -4,6 +4,7 @@
 #include <array>
 #include <ranges>
 #include <string>
+#include <string_view>
 
 #include "base/embedded_file.h"
 #include "gmock/gmock.h"
@@ -17,6 +18,17 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+
+void ExpectSpaced(std::string_view input, std::string_view expected) {
+  SCOPED_TRACE(input);
+  const auto boundaries = SuggestBoundaries(input);
+  ASSERT_TRUE(boundaries);
+  std::string result(input);
+  for (const auto& boundary : *boundaries | std::views::reverse) {
+    result.insert(boundary.byte_offset, 1, ' ');
+  }
+  EXPECT_EQ(result, expected);
+}
 
 TEST(SpacingTest, ReturnsByteOffsetsAndPathMargins) {
   // Verified by enumerating all 128 gap assignments with the pinned weights.
@@ -72,17 +84,16 @@ TEST(SpacingTest, RejectsInvalidUtf8AndOversizedByteInput) {
   EXPECT_FALSE(SuggestBoundaries(std::string(kMaxInputBytes + 1, ' ')));
 }
 
-TEST(SpacingTest, ProtectsUrlsEmailsPathsAndNumberUnits) {
+TEST(SpacingTest, ProtectsUrlsEmailsPathsAndLatinTokenInteriors) {
   for (const auto text : {
            "https://예쁜고양이사진.example/학교에갑니다",
            "예쁜고양이사진.example",
            "예쁜고양이사진@학교에갑니다.example",
            R"(C:\예쁜고양이사진\학교에갑니다)",
            R"("C:\파일 이름 학교에갑니다 사진.txt")",
-           "이거5만원이야",
-           "５만원이야",
-           "5 만원이야",
+           R"(~/파일\ 예쁜고양이사진.txt)",
            "ABC-012_{}",
+           "version2.0-beta",
        }) {
     SCOPED_TRACE(text);
     const auto boundaries = SuggestBoundaries(text);
@@ -93,6 +104,51 @@ TEST(SpacingTest, ProtectsUrlsEmailsPathsAndNumberUnits) {
       "학교에갑니다 https://예쁜고양이사진.example/학교에갑니다");
   ASSERT_TRUE(mixed);
   EXPECT_THAT(*mixed, ElementsAre(Boundary{9, 67}));
+}
+
+TEST(SpacingTest, SuggestsSpacesAtUnambiguousProtectedTokenEdges) {
+  ExpectSpaced("주소는https://예쁜고양이사진.example/학교에갑니다",
+               "주소는 https://예쁜고양이사진.example/학교에갑니다");
+  ExpectSpaced("주소는<예쁜고양이사진@학교에갑니다.example>확인해",
+               "주소는 <예쁜고양이사진@학교에갑니다.example> 확인해");
+  ExpectSpaced(R"(경로는"C:\파일 이름.txt"확인해)",
+               R"(경로는 "C:\파일 이름.txt" 확인해)");
+  ExpectSpaced(R"(경로는C:\예쁜고양이사진\학교에갑니다)",
+               R"(경로는 C:\예쁜고양이사진\학교에갑니다)");
+}
+
+TEST(SpacingTest, SeparatesLatinAndKoreanWordsWhileKeepingParticles) {
+  ExpectSpaced("오늘Windows업데이트를했다", "오늘 Windows 업데이트를 했다");
+  ExpectSpaced("USB케이블을꽂아줘", "USB 케이블을 꽂아 줘");
+  ExpectSpaced("CPU가식을때까지", "CPU가 식을 때까지");
+  ExpectSpaced("새SSD로바꿨어", "새 SSD로 바꿨어");
+  ExpectSpaced("Wi-Fi비밀번호", "Wi-Fi 비밀번호");
+  ExpectSpaced("café메뉴", "café 메뉴");
+  constexpr std::array<size_t, 1> join{7};
+  const auto fixed =
+      SuggestBoundaries("Windows업데이트를", {.fixed_joins = join});
+  ASSERT_TRUE(fixed);
+  EXPECT_THAT(*fixed, IsEmpty());
+}
+
+TEST(SpacingTest, AppliesKoreanNumberAndCounterSpacing) {
+  ExpectSpaced("3개월만에", "3개월 만에");
+  ExpectSpaced("3 개월만에", "3 개월 만에");
+  ExpectSpaced("3개만더줘", "3개만 더 줘");
+  ExpectSpaced("이거5만원이야", "이거 5만 원이야");
+  ExpectSpaced("５만원이야", "５만 원이야");
+  ExpectSpaced("5 만원이야", "5 만 원이야");
+  ExpectSpaced("5천만원", "5천만 원");
+  ExpectSpaced("3억5000만원", "3억 5000만 원");
+  ExpectSpaced("기온은−3.5도", "기온은 −3.5도");
+  ExpectSpaced("12킬로그램", "12킬로그램");
+  ExpectSpaced("12g을", "12g을");
+  ExpectSpaced("제3조", "제3조");
+  ExpectSpaced("어제3개", "어제 3개");
+  ExpectSpaced("한개", "한 개");
+  ExpectSpaced("삼십오그램", "삼십오 그램");
+  ExpectSpaced("한편", "한편");
+  ExpectSpaced("세대", "세대");
 }
 
 TEST(SpacingTest, ProtectsCallerSpansAndRejectsMisalignedOffsets) {

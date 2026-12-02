@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -12,6 +11,7 @@
 
 #include "base/embedded_file.h"
 #include "hangul/jamo.h"
+#include "ko_spacing/mixed_spacing.h"
 #include "ko_spacing/model_checksum.h"
 
 namespace mozc::ko_spacing {
@@ -80,7 +80,11 @@ int SpaceScore(std::string_view model, const uint32_t* right_char, int bias) {
   return score;
 }
 
-enum class Gap { kFree, kSpace, kJoin };
+using internal::ApplyMixedRules;
+using internal::Gap;
+using internal::IsHangul;
+using internal::IsWhitespace;
+using internal::MarkProtectedTokens;
 
 struct Syllable {
   uint32_t id;
@@ -115,10 +119,10 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
   const size_t gap_count = run.size() - 1;
   for (size_t i = 0; i < gap_count; ++i) {
     const Gap gap = run[i + 1].gap_before;
-    emission[i] = {gap == Gap::kSpace ? kImpossible : 0,
-                   gap == Gap::kJoin
-                       ? kImpossible
-                       : SpaceScore(model, chars.data() + i + 4, bias)};
+    emission[i] = {
+        (gap == Gap::kSpace || gap == Gap::kInsert) ? kImpossible : 0,
+        gap == Gap::kJoin ? kImpossible
+                          : SpaceScore(model, chars.data() + i + 4, bias)};
   }
 
   if (mode == SpacingMode::kPreview) {
@@ -136,7 +140,9 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
       const int margin = (prefix[1] + emission[i][1] + suffix[1]) -
                          (prefix[0] + emission[i][0] + suffix[0]);
       previous = margin > 0;
-      if (previous && run[i + 1].gap_before == Gap::kFree) {
+      if (run[i + 1].gap_before == Gap::kInsert) {
+        result.push_back({run[i + 1].byte_offset, 0});
+      } else if (previous && run[i + 1].gap_before == Gap::kFree) {
         result.push_back({run[i + 1].byte_offset, margin});
       }
     }
@@ -165,7 +171,9 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
   // During traceback, also score the best suffix conditioned on each label.
   Scores suffix{0, 0};
   for (size_t i = gap_count; i-- > 0;) {
-    if (label == 1 && run[i + 1].gap_before == Gap::kFree) {
+    if (run[i + 1].gap_before == Gap::kInsert) {
+      result.push_back({run[i + 1].byte_offset, 0});
+    } else if (label == 1 && run[i + 1].gap_before == Gap::kFree) {
       const int margin =
           (forward[i][1] + suffix[1]) - (forward[i][0] + suffix[0]);
       result.push_back({run[i + 1].byte_offset, margin});
@@ -183,102 +191,6 @@ size_t Utf8Length(char32_t c) {
   if (c < 0x800) return 2;
   if (c < 0x10000) return 3;
   return 4;
-}
-
-bool IsHangul(char32_t c) {
-  return c >= hangul::kSBase && c < hangul::kSBase + hangul::kSCount;
-}
-
-bool IsAsciiLetter(char32_t c) {
-  return (U'a' <= c && c <= U'z') || (U'A' <= c && c <= U'Z');
-}
-
-bool IsDigit(char32_t c) {
-  return (U'0' <= c && c <= U'9') || (U'０' <= c && c <= U'９');
-}
-
-bool IsWhitespace(char32_t c) {
-  return c == U' ' || (U'\t' <= c && c <= U'\r') || c == 0x85 || c == 0xa0 ||
-         c == 0x1680 || (0x2000 <= c && c <= 0x200a) || c == 0x2028 ||
-         c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000;
-}
-
-bool IsDotNeighbor(char32_t c) {
-  return IsHangul(c) || IsAsciiLetter(c) || IsDigit(c) || c == U'-' ||
-         c == U'_';
-}
-
-bool NeedsProtection(std::u32string_view token) {
-  for (size_t i = 0; i < token.size(); ++i) {
-    const char32_t c = token[i];
-    if (c == U'@' || c == U'/' || c == U'\\' || IsDigit(c)) {
-      return true;
-    }
-    // Hostnames, filenames, URI schemes and drive-relative paths.
-    if ((c == U'.' || c == U'。' || c == U'．' || c == U'｡') && i > 0 &&
-        i + 1 < token.size() && IsDotNeighbor(token[i - 1]) &&
-        IsDotNeighbor(token[i + 1])) {
-      return true;
-    }
-    if (c == U':' && i > 0 && IsAsciiLetter(token[i - 1])) {
-      return true;
-    }
-  }
-  return false;
-}
-
-bool IsBareNumber(std::u32string_view token) {
-  bool has_digit = false;
-  for (char32_t c : token) {
-    if (IsDigit(c)) {
-      has_digit = true;
-    } else if (c != U'.' && c != U',' && c != U'+' && c != U'-' && c != U'−') {
-      return false;
-    }
-  }
-  return has_digit;
-}
-
-std::bitset<kMaxInputBytes> MarkProtectedTokens(std::u32string_view text) {
-  std::bitset<kMaxInputBytes> protected_chars;
-  auto mark = [&](size_t begin, size_t end) {
-    for (size_t i = begin; i < end; ++i) {
-      protected_chars.set(i);
-    }
-  };
-  bool previous_was_number = false;
-  for (size_t begin = 0; begin < text.size();) {
-    if (IsWhitespace(text[begin])) {
-      ++begin;
-      continue;
-    }
-    size_t end = begin + 1;
-    while (end < text.size() && !IsWhitespace(text[end])) {
-      ++end;
-    }
-    const std::u32string_view token = text.substr(begin, end - begin);
-    if (NeedsProtection(token) || previous_was_number) {
-      mark(begin, end);
-    }
-    previous_was_number = IsBareNumber(token);
-    begin = end;
-  }
-  // Recognize quoted paths with embedded spaces. Keep inline code and
-  // unterminated quoted paths protected while the user types.
-  for (size_t i = 0; i < text.size(); ++i) {
-    const char32_t quote = text[i];
-    if (quote != U'`' && quote != U'"' &&
-        (quote != U'\'' || (i > 0 && !IsWhitespace(text[i - 1])))) {
-      continue;
-    }
-    const size_t close = std::min(text.find(quote, i + 1), text.size());
-    const size_t end = close < text.size() ? close + 1 : close;
-    if (quote == U'`' || NeedsProtection(text.substr(i + 1, close - i - 1))) {
-      mark(i, end);
-    }
-    i = end - 1;
-  }
-  return protected_chars;
 }
 
 bool IsByteBoundary(std::string_view text, size_t offset) {
@@ -322,11 +234,26 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
   if (!model_valid) {
     return std::nullopt;
   }
-  const auto protected_chars = MarkProtectedTokens(*decoded);
+  auto protected_chars = MarkProtectedTokens(*decoded);
+  size_t protected_offset = 0;
+  size_t next_span = 0;
+  for (size_t i = 0;
+       i < decoded->size() && next_span < options.protected_spans.size(); ++i) {
+    if (options.protected_spans[next_span].end == protected_offset) {
+      if (++next_span == options.protected_spans.size()) {
+        break;
+      }
+    }
+    if (options.protected_spans[next_span].begin <= protected_offset) {
+      protected_chars.set(i);
+    }
+    protected_offset += Utf8Length((*decoded)[i]);
+  }
+  std::array<Gap, kMaxInputBytes> rules{};
+  ApplyMixedRules(*decoded, protected_chars, options.mode, rules);
   size_t offset = 0;
   size_t count = 0;
   size_t run_size = 0;
-  size_t next_span = 0;
   size_t next_join = 0;
   bool space_before = false;
   bool previous_hangul = false;
@@ -341,24 +268,21 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
     const bool fixed_join = next_join < options.fixed_joins.size() &&
                             options.fixed_joins[next_join] == offset;
     if (fixed_join) {
-      if (!previous_hangul || !is_hangul) {
+      if ((!previous_hangul && !is_hangul) || IsWhitespace(c) ||
+          IsWhitespace((*decoded)[i - 1])) {
         return std::nullopt;
       }
       ++next_join;
     }
-    if (next_span < options.protected_spans.size() &&
-        options.protected_spans[next_span].end == offset) {
-      ++next_span;
-    }
-    const bool caller_protected =
-        next_span < options.protected_spans.size() &&
-        options.protected_spans[next_span].begin <= offset;
-    if (protected_chars.test(i) || caller_protected) {
+    const bool is_protected = protected_chars.test(i);
+    const bool inner_gap = i > 0 && previous_hangul && is_hangul &&
+                           !is_protected && !protected_chars.test(i - 1);
+    if (is_protected) {
       DecodeRun(std::span(run).first(run_size), options.mode, result);
       run_size = 0;
       space_before = false;
     } else if (is_hangul) {
-      Gap gap = Gap::kFree;
+      Gap gap = rules[i];
       if (space_before) {
         gap = Gap::kSpace;
       } else if (fixed_join) {
@@ -372,6 +296,10 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
       DecodeRun(std::span(run).first(run_size), options.mode, result);
       run_size = 0;
       space_before = false;
+    }
+    if (rules[i] == Gap::kInsert && !fixed_join && !inner_gap &&
+        options.mode == SpacingMode::kComplete) {
+      result.push_back({offset, 0});
     }
     previous_hangul = is_hangul;
     offset += Utf8Length(c);

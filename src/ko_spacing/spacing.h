@@ -18,7 +18,7 @@ struct Boundary {
   // In preview mode the score uses the earlier preview decisions and
   // bounded right context.
   // Nonnegative quantized model units. Larger values indicate more confidence.
-  // A zero represents a tie. The score is uncalibrated.
+  // Rule-based insertions report zero, as do model ties.
   int confidence;
 
   bool operator==(const Boundary&) const = default;
@@ -39,8 +39,9 @@ struct SpacingOptions {
   // Protected bytes are kept intact and separate the scoring runs. Use these
   // spans for fields or expressions whose syntax the caller already knows.
   std::span<const ProtectedSpan> protected_spans = {};
-  // Strictly increasing byte offsets at gaps between adjacent precomposed
-  // Hangul syllables. The corresponding joins are forced during inference.
+  // Strictly increasing byte offsets between adjacent non-whitespace code
+  // points, at least one of which is a precomposed Hangul syllable.
+  // The corresponding joins are forced during inference.
   std::span<const size_t> fixed_joins = {};
   // Preview uses bounded right context, holding back gaps with fewer than five
   // right syllables. Appending Hangul to an ordinary run leaves previously
@@ -49,8 +50,9 @@ struct SpacingOptions {
 };
 
 // Proposes insertions in ascending byte order for modern precomposed Hangul.
-// ASCII spaces are fixed boundaries. Other characters separate scoring runs.
-// URL, email, path and number/unit tokens are also conservatively protected.
+// ASCII spaces are fixed. URLs, emails, paths and Latin/digit token interiors
+// are protected. Complete mode can propose mixed-script edges, and both modes
+// apply spacing rules for numbers, units and counters within Hangul runs.
 // Returns nullopt for malformed input or options, exceeded limits, or an
 // invalid embedded model.
 std::optional<std::vector<Boundary>> SuggestBoundaries(

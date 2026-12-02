@@ -20,6 +20,8 @@ cc_library(
 cc_library(
     name = "spacing",
     srcs = [
+        "mixed_spacing.cc",
+        "mixed_spacing.h",
         "spacing.cc",
         ":embedded_model",
     ],
