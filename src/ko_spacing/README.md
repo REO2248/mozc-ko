@@ -120,7 +120,42 @@ and the new edge rules score precision 0.9765 and recall 0.9708
 | Reviewer's 230 sentences, Hangul runs | 0.9260 | 0.9260 | 0.9260 |
 | Reviewer's 30 mixed-text sentences | 0.8449 | 0.3349 | 0.9736 |
 
-Session integration, confidence threshold selection and typing-time
-evaluation remain follow-up work. The annotated-expression result
-indicates that the model still misplaces many of the intended difficult
-boundaries.
+## Windows no-space input
+
+Enable **Start Korean input in no-space mode** in the Korean settings, or
+press **Ctrl+Shift+F11** in a Korean input field to toggle it for that field.
+The setting defaults to off. Proposed spaces appear between Mozc preedit
+segments, with the focused segment highlighted. Older gaps use preview-mode
+inference once five finalized syllables follow them. Recent gaps are provisional.
+Use left Ctrl for these shortcuts if right Ctrl opens Hanja conversion.
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Focus the previous or next segment. |
+| Shift+Left / Shift+Right | Shrink or extend the focused segment by one syllable. |
+| Ctrl+Left / Ctrl+Right | Move the split caret inside the focused segment. |
+| F8 / F9 | Split at the caret or join with the next segment. |
+| Space | Apply the proposed spaces and commit. |
+| Enter | Commit the displayed text. |
+| Esc | Remove the displayed spaces and keep the original Hangul in preedit. |
+| 한자 | Open Hanja candidates for the focused segment. Selecting one commits the preedit with that segment converted. |
+
+Edits pin split and join decisions while the affected text is still in
+preedit. At 64 syllables the IME commits a prefix and keeps the rest editable.
+It prefers a pinned split near the cut, then a stable model boundary. Esc
+applies to the editable remainder. The mode runs only in ordinary text
+scopes.
+
+From `src`, replay Dubeolsik keys for the held-out CC0 sentences through the
+session and count the splits and joins needed to match the reference:
+
+```powershell
+bazelisk build //session:korean_no_space_benchmark --config release_build
+python ko_spacing/evaluate.py --session bazel-bin/session/korean_no_space_benchmark.exe
+```
+
+The evaluation counts boundary edits in consecutive Hangul runs and excludes
+navigation keystrokes. Add `--held-out-file` to replay a separate UTF-8
+sentence list. The benchmark includes the session state copy, spacing model
+and preedit segment construction. `//win32/tip:korean_tsf_test` also measures
+the synchronous key path against a test TSF text store.

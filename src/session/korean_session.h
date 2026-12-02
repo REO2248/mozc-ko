@@ -6,15 +6,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "hangul/engine.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
+#include "protocol/commands.pb.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
@@ -37,6 +40,7 @@ class KoreanSession {
       kToggle,
       kHanja,
       kRepair,
+      kToggleNoSpace,
     };
 
     enum class CandidateAction {
@@ -58,6 +62,8 @@ class KoreanSession {
     bool horizontal_arrow = false;
     CandidateAction candidate_action = CandidateAction::kNone;
     uint8_t candidate_number = 0;
+    enum class SpacingEdit { kNone, kCaretLeft, kCaretRight, kSplit, kJoin };
+    SpacingEdit spacing_edit = SpacingEdit::kNone;
   };
 
   struct HanjaRequest {
@@ -84,15 +90,21 @@ class KoreanSession {
     std::optional<std::string> suggestion_original;
     std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
     std::optional<KoreanSuggestionModel::Query> suggestion_query;
+    std::optional<commands::Preedit> segmented_preedit;
   };
 
   static constexpr size_t kHanjaPageSize = 9;
   static constexpr size_t kMaxHanjaReading = 32;
+  static constexpr size_t kMaxNoSpaceSyllables = 64;
 
   explicit KoreanSession(KoreanLayout layout);
   // Apply at a composition boundary. The caller owns the document preedit.
   void SetInputMethod(KoreanLayout layout, const hangul::Options& options);
   void EnableSuggestions(KoreanSuggestionOptions options);
+  void SetNoSpaceMode(bool enabled) { no_space_enabled_ = enabled; }
+  bool NoSpaceMode() const { return no_space_enabled_; }
+  bool HasNoSpacePreedit() const { return no_space_preedit_; }
+  std::string FocusedNoSpaceReading() const;
 
   // TSF's test-key callback can request a subsequent key callback for an
   // unused key when the IME must first commit an existing composition.
@@ -101,7 +113,7 @@ class KoreanSession {
                  const HanjaRequest* request = nullptr,
                  bool allow_suggestions = false,
                  std::string_view repair_word = {},
-                 bool defer_suggestions = false);
+                 bool defer_suggestions = false, bool allow_no_space = true);
   void RefreshSuggestions(KoreanSuggestionModel::Query query,
                           std::string_view preedit);
   void RevokeSuggestionPresentation() {
@@ -127,10 +139,13 @@ class KoreanSession {
   void ResetSuggestionContext();
   bool SuggestNumberOrDate(std::string_view word);
   const KoreanSuggestionModel* suggestion_model() const { return model_.get(); }
-  std::string Preedit() const { return engine_.Preedit(); }
-  bool IsComposing() const { return engine_.IsComposing(); }
+  std::string Preedit() const;
+  bool IsComposing() const {
+    return engine_.IsComposing() || !no_space_prefix_.empty();
+  }
   void Reset() {
     engine_.Reset();
+    ClearNoSpacePreedit();
     CancelHanja();
     ResetSuggestionContext();
   }
@@ -175,6 +190,14 @@ class KoreanSession {
   bool ShowSuggestions(KoreanSuggestionModel::Query query,
                        std::string_view word, bool from_host = false);
   void UpdateSuggestions(const Key& key, Output& output);
+  Output SendNoSpaceKey(const Key& key, const HanjaRequest* request);
+  Output ShowNoSpacePreedit(std::string commit = {}, bool consumed = true);
+  void ClearNoSpacePreedit();
+  void ProposeNoSpaceBoundaries(std::string_view raw);
+  void EditNoSpaceBoundaries(const Key& key, size_t size);
+  std::pair<size_t, size_t> NoSpaceFocus(size_t size) const;
+  std::string RawNoSpacePreedit() const;
+  std::string FormatNoSpace(std::string_view raw) const;
 
   std::shared_ptr<const hangul::CompiledLayout> layout_;
   hangul::Engine engine_;
@@ -187,6 +210,14 @@ class KoreanSession {
   std::vector<hangul::KeyStroke> strokes_;
   bool truncated_word_ = false;
   bool truncated_strokes_ = false;
+  bool no_space_enabled_ = false;
+  bool no_space_preedit_ = false;
+  bool no_space_unspaced_ = false;
+  std::string no_space_prefix_;
+  std::vector<size_t> no_space_gaps_;
+  std::map<size_t, bool> no_space_pins_;
+  std::optional<size_t> no_space_focus_;
+  std::optional<size_t> no_space_caret_;
 };
 
 }  // namespace mozc

@@ -11,6 +11,7 @@ namespace mozc::ko_spacing {
 
 inline constexpr size_t kMaxSyllables = 64;
 inline constexpr size_t kMaxInputBytes = 1024;
+inline constexpr size_t kPreviewRightSyllables = 5;
 
 struct Boundary {
   size_t byte_offset;  // Insert one ASCII space before this UTF-8 byte.

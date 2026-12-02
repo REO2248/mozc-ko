@@ -74,6 +74,7 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
                                 bool right_ctrl_converts, bool down) {
   using Kind = KoreanSession::Key::Kind;
   using Action = KoreanSession::Key::CandidateAction;
+  using Edit = KoreanSession::Key::SpacingEdit;
   if (!down) {
     return {.kind = Kind::kKeyUp};
   }
@@ -83,6 +84,7 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
   const bool extended = (flags & (1u << 24)) != 0;
   const bool repeat = (flags & (1u << 30)) != 0;
   const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
   const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
   if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
     return {.kind = Kind::kToggle, .repeat = repeat};
@@ -113,19 +115,28 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     case VK_SCROLL:
       return {.kind = Kind::kModifier};
   }
-  const bool shortcut = control || (::GetKeyState(VK_MENU) & 0x8000) != 0 ||
-                        (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
-                        (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  const bool alt_or_win = (::GetKeyState(VK_MENU) & 0x8000) != 0 ||
+                          (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+                          (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  const bool shortcut = control || alt_or_win;
   if (shortcut) {
-    if (vk == VK_F12 && control && (::GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
-        (::GetKeyState(VK_MENU) & 0x8000) == 0 &&
-        (::GetKeyState(VK_LWIN) & 0x8000) == 0 &&
-        (::GetKeyState(VK_RWIN) & 0x8000) == 0) {
-      return {.kind = Kind::kRepair, .repeat = repeat};
+    if (control && !alt_or_win) {
+      if (shift && (vk == VK_F11 || vk == VK_F12)) {
+        return {.kind = vk == VK_F11 ? Kind::kToggleNoSpace : Kind::kRepair,
+                .repeat = repeat};
+      }
+      if (!shift && (vk == VK_LEFT || vk == VK_RIGHT)) {
+        return {.kind = Kind::kBoundary,
+                .spacing_edit =
+                    vk == VK_LEFT ? Edit::kCaretLeft : Edit::kCaretRight};
+      }
     }
     return {.kind = Kind::kBoundary};
   }
-  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+  if (!shift && (vk == VK_F8 || vk == VK_F9)) {
+    return {.kind = Kind::kBoundary,
+            .spacing_edit = vk == VK_F8 ? Edit::kSplit : Edit::kJoin};
+  }
   switch (vk) {
     case VK_BACK:
       return {.kind = Kind::kBackspace};

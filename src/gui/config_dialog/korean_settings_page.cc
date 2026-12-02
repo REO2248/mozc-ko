@@ -142,6 +142,19 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   }
   sections->addWidget(engine);
 
+  auto* spacing = new QGroupBox(tr("No-space input"));
+  auto* spacing_layout = new QVBoxLayout(spacing);
+  no_space_mode_ = new QCheckBox(tr("Start Korean input in no-space mode"));
+  spacing_layout->addWidget(no_space_mode_);
+  auto* spacing_keys = new QLabel(
+      tr("Ctrl+Shift+F11 switches no-space mode in the current input field. "
+         "Left/Right selects a segment. Shift+Left/Right resizes it. "
+         "Ctrl+Left/Right moves the split caret. F8 splits and F9 joins. "
+      "Space accepts spacing. Enter commits. Esc removes the preview spaces."));
+  spacing_keys->setWordWrap(true);
+  spacing_layout->addWidget(spacing_keys);
+  sections->addWidget(spacing);
+
   auto* suggestions = new QGroupBox(tr("Suggestions"));
   auto* suggestion_layout = new QVBoxLayout(suggestions);
   sections->addWidget(suggestions);
@@ -186,7 +199,8 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   for (size_t i = 1; i < engine_switches_.size(); ++i) {
     setTabOrder(engine_switches_[i - 1], engine_switches_[i]);
   }
-  setTabOrder(engine_switches_.back(), switches_[2]);
+  setTabOrder(engine_switches_.back(), no_space_mode_);
+  setTabOrder(no_space_mode_, switches_[2]);
   for (size_t i = 3; i < 10; ++i) {
     setTabOrder(switches_[i - 1], switches_[i]);
   }
@@ -221,6 +235,7 @@ void KoreanSettingsPage::Load(
     switches_[i]->setChecked((settings.*kSettingSwitches[i].get)());
   }
   incognito_->setChecked(incognito);
+  no_space_mode_->setChecked(settings.no_space_mode());
   history_policy_->setCurrentIndex(history_policy);
 }
 
@@ -228,6 +243,7 @@ void KoreanSettingsPage::Save(const config::Config& initial,
                               config::Config* config) const {
   KoreanConfig edited;
   edited.set_layout(static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  edited.set_no_space_mode(no_space_mode_->isChecked());
   auto* options = edited.mutable_engine_options();
   if (order_->currentIndex() == 0) {
     options->clear_order();

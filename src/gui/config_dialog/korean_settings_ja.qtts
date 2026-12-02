@@ -5,6 +5,18 @@
 <context>
     <name>KoreanSettingsPage</name>
     <message>
+        <source>No-space input</source>
+        <translation>空白なし入力</translation>
+    </message>
+    <message>
+        <source>Start Korean input in no-space mode</source>
+        <translation>韓国語入力を空白なしモードで開始する</translation>
+    </message>
+    <message>
+        <source>Ctrl+Shift+F11 switches no-space mode in the current input field. Left/Right selects a segment. Shift+Left/Right resizes it. Ctrl+Left/Right moves the split caret. F8 splits and F9 joins. Space accepts spacing. Enter commits. Esc removes the preview spaces.</source>
+        <translation>Ctrl+Shift+F11 で現在の入力欄の空白なしモードを切り替えます。左右キーで文節を選び、Shift+左右キーで文節の長さを変えます。Ctrl+左右キーで分割位置を移動し、F8 で分割、F9 で結合します。Space または Enter で表示を確定します。Esc は表示中の空白を外します。</translation>
+    </message>
+    <message>
         <source>Keyboard</source>
         <translation>キーボード</translation>
     </message>

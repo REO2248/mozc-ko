@@ -70,6 +70,9 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
   if (key.kind == Key::Kind::kModifier || key.kind == Key::Kind::kKeyUp) {
     return false;
   }
+  if (key.kind == Key::Kind::kToggleNoSpace) {
+    return active || IsComposing();
+  }
   if (key.kind == Key::Kind::kHanja) {
     return active && !key.repeat;
   }
@@ -118,10 +121,28 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
                                              const HanjaRequest* request,
                                              bool allow_suggestions,
                                              std::string_view repair_word,
-                                             bool defer_suggestions) {
+                                             bool defer_suggestions,
+                                             bool allow_no_space) {
   using Kind = Key::Kind;
   if (key.kind == Kind::kModifier || key.kind == Kind::kKeyUp) {
     return SendCompositionKey(key, active, request);
+  }
+  if (active && allow_no_space &&
+      (no_space_enabled_ || key.kind == Kind::kToggleNoSpace)) {
+    return SendNoSpaceKey(key, request);
+  }
+  if (HasNoSpacePreedit()) {
+    std::string prefix = std::move(no_space_prefix_);
+    ClearNoSpacePreedit();
+    CancelHanja();
+    auto output = SendCompositionKey(
+        key.kind == Kind::kHanja ? Key{.kind = Kind::kBoundary} : key, active,
+        nullptr);
+    output.commit.insert(0, prefix);
+    return output;
+  }
+  if (key.kind == Kind::kToggleNoSpace) {
+    return SendCompositionKey(key, active, nullptr);
   }
   if (!model_) {
     return SendCompositionKey(key, active, request);
@@ -170,7 +191,7 @@ KoreanSession::Output KoreanSession::SendCompositionKey(
       return {engine_.Flush(), true};
     case Kind::kModifier:
     case Kind::kKeyUp:
-      return {{.preedit = engine_.Preedit(), .consumed = false}};
+      return {{.preedit = Preedit(), .consumed = false}};
     default:
       break;
   }

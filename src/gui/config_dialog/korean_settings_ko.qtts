@@ -5,6 +5,18 @@
 <context>
     <name>KoreanSettingsPage</name>
     <message>
+        <source>No-space input</source>
+        <translation>띄어쓰기 없이 입력</translation>
+    </message>
+    <message>
+        <source>Start Korean input in no-space mode</source>
+        <translation>한국어 입력을 띄어쓰기 없이 시작</translation>
+    </message>
+    <message>
+        <source>Ctrl+Shift+F11 switches no-space mode in the current input field. Left/Right selects a segment. Shift+Left/Right resizes it. Ctrl+Left/Right moves the split caret. F8 splits and F9 joins. Space accepts spacing. Enter commits. Esc removes the preview spaces.</source>
+        <translation>Ctrl+Shift+F11로 현재 입력란에서 띄어쓰기 없는 모드를 전환합니다. 왼쪽/오른쪽 키로 어절을 선택하고 Shift+왼쪽/오른쪽 키로 길이를 바꿉니다. Ctrl+왼쪽/오른쪽 키로 분할 위치를 옮기고 F8로 나누거나 F9로 합칩니다. Space 또는 Enter를 누르면 입력을 확정합니다. Esc를 누르면 미리 보기의 띄어쓰기가 사라집니다.</translation>
+    </message>
+    <message>
         <source>Keyboard</source>
         <translation>키보드</translation>
     </message>

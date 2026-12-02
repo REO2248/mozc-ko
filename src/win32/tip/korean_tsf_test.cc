@@ -766,6 +766,84 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   std::string original_config_;
 };
 
+TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
+  service_.private_context.ApplyKoreanInputSettings();
+  State().session.SetNoSpaceMode(true);
+  std::vector<double> latency_ms;
+  std::wstring expected;
+  bool committed_prefix = false;
+  for (int i = 0; i < 25; ++i) {
+    for (const char c : std::string_view("dhsmfgkrrydp")) {  // 오늘학교에
+      const auto start = Clock::now();
+      Key(static_cast<UINT>(c - 'a' + 'A'), /*scan=*/0, /*pump=*/false);
+      latency_ms.push_back(
+          std::chrono::duration<double, std::milli>(Clock::now() - start)
+              .count());
+      service_.Pump();
+      ASSERT_TRUE(State().composition);
+      ASSERT_TRUE(State().session.HasNoSpacePreedit());
+      const size_t preedit_length =
+          Utf8ToWide(State().session.Preedit()).size();
+      EXPECT_LT(preedit_length, 2 * KoreanSession::kMaxNoSpaceSyllables);
+      committed_prefix |= store_->text.size() > preedit_length;
+    }
+    expected += L"오늘학교에";
+  }
+  EXPECT_TRUE(committed_prefix);
+  Key(VK_RETURN);
+  EXPECT_FALSE(State().composition);
+  EXPECT_NE(store_->text.find(L' '), std::wstring::npos);
+  auto text = store_->text;
+  std::erase(text, L' ');
+  EXPECT_EQ(text, expected);
+  std::ranges::sort(latency_ms);
+  std::cout << "No-space TSF p95 key latency: "
+            << latency_ms[(95 * latency_ms.size() - 1) / 100] << " ms\n";
+}
+
+TEST_F(KoreanTsfTest, NoSpaceDisabledInPrivateAndStructuredScopes) {
+  service_.private_context.ApplyKoreanInputSettings();
+  State().session.SetNoSpaceMode(true);
+  store_->SetScope(IS_PRIVATE);
+  Type("rksk");
+  EXPECT_FALSE(State().session.HasNoSpacePreedit());
+  EXPECT_EQ(State().session.Preedit(), "나");
+  Key(VK_SPACE);
+  EXPECT_EQ(store_->text, L"가나 ");
+  store_->SetScope(IS_URL);
+  Type("rksk");
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"가나 ");
+  store_->SetScope(IS_DEFAULT);
+  Type("dhsmfgkrrydp");
+  EXPECT_TRUE(State().session.HasNoSpacePreedit());
+  EXPECT_EQ(store_->text, L"가나 오늘 학교에");
+  store_->SetScope(IS_PRIVATE);
+  Key(VK_RETURN);
+  EXPECT_FALSE(State().session.HasNoSpacePreedit());
+  EXPECT_EQ(store_->text, L"가나 오늘학교에");
+}
+
+TEST_F(KoreanTsfTest, NoSpaceSegmentFocusKeepsCompositionOpen) {
+  service_.private_context.ApplyKoreanInputSettings();
+  State().session.SetNoSpaceMode(true);
+  Type("dhsmfgkrrydp");
+  ASSERT_EQ(store_->text, L"오늘 학교에");
+  ASSERT_EQ(State().session.FocusedNoSpaceReading(), "학교에");
+  Key(VK_LEFT);
+  ASSERT_TRUE(State().composition);
+  EXPECT_EQ(State().session.FocusedNoSpaceReading(), "오늘");
+  Key(VK_RIGHT);
+  ASSERT_TRUE(State().composition);
+  EXPECT_EQ(State().session.FocusedNoSpaceReading(), "학교에");
+  Key(VK_ESCAPE);
+  EXPECT_TRUE(State().composition);
+  EXPECT_EQ(store_->text, L"오늘학교에");
+  Key(VK_RETURN);
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(store_->text, L"오늘학교에");
+}
+
 TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
   Key('R', 0x13);
   ASSERT_EQ(State().session.Preedit(), "ㄱ");

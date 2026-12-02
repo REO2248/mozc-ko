@@ -278,6 +278,167 @@ TEST(KoreanSessionTest, HangulWordSpaceEnterAndDirectInput) {
 }
 
 using CandidateAction = Key::CandidateAction;
+using SpacingEdit = Key::SpacingEdit;
+
+constexpr uint8_t kLetterScans[] = {
+    0x1e, 0x30, 0x2e, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17,
+    0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13,
+    0x1f, 0x14, 0x16, 0x2f, 0x11, 0x2d, 0x15, 0x2c,
+};
+
+KoreanSession::Output TypeLetters(KoreanSession& session, std::string_view keys,
+                                  std::string* committed = nullptr,
+                                  bool allow_no_space = true) {
+  KoreanSession::Output output;
+  for (char letter : keys) {
+    const bool shift = letter >= 'A' && letter <= 'Z';
+    const int index = letter - (shift ? 'A' : 'a');
+    output = session.SendKey(Physical(kLetterScans[index], shift), true,
+                             nullptr, false, {}, false, allow_no_space);
+    if (committed) {
+      committed->append(output.commit);
+    } else {
+      EXPECT_TRUE(output.commit.empty());
+    }
+  }
+  return output;
+}
+
+Key Focus(bool left, bool resize = false) {
+  return {.kind = Kind::kBoundary,
+          .shift = resize,
+          .horizontal_arrow = true,
+          .candidate_action =
+              left ? CandidateAction::kPrevious : CandidateAction::kNext};
+}
+
+Key EditSpacing(SpacingEdit edit) {
+  return {.kind = Kind::kBoundary, .spacing_edit = edit};
+}
+
+TEST(KoreanNoSpaceTest, ProposalAndCommitKeys) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  const Key toggle{Kind::kToggleNoSpace};
+  ASSERT_FALSE(session.NoSpaceMode());
+  EXPECT_FALSE(session.NeedsKey(toggle, false));
+  EXPECT_TRUE(session.SendKey(toggle, true).consumed);
+  ASSERT_TRUE(session.NoSpaceMode());
+  constexpr std::string_view kInput = "dhsmfskfTlrkwhgdkdy";
+  const auto output = TypeLetters(session, kInput);
+  using Segment = commands::Preedit::Segment;
+  EXPECT_EQ(output.preedit, "오늘 날씨가 좋아요");
+  ASSERT_TRUE(output.segmented_preedit);
+  ASSERT_EQ(output.segmented_preedit->segment_size(), 3);
+  EXPECT_EQ(output.segmented_preedit->segment(0).value(), "오늘 ");
+  EXPECT_EQ(output.segmented_preedit->segment(1).annotation(),
+            Segment::UNDERLINE);
+  EXPECT_EQ(output.segmented_preedit->segment(2).annotation(),
+            Segment::HIGHLIGHT);
+  EXPECT_EQ(session.SendKey({Kind::kSpace}, true).commit, output.preedit);
+  EXPECT_EQ(session.SendKey({Kind::kSpace}, true).commit, " ");
+  TypeLetters(session, kInput);
+  EXPECT_EQ(session.SendKey({Kind::kEnter}, true).commit, output.preedit);
+  TypeLetters(session, kInput);
+  const auto escaped = session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kCancel},
+      true);
+  EXPECT_TRUE(escaped.consumed);
+  EXPECT_TRUE(escaped.commit.empty());
+  EXPECT_EQ(escaped.preedit, "오늘날씨가좋아요");
+  EXPECT_TRUE(session.IsComposing());
+  EXPECT_EQ(session.SendKey({Kind::kEnter}, true).commit, escaped.preedit);
+  EXPECT_FALSE(session.IsComposing());
+  EXPECT_TRUE(session.NoSpaceMode());
+  EXPECT_TRUE(session.SendKey(toggle, true).consumed);
+  EXPECT_FALSE(session.NoSpaceMode());
+}
+
+TEST(KoreanNoSpaceTest, FocusCaretSplitJoinResizeAndPinnedAppend) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetNoSpaceMode(true);
+  auto result = TypeLetters(session, "rkskekfk");  // 가나다라
+  ASSERT_TRUE(result.segmented_preedit);
+  for (int i = 0; i < result.segmented_preedit->segment_size(); ++i) {
+    session.SendKey(Focus(true), true);
+  }
+  for (int i = 1; i < result.segmented_preedit->segment_size(); ++i) {
+    session.SendKey(EditSpacing(SpacingEdit::kJoin), true);
+  }
+  ASSERT_EQ(session.Preedit(), "가나다라");
+  EXPECT_EQ(session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true)
+                .segmented_preedit->cursor(),
+            3);
+  EXPECT_EQ(session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true)
+                .segmented_preedit->cursor(),
+            2);
+  EXPECT_EQ(session.SendKey(EditSpacing(SpacingEdit::kCaretRight), true)
+                .segmented_preedit->cursor(),
+            3);
+  session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true);
+  EXPECT_EQ(session.SendKey(EditSpacing(SpacingEdit::kSplit), true).preedit,
+            "가나 다라");
+  EXPECT_EQ(session.FocusedNoSpaceReading(), "가나");
+  session.SendKey(Focus(false), true);
+  EXPECT_EQ(session.FocusedNoSpaceReading(), "다라");
+  session.SendKey(Focus(true), true);
+  EXPECT_EQ(session.SendKey(Focus(true, /*resize=*/true), true).preedit,
+            "가 나다라");
+  EXPECT_EQ(session.SendKey(Focus(false, /*resize=*/true), true).preedit,
+            "가나 다라");
+  TypeLetters(session, "akqktk");  // 마바사
+  EXPECT_TRUE(session.Preedit().starts_with("가나 다라"));
+  for (int i = 0; i < 6; ++i) session.SendKey(Focus(true), true);
+  EXPECT_TRUE(session.SendKey(EditSpacing(SpacingEdit::kJoin), true)
+                  .preedit.starts_with("가나다라"));
+  session.SendKey({Kind::kBackspace}, true);
+  EXPECT_TRUE(TypeLetters(session, "k").preedit.starts_with("가나다라"));
+}
+
+TEST(KoreanNoSpaceTest, NoEffectInNormalAndProtectedInput) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  std::string committed;
+  auto normal = TypeLetters(session, "rksk", &committed);
+  EXPECT_EQ(committed, "가");
+  EXPECT_EQ(normal.preedit, "나");
+  EXPECT_FALSE(normal.segmented_preedit);
+  EXPECT_EQ(session.SendKey({Kind::kSpace}, true).commit, "나 ");
+  session.SetNoSpaceMode(true);
+  committed.clear();
+  const auto protected_output =
+      TypeLetters(session, "rksk", &committed, /*allow_no_space=*/false);
+  EXPECT_EQ(committed, "가");
+  EXPECT_EQ(protected_output.preedit, "나");
+  EXPECT_FALSE(protected_output.segmented_preedit);
+  session.SendKey({Kind::kEnter}, true, nullptr, false, {}, false, false);
+  TypeLetters(session, "dhsmfskfTlrkwhgdkdy");
+  const auto transition =
+      session.SendKey({Kind::kEnter}, false, nullptr, false, {}, false, false);
+  EXPECT_EQ(transition.commit, "오늘날씨가좋아요");
+  EXPECT_FALSE(transition.consumed);
+  EXPECT_FALSE(transition.segmented_preedit);
+  EXPECT_TRUE(session.NoSpaceMode());
+}
+
+TEST(KoreanNoSpaceTest, AutoCommitsBoundedStablePrefixes) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetNoSpaceMode(true);
+  constexpr std::string_view kKeys = "dhsmfskfTlrkwhgdkdy";
+  const std::string one = "오늘날씨가좋아요";
+  std::string committed;
+  std::string expected;
+  for (int i = 0; i < 25; ++i) {
+    auto output = TypeLetters(session, kKeys, &committed);
+    expected += one;
+    EXPECT_LE(output.preedit.size(), 4 * KoreanSession::kMaxNoSpaceSyllables);
+    EXPECT_TRUE(output.segmented_preedit);
+  }
+  ASSERT_FALSE(committed.empty());
+  EXPECT_EQ(committed.back(), ' ');
+  committed += session.SendKey({Kind::kEnter}, true).commit;
+  std::erase(committed, ' ');
+  EXPECT_EQ(committed, expected);
+  EXPECT_FALSE(session.IsComposing());
+}
 
 Key Number(uint8_t index) {
   return {.kind = Kind::kPhysical,
@@ -324,6 +485,32 @@ class KoreanHanjaTest : public testing::TestWithTempUserProfile {
   KoreanSession session{KoreanLayout::kDubeolsik};
   KoreanSession::HanjaRequest request{.learn = true};
 };
+
+TEST_F(KoreanHanjaTest, NoSpaceHanjaConvertsOnlyFocusedSegment) {
+  session.SetNoSpaceMode(true);
+  auto output = TypeLetters(session, "gkrrydpeh");  // 학교에도
+  ASSERT_TRUE(output.segmented_preedit);
+  for (int i = 0; i < output.segmented_preedit->segment_size(); ++i) {
+    session.SendKey(Focus(true), true);
+  }
+  for (int i = 1; i < output.segmented_preedit->segment_size(); ++i) {
+    session.SendKey(EditSpacing(SpacingEdit::kJoin), true);
+  }
+  session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true);
+  session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true);
+  session.SendKey(EditSpacing(SpacingEdit::kSplit), true);
+  ASSERT_EQ(session.Preedit(), "학교 에도");
+  const std::string reading = session.FocusedNoSpaceReading();
+  ASSERT_EQ(reading, "학교");
+  EXPECT_TRUE(Open(reading).hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  const std::string candidate = session.candidates()->front().text;
+  const auto committed = session.SendKey({Kind::kEnter}, true);
+  ASSERT_TRUE(committed.hanja_commit);
+  EXPECT_EQ(committed.hanja_commit->original, "학교 에도");
+  EXPECT_EQ(committed.commit, candidate + " 에도");
+  EXPECT_TRUE(session.NoSpaceMode());
+}
 
 TEST_F(KoreanHanjaTest, LiveSyllableOffersAnnotatedHanjaAndCommits) {
   TypeHak();

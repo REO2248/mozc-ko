@@ -64,6 +64,7 @@ mozc_cc_library(
     srcs = [
         "korean_hanja.cc",
         "korean_session.cc",
+        "korean_no_space.cc",
         "korean_suggestions.cc",
         ":korean_prediction_model",
         ":korean_typo_vocabulary",
@@ -91,6 +92,7 @@ mozc_cc_library(
         "//ko_spacing:spacing",
         "//ko_typo:corrector",
         "//ko_typo:keyboard_geometry",
+        "//protocol:commands_cc_proto",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -114,6 +116,12 @@ mozc_cc_test(
         "//testing:mozctest",
         "@rules_cc//cc/runfiles",
     ],
+)
+
+mozc_cc_binary(
+    name = "korean_no_space_benchmark",
+    srcs = ["korean_no_space_benchmark.cc"],
+    deps = [":korean_session"],
 )
 
 mozc_cc_test(

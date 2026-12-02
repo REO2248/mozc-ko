@@ -158,6 +158,7 @@ class TipPrivateContext::InternalState {
   bool korean_input_settings_pending_ = false;
   bool korean_suggestion_settings_pending_ = false;
   bool right_alt_toggles_ = true;
+  std::optional<bool> korean_no_space_pending_;
   bool right_ctrl_converts_ = true;
 };
 
@@ -219,6 +220,10 @@ bool TipPrivateContext::RefreshKoreanConfig(
       old->right_ctrl_converts() != settings.right_ctrl_converts() ||
       old->engine_options().SerializeAsString() !=
           settings.engine_options().SerializeAsString();
+  if (!old || old->no_space_mode() != settings.no_space_mode()) {
+    state_->korean_no_space_pending_ = settings.no_space_mode();
+    state_->korean_input_settings_pending_ = true;
+  }
   state_->korean_state_->CancelSuggestions();
   state_->korean_settings_ = settings;
   state_->korean_suggestion_settings_pending_ = true;
@@ -259,6 +264,10 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
   if (context.session.HasSuggestions()) context.CancelSuggestions();
   context.session.SetInputMethod(ToKoreanLayout(settings.layout()),
                                  settings.engine_options());
+  if (state_->korean_no_space_pending_) {
+    context.session.SetNoSpaceMode(*state_->korean_no_space_pending_);
+    state_->korean_no_space_pending_.reset();
+  }
   state_->korean_input_settings_pending_ = false;
 }
 

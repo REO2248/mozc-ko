@@ -404,4 +404,5 @@ message KoreanConfig {
   optional bool hanja_learning = 14 [default = true];
   // A new token clears each running TIP process's in-memory prediction history.
   optional string clear_history_token = 15;
+  optional bool no_space_mode = 16 [default = false];
 }
