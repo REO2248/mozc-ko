@@ -74,7 +74,7 @@ for the unit reading attested in §10. The supplement carries no gloss.
 | `hanja.bin` | 7,828,164 | 303,496 candidates over 222,709 readings, 2,091 derived aliases over 43 readings, and 7,757 labels over 7,374 ideographs |
 | `symbols.bin` | 4,984 | 988 symbols across 18 consonants |
 
-See the [source manifest and distribution notice](../third_party/libhangul/README.md).
+See the [source manifest and distribution notice](../data/libhangul/README.md).
 When bundling the generated tables in an installer, include the notice from
 `//hanja:data`.
 

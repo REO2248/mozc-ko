@@ -1,8 +1,8 @@
 exports_files(
     [
         "NOTICE",
-        "data/hanja/hanja.txt",
-        "data/hanja/mssymbol.txt",
+        "hanja.txt",
+        "mssymbol.txt",
     ],
     visibility = ["//hanja:__pkg__"],
 )

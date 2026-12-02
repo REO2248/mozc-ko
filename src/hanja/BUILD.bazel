@@ -12,7 +12,7 @@ py_binary(
 mozc_run_build_tool(
     name = "hanja_data",
     args = ["hanja"],
-    srcs = {"--input": ["//third_party/libhangul:data/hanja/hanja.txt"]},
+    srcs = {"--input": ["//data/libhangul:hanja.txt"]},
     outs = {"--output": "hanja.bin"},
     tool = ":build_tables",
 )
@@ -20,7 +20,7 @@ mozc_run_build_tool(
 mozc_run_build_tool(
     name = "symbol_data",
     args = ["symbols"],
-    srcs = {"--input": ["//third_party/libhangul:data/hanja/mssymbol.txt"]},
+    srcs = {"--input": ["//data/libhangul:mssymbol.txt"]},
     outs = {"--output": "symbols.bin"},
     tool = ":build_tables",
 )
@@ -30,7 +30,7 @@ filegroup(
     srcs = [
         ":hanja_data",
         ":symbol_data",
-        "//third_party/libhangul:NOTICE",
+        "//data/libhangul:NOTICE",
     ],
     visibility = ["//visibility:public"],
 )
