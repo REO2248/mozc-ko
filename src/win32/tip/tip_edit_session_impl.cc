@@ -226,8 +226,19 @@ bool ReadHanjaNeighbor(ITfRange* range, TfEditCookie cookie, TfAnchor anchor,
   if (FAILED(move)) {
     return false;
   }
-  return shifted == 0 || (AllowsHanjaAt(adjacent.get(), cookie) &&
-                          ReadHanjaRange(adjacent.get(), cookie, text));
+  if (shifted != 0) {
+    return AllowsHanjaAt(adjacent.get(), cookie) &&
+           ReadHanjaRange(adjacent.get(), cookie, text);
+  }
+  // A region boundary can also stop a shift. Only accept zero movement at
+  // an actual document edge, where there is no neighbor to classify.
+  wil::com_ptr_nothrow<ITfContext> context;
+  wil::com_ptr_nothrow<ITfRange> edge;
+  return SUCCEEDED(range->GetContext(&context)) && context &&
+         SUCCEEDED(anchor == TF_ANCHOR_START
+                       ? context->GetStart(cookie, &edge)
+                       : context->GetEnd(cookie, &edge)) &&
+         SameRange(adjacent.get(), edge.get(), cookie);
 }
 
 bool HasHanjaBoundaries(ITfRange* range, TfEditCookie cookie,
@@ -768,6 +779,34 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
   HRESULT result = S_OK;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  const auto current = GetKoreanState(text_service, context);
+  BOOL own_write = FALSE;
+  if (current && !current->editing &&
+      (FAILED(
+           context->InWriteSession(text_service->GetClientID(), &own_write)) ||
+       !own_write)) {
+    if (const auto recent = current->recent_hangul_range;
+        recent && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                                 recent.get())) {
+      current->ClearRecentHangul();
+    }
+    if (const auto target = current->hanja_range;
+        target && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                                 target.get())) {
+      ++current->input_revision;
+      current->CancelHanja();
+      *update_ui = true;
+    }
+    BOOL selection_changed = FALSE;
+    if ((current->hanja_range ||
+         (current->edit && current->edit->output.hanja_commit)) &&
+        (FAILED(edit_record->GetSelectionStatus(&selection_changed)) ||
+         selection_changed)) {
+      ++current->input_revision;
+      current->CancelHanja();
+      *update_ui = true;
+    }
+  }
   if (TipEditSession::IsFocusedContext(text_service, context))
 #endif
   {
@@ -814,32 +853,6 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
   auto composition = state ? state->composition : nullptr;
   if (state && state->abandoned) {
     return S_OK;
-  }
-  BOOL own_write = FALSE;
-  if (state && !state->editing &&
-      (FAILED(
-           context->InWriteSession(text_service->GetClientID(), &own_write)) ||
-       !own_write)) {
-    if (const auto recent = state->recent_hangul_range;
-        recent && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
-                                                 recent.get())) {
-      state->ClearRecentHangul();
-    }
-    if (const auto target = state->hanja_range;
-        target && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
-                                                 target.get())) {
-      ++state->input_revision;
-      state->CancelHanja();
-      *update_ui = true;
-    }
-    BOOL selection_changed = FALSE;
-    if (state->edit && state->edit->output.hanja_commit &&
-        (FAILED(edit_record->GetSelectionStatus(&selection_changed)) ||
-         selection_changed)) {
-      ++state->input_revision;
-      state->CancelHanja();
-      *update_ui = true;
-    }
   }
   if (state && !state->editing && !state->pending_caret) {
     if (state->session.candidates() && !state->edit) {

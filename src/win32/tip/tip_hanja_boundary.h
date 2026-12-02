@@ -21,7 +21,10 @@ inline bool IsHanjaBoundary(std::wstring_view left, std::wstring_view right) {
   if (high(a) && low(b)) {
     return false;
   }
-  if (high(b) && right.size() >= 2 && low(right[1])) {
+  if (high(b)) {
+    if (right.size() < 2 || !low(right[1])) {
+      return false;
+    }
     b = 0x10000 + ((b - 0xd800) << 10) + (right[1] - 0xdc00);
   }
   if ((b >= 0xfe00 && b <= 0xfe0f) || (b >= 0xe0100 && b <= 0xe01ef) ||
