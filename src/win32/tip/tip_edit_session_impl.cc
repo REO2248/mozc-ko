@@ -46,10 +46,12 @@
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/conversion_mode_util.h"
 #include "win32/base/input_state.h"
 #include "win32/base/string_util.h"
 #include "win32/tip/tip_composition_util.h"
+#include "win32/tip/tip_dll_module.h"
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_input_mode_manager.h"
 #include "win32/tip/tip_private_context.h"
@@ -71,6 +73,28 @@ using ::mozc::commands::Status;
 using CompositionMode = ::mozc::commands::CompositionMode;
 using Segment = ::mozc::commands::Preedit::Segment;
 using Annotation = ::mozc::commands::Preedit::Segment::Annotation;
+
+class KoreanCompositionMouseSink final : public TipComImplements<ITfMouseSink> {
+ public:
+  KoreanCompositionMouseSink(TipTextService* service, ITfContext* context)
+      : service_(service), context_(context) {}
+
+  STDMETHODIMP OnMouseEvent(ULONG edge, ULONG quadrant, DWORD buttons,
+                            BOOL* eaten) override {
+    *eaten = FALSE;
+    if (buttons &
+        (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) {
+      TipEditSession::SubmitAsync(service_, context_);
+    }
+    return S_OK;
+  }
+
+ private:
+  // The private context unadvises the sink before releasing the service or
+  // the context that owns it.
+  TipTextService* service_;
+  ITfContext* context_;
+};
 
 HRESULT SetReadingProperties(ITfContext* context, ITfRange* range,
                              const std::string& reading_string_utf8,
@@ -544,21 +568,45 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     if (FAILED(result)) {
       return result;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    wil::com_ptr_nothrow<ITfRange> caret;
+    result = composition_range->Clone(&caret);
+    if (FAILED(result)) {
+      return result;
+    }
+    result = caret->Collapse(write_cookie, TF_ANCHOR_END);
+    if (FAILED(result)) {
+      return result;
+    }
+    ITfRange* allowed_selection = caret.get();
+#else
+    ITfRange* allowed_selection = composition_range.get();
+#endif
     if (!TipRangeUtil::IsRangeCovered(write_cookie, selected_range.get(),
-                                      composition_range.get())) {
+                                      allowed_selection)) {
       // We enqueue another edit session to sync the composition state between
       // the application and Mozc server because we are already in
       // ITfTextEditSink::OnEndEdit and some operations (e.g.,
       // ITfComposition::EndComposition) result in failure in this edit
       // session.
-      result = TipEditSession::SubmitAsync(text_service, context);
-      if (FAILED(result)) {
-        return result;
+      if (!TipEditSession::SubmitAsync(text_service, context)) {
+        return E_FAIL;
       }
       // Cancels further operations.
       return S_OK;
     }
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (auto* state = text_service->GetPrivateContext(context)) {
+    std::wstring displayed;
+    if (SUCCEEDED(TipRangeUtil::GetText(composition_range.get(), write_cookie,
+                                        &displayed)) &&
+        displayed != Utf8ToWide(state->korean_session().Preedit())) {
+      return TipEditSession::SubmitAsync(text_service, context) ? S_OK : E_FAIL;
+    }
+  }
+#endif
 
   BOOL is_empty = FALSE;
   result = composition_range->IsEmpty(write_cookie, &is_empty);
@@ -576,11 +624,13 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     // the application and Mozc server because we are already in
     // ITfTextEditSink::OnEndEdit and some operations (e.g.,
     // ITfComposition::EndComposition) result in failure in this edit session.
-    result = TipEditSession::CancelCompositionAsync(text_service, context);
-    *update_ui = false;
-    if (FAILED(result)) {
-      return result;
-    }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    return TipEditSession::SubmitAsync(text_service, context) ? S_OK : E_FAIL;
+#else
+    return TipEditSession::CancelCompositionAsync(text_service, context)
+               ? S_OK
+               : E_FAIL;
+#endif
   }
   return S_OK;
 }
@@ -609,6 +659,19 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
   if (context == nullptr) {
     return E_FAIL;
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  // The host owns the text after ending this composition. Drop the engine
+  // state so a later commit cannot insert the same syllable a second time.
+  if (auto* state = text_service->GetPrivateContext(context)) {
+    state->StopTrackingKoreanMouse();
+    state->korean_session().Reset();
+    state->AdvanceKoreanRevision();
+  }
+  return composition ? TipCompositionUtil::ClearDisplayAttributes(
+                           context, composition, write_cookie)
+                     : S_OK;
+#endif
 
   // Clear the display attributes first.
   // TODO(https://github.com/google/mozc/discussions/1388): Revisit here.
@@ -644,6 +707,168 @@ HRESULT TipEditSessionImpl::UpdateContext(TipTextService* text_service,
       DoEditSessionInComposition(text_service, context, write_cookie, output);
   UpdateUI(text_service, context, write_cookie);
   return result;
+}
+
+HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* text_service,
+                                           ITfContext* context,
+                                           TfEditCookie cookie,
+                                           const KoreanSession::Key& key,
+                                           bool active, BOOL* eaten) {
+  auto* state = text_service->GetPrivateContext(context);
+  if (!state) {
+    return S_FALSE;
+  }
+  if (state->korean_submit_pending()) {
+    const HRESULT result = EndKoreanComposition(text_service, context, cookie);
+    if (FAILED(result)) {
+      return result;
+    }
+    state = text_service->GetPrivateContext(context);
+    if (!state) {
+      return S_OK;
+    }
+  }
+  auto composition = TipCompositionUtil::GetComposition(context, cookie);
+  if (!composition) {
+    state->StopTrackingKoreanMouse();
+    state->korean_session().Reset();
+  }
+  KoreanSession next = state->korean_session();
+  const auto output = next.SendKey(key, active);
+  if (key.kind == KoreanSession::Key::Kind::kHanja ||
+      (key.kind == KoreanSession::Key::Kind::kToggle && key.repeat)) {
+    *eaten = TRUE;
+    return S_OK;
+  }
+
+  if (composition) {
+    const HRESULT result = TipCompositionUtil::ClearDisplayAttributes(
+        context, composition.get(), cookie);
+    if (FAILED(result)) {
+      return result;
+    }
+  }
+  if (!output.commit.empty()) {
+    state->StopTrackingKoreanMouse();
+    if (!composition) {
+      composition = CreateComposition(text_service, context, cookie);
+      if (!composition) {
+        return E_FAIL;
+      }
+    }
+    wil::com_ptr_nothrow<ITfRange> range;
+    HRESULT result = composition->GetRange(&range);
+    if (FAILED(result)) {
+      return result;
+    }
+    const std::wstring commit = Utf8ToWide(output.commit);
+    std::wstring displayed;
+    if (FAILED(TipRangeUtil::GetText(range.get(), cookie, &displayed)) ||
+        displayed != commit) {
+      result = range->SetText(cookie, 0, commit.data(), commit.size());
+      if (FAILED(result)) {
+        return result;
+      }
+    }
+    wil::com_ptr_nothrow<ITfRange> caret;
+    result = range->Clone(&caret);
+    if (FAILED(result)) {
+      return result;
+    }
+    result = caret->Collapse(cookie, TF_ANCHOR_END);
+    if (FAILED(result)) {
+      return result;
+    }
+    result =
+        TipRangeUtil::SetSelection(context, cookie, caret.get(), TF_AE_END);
+    if (FAILED(result)) {
+      return result;
+    }
+    // Finish the existing range first. Chromium and the CUAS bridge can
+    // observe its end before a new preedit is started at the caret.
+    result = composition->EndComposition(cookie);
+    if (FAILED(result)) {
+      return result;
+    }
+    composition.reset();
+    // The committed text is already in the host even if starting preedit fails.
+    *eaten = output.consumed;
+    state = text_service->GetPrivateContext(context);
+    if (!state) {
+      return S_OK;
+    }
+    state->korean_session().Reset();
+    state->AdvanceKoreanRevision();
+  }
+  Output preedit;
+  if (!output.preedit.empty()) {
+    const int length = Util::CharsLen(output.preedit);
+    preedit.mutable_preedit()->set_cursor(length);
+    auto* segment = preedit.mutable_preedit()->add_segment();
+    segment->set_value(output.preedit);
+    segment->set_value_length(length);
+    segment->set_annotation(Preedit::Segment::UNDERLINE);
+  }
+  if (output.preedit.empty()) {
+    state->StopTrackingKoreanMouse();
+  }
+  const HRESULT result = UpdateComposition(
+      text_service, context, std::move(composition), cookie, preedit);
+  if (FAILED(result)) {
+    return result;
+  }
+  state = text_service->GetPrivateContext(context);
+  if (!state) {
+    return S_OK;
+  }
+  state->korean_session() = std::move(next);
+  state->AdvanceKoreanRevision();
+  if (!output.preedit.empty()) {
+    auto updated = TipCompositionUtil::GetComposition(context, cookie);
+    wil::com_ptr_nothrow<ITfRange> range;
+    if (updated && SUCCEEDED(updated->GetRange(&range))) {
+      auto sink = MakeComPtr<KoreanCompositionMouseSink>(text_service, context);
+      if (sink) {
+        state->TrackKoreanMouse(context, range.get(), sink.get());
+      }
+    }
+  }
+  *eaten = output.consumed;
+  if (output.toggle) {
+    ITfThreadMgr* manager = text_service->GetThreadManager();
+    TipStatus::SetIMEOpen(manager, text_service->GetClientID(),
+                          !TipStatus::IsOpen(manager));
+  }
+  return S_OK;
+}
+
+HRESULT TipEditSessionImpl::EndKoreanComposition(TipTextService* text_service,
+                                                 ITfContext* context,
+                                                 TfEditCookie cookie) {
+  auto* state = text_service->GetPrivateContext(context);
+  if (!state || !state->korean_session().IsComposing()) {
+    return S_OK;
+  }
+  auto composition = TipCompositionUtil::GetComposition(context, cookie);
+  if (composition) {
+    HRESULT result = TipCompositionUtil::ClearDisplayAttributes(
+        context, composition.get(), cookie);
+    if (FAILED(result)) {
+      return result;
+    }
+    // Built-in layouts commit the same text they display. Keep the user's
+    // selection and leave the text in place, including on a focus change.
+    state->StopTrackingKoreanMouse();
+    result = composition->EndComposition(cookie);
+    if (FAILED(result)) {
+      return result;
+    }
+  }
+  if (auto* current = text_service->GetPrivateContext(context)) {
+    current->korean_session().Reset();
+    current->AdvanceKoreanRevision();
+  }
+  return S_OK;
 }
 
 void TipEditSessionImpl::UpdateUI(TipTextService* text_service,

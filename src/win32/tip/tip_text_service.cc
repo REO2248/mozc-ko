@@ -150,7 +150,7 @@ constexpr GUID kTipFunctionProvider = {
 
 constexpr char kHelpUrl[] = "https://github.com/google/mozc";
 constexpr wchar_t kTaskWindowClassName[] =
-    L"Mozc Immersive Task Message Window";
+    L"MozcKo Immersive Task Message Window";
 
 // {F16B7D92-84B0-4AC6-A35B-06EA77180A18}
 constexpr GUID kTipPreservedKey_Kanji = {
@@ -173,12 +173,12 @@ constexpr GUID kTipPreservedKey_Romaji = {
     0x4aba,
     {0xb0, 0x38, 0xf3, 0xde, 0xae, 0x53, 0x2f, 0x91}};
 
-// {ECFB2528-E7D2-4CA0-BBE4-32FE08C148F4}
+// {E44B079B-DEBB-427A-953F-906406A4318C}
 constexpr GUID kTipFunctionProvider = {
-    0xecfb2528,
-    0xe7d2,
-    0x4ca0,
-    {0xbb, 0xe4, 0x32, 0xfe, 0x8, 0xc1, 0x48, 0xf4}};
+    0xe44b079b,
+    0xdebb,
+    0x427a,
+    {0x95, 0x3f, 0x90, 0x64, 0x06, 0xa4, 0x31, 0x8c}};
 
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
@@ -713,6 +713,11 @@ class TipTextServiceImpl
   }
   STDMETHODIMP OnSetFocus(ITfDocumentMgr* focused,
                           ITfDocumentMgr* previous) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (previous && previous != focused) {
+      SubmitDocumentComposition(previous);
+    }
+#endif
     GetThreadContext()->IncrementFocusRevision();
     OnDocumentMgrChanged(focused);
     return S_OK;
@@ -754,6 +759,9 @@ class TipTextServiceImpl
     return S_OK;
   }
   STDMETHODIMP OnKillThreadFocus() override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    SubmitFocusedComposition();
+#endif
     // See the comment in OnSetThreadFocus().
     TipUiHandler::OnFocusChange(this, nullptr);
     return S_OK;
@@ -774,7 +782,14 @@ class TipTextServiceImpl
   }
 
   // ITfKeyEventSink
-  STDMETHODIMP OnSetFocus(BOOL foreground) override { return S_OK; }
+  STDMETHODIMP OnSetFocus(BOOL foreground) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (!foreground) {
+      SubmitFocusedComposition();
+    }
+#endif
+    return S_OK;
+  }
   STDMETHODIMP OnTestKeyDown(ITfContext* context, WPARAM wparam, LPARAM lparam,
                              BOOL* eaten) override {
     BOOL dummy_eaten = FALSE;
@@ -852,6 +867,9 @@ class TipTextServiceImpl
     return (*name != nullptr) ? S_OK : E_FAIL;
   }
   STDMETHODIMP Show(HWND parent, LANGID langid, REFGUID profile) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    return E_NOTIMPL;
+#endif
     return SpawnTool("config_dialog");
   }
 
@@ -875,6 +893,10 @@ class TipTextServiceImpl
     if (unknown == nullptr) {
       return E_INVALIDARG;
     }
+    *unknown = nullptr;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    return E_NOINTERFACE;
+#endif
     if (::IsEqualGUID(IID_ITfFnReconversion, iid)) {
       *unknown = MakeComPtr<TipReconvertFunction>(this).detach();
     } else if (::IsEqualGUID(TipPreferredTouchKeyboard::GetIID(), iid)) {
@@ -924,6 +946,12 @@ class TipTextServiceImpl
     }
   }
   STDMETHODIMP OnItemClick(const wchar_t* description) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    const bool korean_open = TipStatus::IsOpen(thread_mgr_.get());
+    return TipStatus::SetIMEOpen(thread_mgr_.get(), client_id_, !korean_open)
+               ? S_OK
+               : E_FAIL;
+#endif
     // Change input mode to be consistent with MSIME 2012 on Windows 8.
     const bool open =
         thread_context_->GetInputModeManager()->GetEffectiveOpenClose();
@@ -1012,6 +1040,20 @@ class TipTextServiceImpl
     TipUiHandler::OnDocumentMgrChanged(this, document_mgr);
     TipEditSession::OnSetFocusAsync(this, document_mgr);
     return S_OK;
+  }
+
+  void SubmitDocumentComposition(ITfDocumentMgr* document) {
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (SUCCEEDED(document->GetTop(&context)) && context) {
+      TipEditSession::SubmitAsync(this, context.get());
+    }
+  }
+
+  void SubmitFocusedComposition() {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document;
+    if (thread_mgr_ && SUCCEEDED(thread_mgr_->GetFocus(&document)) && document) {
+      SubmitDocumentComposition(document.get());
+    }
   }
 
   void EnsurePrivateContextExists(ITfContext* context) {
@@ -1206,6 +1248,9 @@ class TipTextServiceImpl
   }
 
   HRESULT InitPreservedKey() {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    return S_OK;
+#endif
     HRESULT result = S_OK;
 
     // Retrieve the keyboard-stroke manager from the thread manager, and
@@ -1229,6 +1274,9 @@ class TipTextServiceImpl
   }
 
   HRESULT UninitPreservedKey() {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    return S_OK;
+#endif
     HRESULT result = S_OK;
 
     if (thread_mgr_ == nullptr) {

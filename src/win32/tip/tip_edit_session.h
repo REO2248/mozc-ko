@@ -37,6 +37,7 @@
 #include <string_view>
 
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/tip/tip_text_service.h"
 
 namespace mozc {
@@ -46,6 +47,9 @@ namespace tsf {
 // Utility functions to begin edit session for various purposes.
 class TipEditSession {
  public:
+  static HRESULT OnKoreanKey(TipTextService* text_service, ITfContext* context,
+                             const KoreanSession::Key& key, bool active,
+                             BOOL* eaten);
   TipEditSession() = delete;
   TipEditSession(const TipEditSession&) = delete;
   TipEditSession& operator=(const TipEditSession&) = delete;

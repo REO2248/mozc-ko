@@ -100,6 +100,7 @@ HRESULT TipLangBar::InitLangBar(TipLangBarCallback* text_service) {
     constexpr TipLangBarMenuItem kInputMenu[] = {
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kHiragana,
          IDS_HIRAGANA, IDI_HIRAGANA},
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kFullKatakana,
          IDS_FULL_KATAKANA, IDI_FULL_KATAKANA},
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kFullAlphanumeric,
@@ -120,6 +121,10 @@ HRESULT TipLangBar::InitLangBar(TipLangBarCallback* text_service) {
         {kTipLangBarItemTypeSeparator, 0, 0, 0},
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kAbout, IDS_ABOUT, 0},
         {kTipLangBarItemTypeDefault, TipLangBarCallback::kHelp, IDS_HELP, 0},
+#else
+        {kTipLangBarItemTypeDefault, TipLangBarCallback::kDirect, IDS_DIRECT,
+         IDI_DIRECT},
+#endif
     };
 
     auto input_mode_menu = MakeComPtr<TipLangBarButton>(text_service);
@@ -159,6 +164,10 @@ HRESULT TipLangBar::UninitLangBar() {
 }
 
 HRESULT TipLangBar::UpdateMenu(bool enabled, uint32_t composition_mode) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  composition_mode = composition_mode == commands::DIRECT ? commands::DIRECT
+                                                          : commands::HIRAGANA;
+#endif
   const UINT menu_id = GetItemId(composition_mode);
   input_mode_button_for_win8_->SelectMenuItem(menu_id);
   input_mode_button_for_win8_->SetEnabled(enabled);

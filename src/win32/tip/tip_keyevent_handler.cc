@@ -42,6 +42,7 @@
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/conversion_mode_util.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -64,6 +65,97 @@ namespace {
 using ::mozc::commands::CompositionMode;
 using ::mozc::commands::Context;
 using ::mozc::commands::SessionCommand;
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
+                                bool right_alt_toggles) {
+  using Kind = KoreanSession::Key::Kind;
+  const UINT vk = LOWORD(wparam);
+  const auto flags = static_cast<uint32_t>(lparam);
+  const auto scan_code = static_cast<uint8_t>(flags >> 16);
+  const bool extended = (flags & (1u << 24)) != 0;
+  const bool repeat = (flags & (1u << 30)) != 0;
+  const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
+  if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
+    return {.kind = Kind::kToggle, .repeat = repeat};
+  }
+  if (vk == VK_HANJA) {
+    return {.kind = Kind::kHanja};
+  }
+  switch (vk) {
+    case VK_SHIFT:
+    case VK_CONTROL:
+    case VK_MENU:
+    case VK_LSHIFT:
+    case VK_RSHIFT:
+    case VK_LCONTROL:
+    case VK_RCONTROL:
+    case VK_LMENU:
+    case VK_RMENU:
+    case VK_LWIN:
+    case VK_RWIN:
+    case VK_CAPITAL:
+    case VK_NUMLOCK:
+    case VK_SCROLL:
+      return {.kind = Kind::kModifier};
+  }
+  const bool shortcut = control || (::GetKeyState(VK_MENU) & 0x8000) != 0 ||
+                        (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+                        (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  if (shortcut) {
+    return {.kind = Kind::kBoundary};
+  }
+  switch (vk) {
+    case VK_BACK:
+      return {.kind = Kind::kBackspace};
+    case VK_SPACE:
+      return {.kind = Kind::kSpace};
+    case VK_RETURN:
+      return {.kind = Kind::kEnter};
+    case VK_LEFT:
+    case VK_RIGHT:
+    case VK_UP:
+    case VK_DOWN:
+    case VK_HOME:
+    case VK_END:
+    case VK_PRIOR:
+    case VK_NEXT:
+    case VK_INSERT:
+    case VK_DELETE:
+    case VK_PACKET:
+      return {.kind = Kind::kBoundary};
+  }
+  return {.kind = Kind::kPhysical,
+          .scan_code = scan_code,
+          .extended = extended,
+          .shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0,
+          .repeat = repeat};
+}
+
+HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
+                        bool is_key_down, WPARAM wparam, LPARAM lparam,
+                        bool test, BOOL* eaten) {
+  *eaten = FALSE;
+  auto* state = text_service->GetPrivateContext(context);
+  if (!is_key_down || !state || TipStatus::IsDisabledContext(context) ||
+      TipStatus::IsEmptyContext(context)) {
+    return S_OK;
+  }
+  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles());
+  const bool active = text_service->GetThreadContext()
+                          ->GetInputModeManager()
+                          ->GetEffectiveOpenClose();
+  if (!state->korean_session().NeedsKey(key, active)) {
+    return S_OK;
+  }
+  if (test) {
+    *eaten = TRUE;
+    return S_OK;
+  }
+  return TipEditSession::OnKoreanKey(text_service, context, key, active, eaten);
+}
+#endif
 
 // Defined in the following white paper.
 // http://msdn.microsoft.com/en-us/library/windows/apps/hh967425.aspx
@@ -155,6 +247,10 @@ void FillMozcContextCommon(TipTextService* text_service, ITfContext* context,
 
 HRESULT OnTestKey(TipTextService* text_service, ITfContext* context,
                   bool is_key_down, WPARAM wparam, LPARAM lparam, BOOL* eaten) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  return HandleKoreanKey(text_service, context, is_key_down, wparam, lparam,
+                         /*test=*/true, eaten);
+#endif
   DCHECK(text_service);
   DCHECK(eaten);
   TipPrivateContext* private_context = text_service->GetPrivateContext(context);
@@ -294,6 +390,10 @@ void FillMozcContextForOnKey(TipTextService* text_service, ITfContext* context,
 
 HRESULT OnKey(TipTextService* text_service, ITfContext* context,
               bool is_key_down, WPARAM wparam, LPARAM lparam, BOOL* eaten) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  return HandleKoreanKey(text_service, context, is_key_down, wparam, lparam,
+                         /*test=*/false, eaten);
+#endif
   DCHECK(text_service);
   DCHECK(eaten);
   TipPrivateContext* private_context = text_service->GetPrivateContext(context);

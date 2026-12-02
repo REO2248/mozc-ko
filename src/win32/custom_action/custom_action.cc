@@ -325,8 +325,10 @@ UINT __stdcall EnableTipProfile(MSIHANDLE msi_handle) {
     return ERROR_SUCCESS;
   }
 
-  // 0x0411 == MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN)
-  const auto desc = ::mozc::win32::StrCatW(L"0x0411:", clsid, profile_id);
+  wchar_t language[8];
+  swprintf_s(language, L"0x%04X:",
+             static_cast<unsigned int>(::mozc::win32::TsfProfile::GetLangId()));
+  const auto desc = ::mozc::win32::StrCatW(language, clsid, profile_id);
 
   // Do not care about errors.
   ::InstallLayoutOrTip(desc.c_str(), 0);

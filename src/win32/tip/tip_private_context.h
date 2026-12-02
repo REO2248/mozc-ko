@@ -30,12 +30,15 @@
 #ifndef MOZC_WIN32_TIP_TIP_PRIVATE_CONTEXT_H_
 #define MOZC_WIN32_TIP_TIP_PRIVATE_CONTEXT_H_
 
+#include <msctf.h>
 #include <windows.h>
 
+#include <cstdint>
 #include <memory>
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -61,6 +64,16 @@ class TipPrivateContext {
   SurrogatePairObserver* GetSurrogatePairObserver();
   TipUiElementManager* GetUiElementManager();
   VKBackBasedDeleter* GetDeleter();
+
+  KoreanSession& korean_session();
+  bool right_alt_toggles() const;
+  uint64_t korean_revision() const;
+  void AdvanceKoreanRevision();
+  bool korean_submit_pending() const;
+  void set_korean_submit_pending(bool pending);
+  void TrackKoreanMouse(ITfContext* context, ITfRange* range,
+                        ITfMouseSink* sink);
+  void StopTrackingKoreanMouse();
 
   const commands::Output& last_output() const;
   commands::Output* mutable_last_output();

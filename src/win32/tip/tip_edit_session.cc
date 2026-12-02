@@ -46,6 +46,7 @@
 #include "client/client_interface.h"
 #include "protocol/candidate_window.pb.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/conversion_mode_util.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -74,6 +75,48 @@ using Candidate = ::mozc::commands::CandidateWindow_Candidate;
 using CompositionMode = ::mozc::commands::CompositionMode;
 using SpecialKey = ::mozc::commands::KeyEvent_SpecialKey;
 using CommandType = ::mozc::commands::SessionCommand::CommandType;
+
+class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
+ public:
+  KoreanKeyEditSession(TipTextService* service, ITfContext* context,
+                       KoreanSession::Key key, bool active)
+      : service_(service), context_(context), key_(key), active_(active) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    return TipEditSessionImpl::ApplyKoreanKey(service_.get(), context_.get(),
+                                              cookie, key_, active_, &eaten_);
+  }
+  BOOL eaten() const { return eaten_; }
+
+ private:
+  wil::com_ptr_nothrow<TipTextService> service_;
+  wil::com_ptr_nothrow<ITfContext> context_;
+  KoreanSession::Key key_;
+  bool active_;
+  BOOL eaten_ = FALSE;
+};
+
+class EndKoreanCompositionEditSession final
+    : public TipComImplements<ITfEditSession> {
+ public:
+  EndKoreanCompositionEditSession(TipTextService* service, ITfContext* context,
+                                  uint64_t revision)
+      : service_(service), context_(context), revision_(revision) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    const auto* state = service_->GetPrivateContext(context_.get());
+    if (!state || state->korean_revision() != revision_) {
+      return S_OK;
+    }
+    return TipEditSessionImpl::EndKoreanComposition(service_.get(),
+                                                    context_.get(), cookie);
+  }
+
+ private:
+  wil::com_ptr_nothrow<TipTextService> service_;
+  wil::com_ptr_nothrow<ITfContext> context_;
+  uint64_t revision_;
+};
 
 // This class is an implementation class for the ITfEditSession classes, which
 // is an observer for exclusively updating the text store of a TSF thread
@@ -617,6 +660,23 @@ class AsyncSetTextEditSessionImpl final
 
 }  // namespace
 
+HRESULT TipEditSession::OnKoreanKey(TipTextService* text_service,
+                                    ITfContext* context,
+                                    const KoreanSession::Key& key, bool active,
+                                    BOOL* eaten) {
+  auto edit =
+      MakeComPtr<KoreanKeyEditSession>(text_service, context, key, active);
+  if (!edit) {
+    return E_OUTOFMEMORY;
+  }
+  HRESULT edit_result = E_FAIL;
+  const HRESULT result =
+      context->RequestEditSession(text_service->GetClientID(), edit.get(),
+                                  TF_ES_SYNC | TF_ES_READWRITE, &edit_result);
+  *eaten = edit->eaten();
+  return FAILED(result) ? result : edit_result;
+}
+
 bool TipEditSession::OnOutputReceivedSync(TipTextService* text_service,
                                           ITfContext* context,
                                           Output new_output) {
@@ -644,7 +704,7 @@ bool TipEditSession::OnSetFocusAsync(TipTextService* text_service,
   }
 
   wil::com_ptr_nothrow<ITfContext> context;
-  if (FAILED(document_manager->GetBase(&context))) {
+  if (FAILED(document_manager->GetTop(&context))) {
     return false;
   }
 
@@ -706,12 +766,16 @@ bool TipEditSession::OnOpenCloseChangedAsync(TipTextService* text_service) {
   }
 
   wil::com_ptr_nothrow<ITfContext> context;
-  if (FAILED(document_manager->GetBase(&context))) {
+  if (FAILED(document_manager->GetTop(&context))) {
     return false;
   }
-  return OnUpdateOnOffModeAsync(
-      text_service, context.get(),
-      TipStatus::IsOpen(text_service->GetThreadManager()));
+  const bool open = TipStatus::IsOpen(text_service->GetThreadManager());
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (!open) {
+    SubmitAsync(text_service, context.get());
+  }
+#endif
+  return OnUpdateOnOffModeAsync(text_service, context.get(), open);
 }
 
 bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
@@ -751,9 +815,31 @@ bool TipEditSession::SubmitAsync(TipTextService* text_service,
     return false;
   }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (!private_context->korean_session().IsComposing() ||
+      private_context->korean_submit_pending()) {
+    return true;
+  }
+  auto edit = MakeComPtr<EndKoreanCompositionEditSession>(
+      text_service, context, private_context->korean_revision());
+  if (!edit) {
+    return false;
+  }
+  private_context->set_korean_submit_pending(true);
+  HRESULT edit_result = E_FAIL;
+  const HRESULT result =
+      context->RequestEditSession(text_service->GetClientID(), edit.get(),
+                                  TF_ES_ASYNC | TF_ES_READWRITE, &edit_result);
+  if (FAILED(result) || FAILED(edit_result)) {
+    private_context->set_korean_submit_pending(false);
+    return false;
+  }
+  return true;
+#else
   SessionCommand session_command;
   session_command.set_type(SessionCommand::SUBMIT);
   return OnSessionCommandAsync(text_service, context, session_command);
+#endif
 }
 
 bool TipEditSession::CancelCompositionAsync(TipTextService* text_service,
@@ -855,6 +941,11 @@ bool TipEditSession::SwitchInputModeAsync(TipTextService* text_service,
   if (thread_mgr == nullptr) {
     return false;
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  return TipStatus::SetIMEOpen(thread_mgr, text_service->GetClientID(),
+                               mode != commands::DIRECT);
+#endif
 
   wil::com_ptr_nothrow<ITfDocumentMgr> document;
   if (FAILED(thread_mgr->GetFocus(&document))) {
