@@ -1,0 +1,24 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+#
+# Not a real layout: 두벌식 plus 아래아 on Shift+K, to show that slots carry
+# old Hangul jamo and that output falls back to conjoining jamo.
+
+id: "old-hangul-demo"
+base: "dubeolsik"
+automaton: "old-hangul-demo"
+
+key { key: "Shift+KeyK" jamo: "VU+119E" }  # ㆍ
+
+test { name: "ᄒᆞᆫ"
+       keys: "g K s Space"
+       expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+119E,Tㄴ} → {Lㅎ,VU+119E,Tㄴ}｜–｜pass" }
+test { name: "ᄋᆢ and backspace"
+       keys: "d K K BS"
+       expect: "–｜ㅇ → –｜{Lㅇ,VU+119E} → –｜{Lㅇ,VU+11A2} → –｜{Lㅇ,VU+119E}" }
+test { name: "lone old medial uses a filler"
+       keys: "K"
+       expect: "–｜{VU+119E}" }
+test { name: "final moves off an old-Hangul syllable"
+       keys: "g K s K"
+       expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+119E,Tㄴ} → {Lㅎ,VU+119E}｜{Lㄴ,VU+119E}" }
