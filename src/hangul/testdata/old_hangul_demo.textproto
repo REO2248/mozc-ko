@@ -7,7 +7,7 @@
 id: "old-hangul-demo"
 base: "dubeolsik"
 
-key { key: "K" jamo: "VU+119E" }  # ㆍ
+key { key: "Shift+KeyK" jamo: "VU+119E" }  # ㆍ
 combine { a: "VU+119E" b: "VU+119E" result: "VU+11A2" }  # ㆍ+ㆍ -> ᆢ
 
 test { name: "ᄒᆞᆫ"

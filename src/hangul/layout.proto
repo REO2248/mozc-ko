@@ -55,8 +55,9 @@ message Layout {
   repeated TestCase test = 8;
 }
 
-// What a key produces. A key is the character the key produces on US QWERTY
-// ("r", "R", ";", ":"), i.e. Shift is part of the key.
+// What a key produces. A key is a physical position named by W3C UI Events
+// KeyboardEvent.code, optionally with modifiers: "KeyR", "Shift+KeyR",
+// "Semicolon", "IntlRo", "AltGr+Digit1".
 message Key {
   optional string key = 1;
   // Shorthand for a single unconditional `case`. Exactly one of jamo / text /
@@ -82,6 +83,8 @@ message Combine {
   optional string b = 2;
   optional string result = 3;
   optional string when = 4;  // optional condition on the state before b
+  // Only active when the double_stroke option is on (연타: ㄱ ㄱ -> ㄲ).
+  optional bool double_stroke = 5;
 }
 
 // When a final typed as one jamo has to move to the next syllable
@@ -93,6 +96,9 @@ message Split {
   optional string move = 3;  // L
 }
 
+// Behaviour switches. A layout's `options` are its defaults; the user's
+// settings (the same message, passed to the Engine) override the fields they
+// set. Unset bools are false, unset enums take the first real value.
 message Options {
   enum Order {
     ORDER_UNSPECIFIED = 0;
@@ -115,11 +121,26 @@ message Options {
     CONJOINING = 2;
   }
   optional IsolatedJamo isolated_jamo = 3;
+
+  // 연타: enable combine rules marked `double_stroke` (e.g. ㄱ ㄱ -> ㄲ).
+  optional bool double_stroke = 4;
+  // Shared consonants that cannot start a syllable together combine into a
+  // final with no initial (ㄱ ㅅ -> ㄳ). Only for "C" keys; fixed-role keys
+  // never change role.
+  optional bool non_choseong_combine = 5;
+  // A shared consonant after a lone medial becomes its final (ㅏ ㄴ ->
+  // {Vㅏ,Tㄴ}) instead of committing the medial and starting a syllable.
+  optional bool lone_vowel_takes_final = 6;
+  // Backspace deletes the whole syllable under composition (Gulja) instead
+  // of undoing one keystroke (Jaso).
+  optional bool backspace_by_syllable = 7;
 }
 
 message TestCase {
   optional string name = 1;
-  // Space separated keys. Special keys: Space, BS (Backspace), Flush,
+  // Space separated keys: a KeyboardEvent.code name ("KeyR", "Shift+KeyR",
+  // "IntlRo") or, as a shorthand, the single character the key types on US
+  // QWERTY ("r", "R", ";"). Special keys: Space, BS (Backspace), Flush,
   // Reset, DelSyl (delete the whole syllable). A printable key the engine
   // does not consume is appended to that step's commit, as the host would
   // insert it after the engine's commit.
@@ -127,4 +148,6 @@ message TestCase {
   // One step per key, separated by "→": "commit｜preedit". "–" is empty,
   // "␠" a space, "{Lㅎ,Tㄴ}" an incomplete syllable written by role.
   optional string expect = 3;
+  // User settings to apply on top of the layout's options for this case.
+  optional Options options = 4;
 }

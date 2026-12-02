@@ -33,6 +33,7 @@
 #ifndef MOZC_HANGUL_LAYOUT_H_
 #define MOZC_HANGUL_LAYOUT_H_
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -45,6 +46,7 @@
 #include "absl/status/statusor.h"
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.pb.h"
 
 namespace mozc::hangul {
@@ -60,7 +62,13 @@ struct CombineRule {
   Condition when;
   char32_t result = 0;
   bool unconditional = true;
+  bool double_stroke = false;  // active only with Options.double_stroke
 };
+
+// Key of CompiledLayout::keys: CodeIndex(code) and modifiers.
+inline uint32_t PackKey(int code_index, uint8_t modifiers) {
+  return static_cast<uint32_t>(code_index) << 8 | modifiers;
+}
 
 struct SplitRule {
   char32_t keep = 0;  // T
@@ -70,13 +78,12 @@ struct SplitRule {
 struct CompiledLayout {
   std::string id;
   std::string name;
-  absl::flat_hash_map<char32_t, std::vector<KeyOutput>> keys;
+  absl::flat_hash_map<uint32_t, std::vector<KeyOutput>> keys;  // PackKey()
   absl::flat_hash_map<std::pair<char32_t, char32_t>, std::vector<CombineRule>>
       combine;
   absl::flat_hash_map<char32_t, SplitRule> split;
-  Options::Order order = Options::STRICT;
-  bool move_final = false;
-  Options::IsolatedJamo isolated_jamo = Options::COMPAT;
+  // Defaults for the behaviour switches; Engine merges user settings on top.
+  Options options;
   // Test cases of this file only (inherited ones are run on their own file).
   std::vector<TestCase> tests;
 };

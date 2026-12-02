@@ -45,6 +45,7 @@
 
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.h"
 
 namespace mozc::hangul {
@@ -61,10 +62,20 @@ struct Result {
 
 class Engine {
  public:
-  explicit Engine(std::shared_ptr<const CompiledLayout> layout);
+  // `user_options` override the layout's default options (fields set there
+  // win).
+  explicit Engine(std::shared_ptr<const CompiledLayout> layout,
+                  const Options& user_options = Options());
 
-  // `key` is the character the key produces on US QWERTY (Shift applied).
-  Result ProcessKey(char32_t key);
+  // Replaces the user settings; takes effect from the next event and keeps
+  // the composition.
+  void SetOptions(const Options& user_options);
+  // Layout defaults merged with the user settings.
+  const Options& options() const { return options_; }
+
+  // A physical key (KeyboardEvent.code + modifiers). Caps Lock, Ctrl/Alt
+  // shortcuts and IME keys are the host's business.
+  Result ProcessKey(const KeyStroke& key);
   // Undoes the last keystroke of the current syllable. Not consumed when
   // nothing is being composed.
   Result Backspace();
@@ -83,7 +94,9 @@ class Engine {
   struct Part {
     char32_t jamo = 0;         // as entered
     char32_t value_after = 0;  // slot value once this part was added
-    char32_t initial = 0;      // L form if this final may move (0: none)
+    // The same key's jamo in the other role: the L form of a final (so it
+    // can move to the next syllable) or the T form of an initial. 0: none.
+    char32_t alt = 0;
     int seq = 0;               // entry order within the engine
   };
   struct Slot {
@@ -97,16 +110,18 @@ class Engine {
     ConditionInput AsInput() const;
   };
 
-  bool TryPlace(Syllable* s, Role role, char32_t jamo, char32_t initial);
+  bool TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt);
+  bool TryNonChoseongCombine(const JamoSpec& spec);
   bool TryMoveFinal(char32_t vowel, std::string* commit);
   void ApplyJamo(const JamoSpec& spec, std::string* commit);
-  void StartNew(Role role, char32_t jamo, char32_t initial,
+  void StartNew(Role role, char32_t jamo, char32_t alt,
                 std::string* commit);
   std::string Render(const Syllable& s) const;
   static Syllable WithoutLatest(const Syllable& s);
   void RebuildHistory();
 
   std::shared_ptr<const CompiledLayout> layout_;
+  Options options_;
   Syllable cur_;
   // States before each keystroke of the current syllable, oldest first.
   std::vector<Syllable> history_;

@@ -44,6 +44,7 @@
 #include "absl/strings/strip.h"
 #include "hangul/engine.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.h"
 
 namespace mozc::hangul {
@@ -111,13 +112,13 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
     return absl::StrCat(name, ": ", keys.size(), " keys but ", steps.size(),
                         " expected steps");
   }
-  Engine engine(layout);
+  Engine engine(layout, test.options());
   std::vector<std::string> actual, expected;
   bool ok = true;
   for (size_t i = 0; i < keys.size(); ++i) {
     const std::string_view k = keys[i];
     Result r;
-    std::optional<char32_t> typed;
+    std::optional<KeyStroke> typed;
     if (k == "BS" || k == "Backspace") {
       r = engine.Backspace();
     } else if (k == "Flush") {
@@ -128,16 +129,22 @@ std::string RunTestCase(std::shared_ptr<const CompiledLayout> layout,
     } else if (k == "DelSyl") {
       r = engine.DeleteSyllable();
     } else {
-      std::optional<std::u32string> u =
-          k == "Space" ? std::u32string(U" ") : DecodeUtf8(k);
-      if (!u.has_value() || u->size() != 1) {
+      // A code name, or one character as the US QWERTY legend shorthand.
+      typed = ParseKeyName(k);
+      if (const std::optional<std::u32string> u = DecodeUtf8(k);
+          !typed.has_value() && u.has_value() && u->size() == 1) {
+        typed = FromUsChar((*u)[0]);
+      }
+      if (!typed.has_value()) {
         return absl::StrCat(name, ": bad key \"", k, "\"");
       }
-      typed = (*u)[0];
       r = engine.ProcessKey(*typed);
     }
     if (!r.consumed && typed.has_value()) {
-      AppendUtf8(*typed, &r.commit);  // the host types the key itself
+      // The host types the key itself (US QWERTY output, for the record).
+      if (const std::optional<char32_t> c = UsChar(*typed)) {
+        AppendUtf8(*c, &r.commit);
+      }
     }
     const std::vector<std::string_view> sides =
         absl::StrSplit(steps[i], kBar);

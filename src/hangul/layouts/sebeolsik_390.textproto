@@ -15,80 +15,80 @@ options {
 }
 
 # --- Number row ------------------------------------------------------------
-key { key: "1" jamo: "Tㅎ" }
-key { key: "2" jamo: "Tㅆ" }
-key { key: "3" jamo: "Tㅂ" }
-key { key: "4" jamo: "Vㅛ" }
-key { key: "5" jamo: "Vㅠ" }
-key { key: "6" jamo: "Vㅑ" }
-key { key: "7" jamo: "Vㅖ" }
-key { key: "8" jamo: "Vㅢ" }
-key { key: "9" jamo: "Vㅜ" }  # right-hand ㅜ for ㅝ ㅞ ㅟ
-key { key: "0" jamo: "Lㅋ" }
-key { key: "!" jamo: "Tㅈ" }
+key { key: "Digit1" jamo: "Tㅎ" }
+key { key: "Digit2" jamo: "Tㅆ" }
+key { key: "Digit3" jamo: "Tㅂ" }
+key { key: "Digit4" jamo: "Vㅛ" }
+key { key: "Digit5" jamo: "Vㅠ" }
+key { key: "Digit6" jamo: "Vㅑ" }
+key { key: "Digit7" jamo: "Vㅖ" }
+key { key: "Digit8" jamo: "Vㅢ" }
+key { key: "Digit9" jamo: "Vㅜ" }  # right-hand ㅜ for ㅝ ㅞ ㅟ
+key { key: "Digit0" jamo: "Lㅋ" }
+key { key: "Shift+Digit1" jamo: "Tㅈ" }
 
 # --- Top row ---------------------------------------------------------------
-key { key: "q" jamo: "Tㅅ" }
-key { key: "w" jamo: "Tㄹ" }
-key { key: "e" jamo: "Vㅕ" }
-key { key: "r" jamo: "Vㅐ" }
-key { key: "t" jamo: "Vㅓ" }
-key { key: "y" jamo: "Lㄹ" }
-key { key: "u" jamo: "Lㄷ" }
-key { key: "i" jamo: "Lㅁ" }
-key { key: "o" jamo: "Lㅊ" }
-key { key: "p" jamo: "Lㅍ" }
-key { key: "Q" jamo: "Tㅍ" }
-key { key: "W" jamo: "Tㅌ" }
-key { key: "E" jamo: "Tㅋ" }
-key { key: "R" jamo: "Vㅒ" }
-key { key: "T" text: ";" }
-key { key: "Y" text: "<" }
-key { key: "U" text: "7" }
-key { key: "I" text: "8" }
-key { key: "O" text: "9" }
-key { key: "P" text: ">" }
+key { key: "KeyQ" jamo: "Tㅅ" }
+key { key: "KeyW" jamo: "Tㄹ" }
+key { key: "KeyE" jamo: "Vㅕ" }
+key { key: "KeyR" jamo: "Vㅐ" }
+key { key: "KeyT" jamo: "Vㅓ" }
+key { key: "KeyY" jamo: "Lㄹ" }
+key { key: "KeyU" jamo: "Lㄷ" }
+key { key: "KeyI" jamo: "Lㅁ" }
+key { key: "KeyO" jamo: "Lㅊ" }
+key { key: "KeyP" jamo: "Lㅍ" }
+key { key: "Shift+KeyQ" jamo: "Tㅍ" }
+key { key: "Shift+KeyW" jamo: "Tㅌ" }
+key { key: "Shift+KeyE" jamo: "Tㅋ" }
+key { key: "Shift+KeyR" jamo: "Vㅒ" }
+key { key: "Shift+KeyT" text: ";" }
+key { key: "Shift+KeyY" text: "<" }
+key { key: "Shift+KeyU" text: "7" }
+key { key: "Shift+KeyI" text: "8" }
+key { key: "Shift+KeyO" text: "9" }
+key { key: "Shift+KeyP" text: ">" }
 
 # --- Home row --------------------------------------------------------------
-key { key: "a" jamo: "Tㅇ" }
-key { key: "s" jamo: "Tㄴ" }
-key { key: "d" jamo: "Vㅣ" }
-key { key: "f" jamo: "Vㅏ" }
-key { key: "g" jamo: "Vㅡ" }
-key { key: "h" jamo: "Lㄴ" }
-key { key: "j" jamo: "Lㅇ" }
-key { key: "k" jamo: "Lㄱ" }
-key { key: "l" jamo: "Lㅈ" }
-key { key: ";" jamo: "Lㅂ" }
-key { key: "'" jamo: "Lㅌ" }
-key { key: "A" jamo: "Tㄷ" }
-key { key: "S" jamo: "Tㄶ" }
-key { key: "D" jamo: "Tㄺ" }
-key { key: "F" jamo: "Tㄲ" }
-key { key: "G" text: "/" }
-key { key: "H" text: "'" }
-key { key: "J" text: "4" }
-key { key: "K" text: "5" }
-key { key: "L" text: "6" }
+key { key: "KeyA" jamo: "Tㅇ" }
+key { key: "KeyS" jamo: "Tㄴ" }
+key { key: "KeyD" jamo: "Vㅣ" }
+key { key: "KeyF" jamo: "Vㅏ" }
+key { key: "KeyG" jamo: "Vㅡ" }
+key { key: "KeyH" jamo: "Lㄴ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyL" jamo: "Lㅈ" }
+key { key: "Semicolon" jamo: "Lㅂ" }
+key { key: "Quote" jamo: "Lㅌ" }
+key { key: "Shift+KeyA" jamo: "Tㄷ" }
+key { key: "Shift+KeyS" jamo: "Tㄶ" }
+key { key: "Shift+KeyD" jamo: "Tㄺ" }
+key { key: "Shift+KeyF" jamo: "Tㄲ" }
+key { key: "Shift+KeyG" text: "/" }
+key { key: "Shift+KeyH" text: "'" }
+key { key: "Shift+KeyJ" text: "4" }
+key { key: "Shift+KeyK" text: "5" }
+key { key: "Shift+KeyL" text: "6" }
 
 # --- Bottom row ------------------------------------------------------------
-key { key: "z" jamo: "Tㅁ" }
-key { key: "x" jamo: "Tㄱ" }
-key { key: "c" jamo: "Vㅔ" }
-key { key: "v" jamo: "Vㅗ" }
-key { key: "b" jamo: "Vㅜ" }
-key { key: "n" jamo: "Lㅅ" }
-key { key: "m" jamo: "Lㅎ" }
-key { key: "/" jamo: "Vㅗ" }  # right-hand ㅗ for ㅘ ㅙ ㅚ
-key { key: "Z" jamo: "Tㅊ" }
-key { key: "X" jamo: "Tㅄ" }
-key { key: "C" jamo: "Tㄻ" }
-key { key: "V" jamo: "Tㅀ" }
-key { key: "B" text: "!" }
-key { key: "N" text: "0" }
-key { key: "M" text: "1" }
-key { key: "<" text: "2" }
-key { key: ">" text: "3" }
+key { key: "KeyZ" jamo: "Tㅁ" }
+key { key: "KeyX" jamo: "Tㄱ" }
+key { key: "KeyC" jamo: "Vㅔ" }
+key { key: "KeyV" jamo: "Vㅗ" }
+key { key: "KeyB" jamo: "Vㅜ" }
+key { key: "KeyN" jamo: "Lㅅ" }
+key { key: "KeyM" jamo: "Lㅎ" }
+key { key: "Slash" jamo: "Vㅗ" }  # right-hand ㅗ for ㅘ ㅙ ㅚ
+key { key: "Shift+KeyZ" jamo: "Tㅊ" }
+key { key: "Shift+KeyX" jamo: "Tㅄ" }
+key { key: "Shift+KeyC" jamo: "Tㄻ" }
+key { key: "Shift+KeyV" jamo: "Tㅀ" }
+key { key: "Shift+KeyB" text: "!" }
+key { key: "Shift+KeyN" text: "0" }
+key { key: "Shift+KeyM" text: "1" }
+key { key: "Shift+Comma" text: "2" }
+key { key: "Shift+Period" text: "3" }
 
 # --- Tense initials by double tap -----------------------------------------
 combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" }

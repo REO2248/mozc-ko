@@ -97,6 +97,13 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "keycode",
+    srcs = ["keycode.cc"],
+    hdrs = ["keycode.h"],
+    deps = ["@com_google_absl//absl/strings"],
+)
+
+mozc_cc_library(
     name = "condition",
     srcs = ["condition.cc"],
     hdrs = ["condition.h"],
@@ -120,6 +127,7 @@ mozc_cc_library(
     deps = [
         ":condition",
         ":jamo",
+        ":keycode",
         ":layout_cc_proto",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/container:flat_hash_set",
@@ -137,7 +145,9 @@ mozc_cc_library(
     deps = [
         ":condition",
         ":jamo",
+        ":keycode",
         ":layout",
+        ":layout_cc_proto",
     ],
 )
 
@@ -148,6 +158,7 @@ mozc_cc_library(
     deps = [
         ":engine",
         ":jamo",
+        ":keycode",
         ":layout",
         ":layout_cc_proto",
         "@com_google_absl//absl/status",
@@ -182,6 +193,7 @@ mozc_cc_test(
     size = "small",
     srcs = ["layout_test.cc"],
     deps = [
+        ":keycode",
         ":layout",
         "//testing:gunit_main",
         "@com_google_absl//absl/status",
@@ -202,10 +214,21 @@ mozc_cc_test(
     deps = [
         ":engine",
         ":jamo",
+        ":keycode",
         ":layout",
         ":test_case_runner",
         "//testing:gunit_main",
         "@com_google_absl//absl/random",
         "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "keycode_test",
+    size = "small",
+    srcs = ["keycode_test.cc"],
+    deps = [
+        ":keycode",
+        "//testing:gunit_main",
     ],
 )

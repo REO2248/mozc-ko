@@ -45,6 +45,7 @@
 #include "google/protobuf/text_format.h"
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.pb.h"
 
 namespace mozc::hangul {
@@ -129,15 +130,17 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
   if (proto.has_id()) layout->id = proto.id();
   if (proto.has_name()) layout->name = proto.name();
 
-  absl::flat_hash_set<char32_t> seen_keys;
+  absl::flat_hash_set<uint32_t> seen_keys;
   for (const Key& key : proto.key()) {
     const std::string where = absl::StrCat("key \"", key.key(), "\"");
-    const std::optional<std::u32string> k = DecodeUtf8(key.key());
-    if (!k.has_value() || k->size() != 1) {
-      return absl::InvalidArgumentError(
-          absl::StrCat(where, ": key must be exactly one character"));
+    const std::optional<KeyStroke> k = ParseKeyName(key.key());
+    if (!k.has_value()) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          where, ": not a KeyboardEvent.code name (with optional Shift+ / "
+                 "AltGr+)"));
     }
-    if (!seen_keys.insert((*k)[0]).second) {
+    const uint32_t packed = PackKey(CodeIndex(k->code), k->modifiers);
+    if (!seen_keys.insert(packed).second) {
       return absl::InvalidArgumentError(absl::StrCat(where, ": defined twice"));
     }
     std::vector<KeyOutput> outputs;
@@ -165,7 +168,7 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
       if (!o.ok()) return o.status();
       outputs.push_back(*std::move(o));
     }
-    layout->keys[(*k)[0]] = std::move(outputs);
+    layout->keys[packed] = std::move(outputs);
   }
 
   absl::flat_hash_map<std::pair<char32_t, char32_t>, std::vector<CombineRule>>
@@ -190,12 +193,13 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
     std::vector<CombineRule>& rules = combine[{a->jamo, *b}];
     // Rules for one pair are tried in order; one after an unconditional rule
     // could never apply.
-    if (!rules.empty() && rules.back().unconditional) {
+    if (!rules.empty() && rules.back().unconditional &&
+        !rules.back().double_stroke) {
       return absl::InvalidArgumentError(
           absl::StrCat(where, ": unreachable (pair already has a rule without "
                               "`when`)"));
     }
-    rules.push_back({*std::move(when), *r, !c.has_when()});
+    rules.push_back({*std::move(when), *r, !c.has_when(), c.double_stroke()});
   }
   for (auto& [pair, rules] : combine) layout->combine[pair] = std::move(rules);
 
@@ -214,17 +218,7 @@ absl::Status ApplyFile(const Layout& proto, CompiledLayout* layout) {
     layout->split[*j] = {*keep, *move};
   }
 
-  if (proto.has_options()) {
-    const Options& o = proto.options();
-    if (o.has_order() && o.order() != Options::ORDER_UNSPECIFIED) {
-      layout->order = o.order();
-    }
-    if (o.has_move_final()) layout->move_final = o.move_final();
-    if (o.has_isolated_jamo() &&
-        o.isolated_jamo() != Options::ISOLATED_JAMO_UNSPECIFIED) {
-      layout->isolated_jamo = o.isolated_jamo();
-    }
-  }
+  layout->options.MergeFrom(proto.options());
   layout->tests.assign(proto.test().begin(), proto.test().end());
   return absl::OkStatus();
 }

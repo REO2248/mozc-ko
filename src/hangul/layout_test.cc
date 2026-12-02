@@ -59,7 +59,7 @@ TEST(LayoutTest, BuiltinsLoad) {
 TEST(LayoutTest, Inheritance) {
   const auto layout = LoadLayout(R"(
     id: "child" base: "dubeolsik"
-    key { key: "q" jamo: "Vㅏ" }
+    key { key: "KeyQ" jamo: "Vㅏ" }
     combine { a: "Tㄱ" b: "Tㅅ" result: "Tㄲ" }
     options { order: FILL }
   )");
@@ -67,12 +67,14 @@ TEST(LayoutTest, Inheritance) {
   const CompiledLayout& l = **layout;
   EXPECT_EQ(l.id, "child");
   EXPECT_EQ(l.name, "두벌식 (KS X 5002)");  // inherited
-  EXPECT_EQ(l.keys.at(U'q')[0].jamo.jamo, 0x1161);  // overridden
-  EXPECT_TRUE(l.keys.at(U'w')[0].jamo.either);      // inherited
+  EXPECT_EQ(l.keys.at(PackKey(CodeIndex("KeyQ"), 0))[0].jamo.jamo,
+            0x1161);  // overridden
+  EXPECT_TRUE(l.keys.at(PackKey(CodeIndex("KeyW"), 0))[0].jamo.either);
+  EXPECT_FALSE(l.keys.contains(PackKey(CodeIndex("KeyQ"), kAltGr)));
   EXPECT_EQ(l.combine.at({0x11A8, 0x11BA}).size(), 1);
   EXPECT_EQ(l.combine.at({0x11A8, 0x11BA})[0].result, 0x11A9);  // replaced
-  EXPECT_EQ(l.order, Options::FILL);
-  EXPECT_TRUE(l.move_final);  // inherited
+  EXPECT_EQ(l.options.order(), Options::FILL);
+  EXPECT_TRUE(l.options.move_final());  // inherited
   EXPECT_TRUE(l.tests.empty());  // the base's own tests are not copied
 }
 
@@ -81,21 +83,21 @@ TEST(LayoutTest, ValidationErrors) {
                                         "nonsense: 1"),
                                 "line 2"));
   EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "q" jamo: "Lㄱ" } key { key: "q" jamo: "Lㄴ" })"),
+      ErrorOf(R"(key { key: "KeyQ" jamo: "Lㄱ" } key { key: "KeyQ" jamo: "Lㄴ" })"),
       "defined twice"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "qq" jamo: "Lㄱ" })"),
-                                "exactly one character"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "q" })"),
+  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "q" jamo: "Lㄱ" })"),
+                                "not a KeyboardEvent.code"));
+  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "KeyQ" })"),
                                 "either jamo/text or case"));
   EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "q" jamo: "Lㄱ" text: "x" })"), "exactly one"));
-  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "q" jamo: "Vㄱ" })"),
+      ErrorOf(R"(key { key: "KeyQ" jamo: "Lㄱ" text: "x" })"), "exactly one"));
+  EXPECT_TRUE(absl::StrContains(ErrorOf(R"(key { key: "KeyQ" jamo: "Vㄱ" })"),
                                 "not a jamo of role V"));
   EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "q" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
+      ErrorOf(R"(key { key: "KeyQ" case { jamo: "Lㄱ" } case { when: "L" jamo: "Lㄴ" } })"),
       "must be the last case"));
   EXPECT_TRUE(absl::StrContains(
-      ErrorOf(R"(key { key: "q" case { when: "L &&" jamo: "Lㄱ" } })"),
+      ErrorOf(R"(key { key: "KeyQ" case { when: "L &&" jamo: "Lㄱ" } })"),
       "condition"));
   // A combination may not change roles (libhangul issue #96 shape).
   EXPECT_TRUE(absl::StrContains(

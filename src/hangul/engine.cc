@@ -38,6 +38,7 @@
 
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.h"
 
 namespace mozc::hangul {
@@ -73,8 +74,16 @@ ConditionInput Engine::Syllable::AsInput() const {
   return in;
 }
 
-Engine::Engine(std::shared_ptr<const CompiledLayout> layout)
-    : layout_(std::move(layout)) {}
+Engine::Engine(std::shared_ptr<const CompiledLayout> layout,
+               const Options& user_options)
+    : layout_(std::move(layout)) {
+  SetOptions(user_options);
+}
+
+void Engine::SetOptions(const Options& user_options) {
+  options_ = layout_->options;
+  options_.MergeFrom(user_options);
+}
 
 std::string Engine::Render(const Syllable& s) const {
   const char32_t l = s.slot[kL].value();
@@ -87,7 +96,7 @@ std::string Engine::Render(const Syllable& s) const {
       return ToUtf8(std::u32string(1, *syl));
     }
   }
-  if (filled == 1 && layout_->isolated_jamo == Options::COMPAT) {
+  if (filled == 1 && options_.isolated_jamo() != Options::CONJOINING) {
     if (const char32_t c = ToCompat(l | v | t); c != 0) {
       return ToUtf8(std::u32string(1, c));
     }
@@ -103,7 +112,7 @@ std::string Engine::Render(const Syllable& s) const {
 
 std::string Engine::Preedit() const { return Render(cur_); }
 
-bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t initial) {
+bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt) {
   Slot& slot = s->slot[static_cast<int>(role)];
   if (!slot.parts.empty()) {
     // Combine only with the jamo typed just before (ㄹ,ㄱ -> ㄺ but not
@@ -113,27 +122,44 @@ bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t initial) {
     if (it == layout_->combine.end()) return false;
     const ConditionInput in = s->AsInput();
     for (const CombineRule& rule : it->second) {
-      if (rule.when.Eval(in)) {
-        slot.parts.push_back({jamo, rule.result, initial, next_seq_++});
+      if ((!rule.double_stroke || options_.double_stroke()) &&
+          rule.when.Eval(in)) {
+        slot.parts.push_back({jamo, rule.result, alt, next_seq_++});
         return true;
       }
     }
     return false;
   }
-  if (layout_->order == Options::STRICT) {
+  if (options_.order() != Options::FILL) {
     for (int r = static_cast<int>(role) + 1; r < 3; ++r) {
       if (!s->slot[r].parts.empty()) return false;
     }
   }
-  slot.parts.push_back({jamo, jamo, initial, next_seq_++});
+  slot.parts.push_back({jamo, jamo, alt, next_seq_++});
   return true;
 }
 
-void Engine::StartNew(Role role, char32_t jamo, char32_t initial,
+void Engine::StartNew(Role role, char32_t jamo, char32_t alt,
                       std::string* commit) {
   *commit += Render(cur_);
   cur_ = Syllable();
-  TryPlace(&cur_, role, jamo, initial);  // always fits an empty syllable
+  TryPlace(&cur_, role, jamo, alt);  // always fits an empty syllable
+}
+
+bool Engine::TryNonChoseongCombine(const JamoSpec& spec) {
+  // Only a lone initial typed with one shared-consonant key can turn into a
+  // final, and only if the two finals combine (ㄱ ㅅ -> ㄳ).
+  const Slot& l = cur_.slot[kL];
+  if (!options_.non_choseong_combine() || spec.final == 0 ||
+      l.parts.size() != 1 || l.parts[0].alt == 0 ||
+      !cur_.slot[kV].parts.empty() || !cur_.slot[kT].parts.empty()) {
+    return false;
+  }
+  Syllable t_only;
+  TryPlace(&t_only, Role::kT, l.parts[0].alt, l.parts[0].jamo);
+  if (!TryPlace(&t_only, Role::kT, spec.final, spec.initial)) return false;
+  cur_ = t_only;
+  return true;
 }
 
 bool Engine::TryMoveFinal(char32_t vowel, std::string* commit) {
@@ -141,8 +167,8 @@ bool Engine::TryMoveFinal(char32_t vowel, std::string* commit) {
   if (t.parts.empty() || cur_.last() != Role::kT) return false;
   const Part last = t.parts.back();
   char32_t move = 0;
-  if (last.initial != 0) {
-    move = last.initial;
+  if (last.alt != 0) {
+    move = last.alt;
     t.parts.pop_back();
   } else if (const auto it = layout_->split.find(last.jamo);
              it != layout_->split.end() && t.parts.size() == 1) {
@@ -162,23 +188,28 @@ void Engine::ApplyJamo(const JamoSpec& spec, std::string* commit) {
   if (spec.either) {
     // A shared consonant is a final once the syllable has L and V, else an
     // initial.
-    const bool as_final = !cur_.slot[kL].parts.empty() &&
-                          !cur_.slot[kV].parts.empty() && spec.final != 0;
-    const bool as_initial = !as_final && spec.initial != 0 &&
-                            cur_.slot[kV].parts.empty();
+    const bool has_l = !cur_.slot[kL].parts.empty();
+    const bool has_v = !cur_.slot[kV].parts.empty();
+    const bool as_final =
+        has_v && (has_l || options_.lone_vowel_takes_final()) &&
+        spec.final != 0;
+    const bool as_initial =
+        !as_final && spec.initial != 0 &&
+        (!has_v || (options_.order() == Options::FILL && !has_l));
     if (as_final && TryPlace(&cur_, Role::kT, spec.final, spec.initial)) return;
-    if (as_initial && TryPlace(&cur_, Role::kL, spec.initial, spec.initial)) {
+    if (as_initial && TryPlace(&cur_, Role::kL, spec.initial, spec.final)) {
       return;
     }
+    if (TryNonChoseongCombine(spec)) return;
     if (spec.initial != 0) {
-      StartNew(Role::kL, spec.initial, spec.initial, commit);
+      StartNew(Role::kL, spec.initial, spec.final, commit);
     } else {
       StartNew(Role::kT, spec.final, 0, commit);
     }
     return;
   }
   if (TryPlace(&cur_, spec.role, spec.jamo, 0)) return;
-  if (spec.role == Role::kV && layout_->move_final &&
+  if (spec.role == Role::kV && options_.move_final() &&
       TryMoveFinal(spec.jamo, commit)) {
     return;
   }
@@ -203,10 +234,12 @@ void Engine::RebuildHistory() {
   std::reverse(history_.begin(), history_.end());
 }
 
-Result Engine::ProcessKey(char32_t key) {
+Result Engine::ProcessKey(const KeyStroke& key) {
   Result result;
   const KeyOutput* out = nullptr;
-  if (const auto it = layout_->keys.find(key); it != layout_->keys.end()) {
+  const int code = CodeIndex(key.code);
+  if (const auto it = layout_->keys.find(PackKey(code, key.modifiers));
+      code >= 0 && it != layout_->keys.end()) {
     const ConditionInput in = cur_.AsInput();
     for (const KeyOutput& o : it->second) {
       if (o.when.Eval(in)) {
@@ -241,6 +274,7 @@ Result Engine::Backspace() {
     result.consumed = false;
     return result;
   }
+  if (options_.backspace_by_syllable()) return DeleteSyllable();
   if (history_.empty()) {  // not reachable; keep Backspace safe regardless
     cur_ = WithoutLatest(cur_);
   } else {

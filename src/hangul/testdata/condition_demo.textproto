@@ -9,20 +9,20 @@ id: "condition-demo"
 
 options { order: STRICT move_final: false }
 
-key { key: "k" jamo: "Lㄱ" }
-key { key: "j" jamo: "Lㅇ" }
-key { key: "/"
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "Slash"
       case { when: "L && !V" jamo: "Vㅗ" }   # combining ㅗ right after an initial
       case { jamo: "Lㅋ" } }
-key { key: "f"
+key { key: "KeyF"
       case { when: "L && !V" jamo: "Vㅏ" }
       case { when: "last == V && V == ㅗ" jamo: "Vㅏ" }  # 과
       case { when: "V && !T" jamo: "Tㅍ" } }
-key { key: "c"
+key { key: "KeyC"
       case { when: "L && V && !T" jamo: "Tㄱ" }
       case { jamo: "Vㅔ" } }
-key { key: "g" jamo: "Vㅡ" }
-key { key: "d" jamo: "Vㅣ" }
+key { key: "KeyG" jamo: "Vㅡ" }
+key { key: "KeyD" jamo: "Vㅣ" }
 
 combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
 combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "L == ㅇ" }

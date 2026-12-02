@@ -41,6 +41,7 @@
 #include "absl/random/random.h"
 #include "absl/strings/str_cat.h"
 #include "hangul/jamo.h"
+#include "hangul/keycode.h"
 #include "hangul/layout.h"
 #include "hangul/test_case_runner.h"
 #include "testing/gunit.h"
@@ -73,11 +74,18 @@ std::vector<std::shared_ptr<const CompiledLayout>> AllLayouts() {
 
 std::string U8(char32_t c) { return ToUtf8(std::u32string(1, c)); }
 
+// Presses the key that types `c` on US QWERTY.
+Result Press(Engine& e, char32_t c) {
+  const std::optional<KeyStroke> key = FromUsChar(c);
+  EXPECT_TRUE(key.has_value()) << U8(c);
+  return e.ProcessKey(*key);
+}
+
 // Types `keys` and returns the final preedit.
 std::string Type(Engine& e, std::u32string_view keys, std::string* commit) {
   std::string preedit;
   for (char32_t k : keys) {
-    const Result r = e.ProcessKey(k);
+    const Result r = Press(e, k);
     *commit += r.commit;
     preedit = r.preedit;
   }
@@ -119,7 +127,7 @@ void ExpectLoneJamo(const std::shared_ptr<const CompiledLayout>& layout,
   ASSERT_EQ(keys.size(), jamo.size());
   for (size_t i = 0; i < keys.size(); ++i) {
     Engine e(layout);
-    const Result r = e.ProcessKey(keys[i]);
+    const Result r = Press(e, keys[i]);
     EXPECT_EQ(r.preedit, U8(jamo[i]))
         << layout->id << " key " << U8(keys[i]);
   }
@@ -150,13 +158,13 @@ void ExpectRoles(const std::shared_ptr<const CompiledLayout>& layout,
         want = U8(jamo[i]);
         break;
       case Role::kV:
-        e.ProcessKey(U'j');  // Lㅇ on 390 and 최종
+        Press(e, U'j');  // Lㅇ on 390 and 최종
         preedit = Type(e, std::u32string(1, keys[i]), &commit);
         want = U8(*ComposeSyllable(0x110B, j, 0));
         break;
       default:
-        e.ProcessKey(U'j');
-        e.ProcessKey(U'f');  // 아
+        Press(e, U'j');
+        Press(e, U'f');  // 아
         preedit = Type(e, std::u32string(1, keys[i]), &commit);
         want = U8(*ComposeSyllable(0x110B, 0x1161, j));
         break;
@@ -248,10 +256,10 @@ TEST(EngineTest, ConjoiningIsolatedJamoOption) {
     base: "dubeolsik" options { isolated_jamo: CONJOINING })");
   ASSERT_TRUE(l.ok());
   Engine e(*l);
-  EXPECT_EQ(e.ProcessKey(U'r').preedit, "ᄀᅠ");
-  EXPECT_EQ(e.ProcessKey(U'k').preedit, "가");
+  EXPECT_EQ(Press(e, U'r').preedit, "ᄀᅠ");
+  EXPECT_EQ(Press(e, U'k').preedit, "가");
   e.Reset();
-  EXPECT_EQ(e.ProcessKey(U'k').preedit, "ᅟᅡ");
+  EXPECT_EQ(Press(e, U'k').preedit, "ᅟᅡ");
 }
 
 // ---------------------------------------------------------------------------
@@ -269,7 +277,12 @@ std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
     auto [it, inserted] = out.emplace(std::make_pair(r, j), k);
     if (!inserted && k.size() < it->second.size()) it->second = k;
   };
-  for (const auto& [key, outputs] : layout.keys) {
+  for (char32_t key = 0x21; key < 0x7F; ++key) {
+    const KeyStroke ks = *FromUsChar(key);
+    const auto found =
+        layout.keys.find(PackKey(CodeIndex(ks.code), ks.modifiers));
+    if (found == layout.keys.end()) continue;
+    const std::vector<KeyOutput>& outputs = found->second;
     if (outputs.size() != 1 || outputs[0].is_text) continue;
     const JamoSpec& s = outputs[0].jamo;
     if (s.either) {
@@ -333,9 +346,13 @@ TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
 TEST(EngineTest, RandomSequences) {
   absl::BitGen gen;
   for (const auto& layout : AllLayouts()) {
-    std::vector<char32_t> pool;
-    for (const auto& [key, unused] : layout->keys) pool.push_back(key);
-    for (char32_t c = 0x20; c < 0x7F; ++c) pool.push_back(c);  // incl. unmapped
+    std::vector<KeyStroke> pool;  // every key, mapped or not, both layers
+    for (char32_t c = 0x20; c < 0x7F; ++c) pool.push_back(*FromUsChar(c));
+    for (const char* code : {"IntlRo", "IntlYen", "Lang1", "NonConvert"}) {
+      pool.push_back({code, 0});
+      pool.push_back({code, kShift});
+    }
+    pool.push_back({"NoSuchKey", 0});
     for (int run = 0; run < 3000; ++run) {
       Engine e(layout);
       const int len = absl::Uniform(gen, 1, 40);
@@ -353,9 +370,9 @@ TEST(EngineTest, RandomSequences) {
           r = e.DeleteSyllable();
           trace += "<D>";
         } else {
-          const char32_t k = pool[absl::Uniform<size_t>(gen, 0, pool.size())];
+          const KeyStroke& k = pool[absl::Uniform<size_t>(gen, 0, pool.size())];
           r = e.ProcessKey(k);
-          trace += U8(k);
+          trace += KeyName(k) + " ";
         }
         const auto commit = DecodeUtf8(r.commit);
         const auto preedit = DecodeUtf8(r.preedit);

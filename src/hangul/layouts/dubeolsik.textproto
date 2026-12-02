@@ -16,60 +16,60 @@ options {
 }
 
 # --- Unshifted -------------------------------------------------------------
-key { key: "q" jamo: "Cㅂ" }
-key { key: "w" jamo: "Cㅈ" }
-key { key: "e" jamo: "Cㄷ" }
-key { key: "r" jamo: "Cㄱ" }
-key { key: "t" jamo: "Cㅅ" }
-key { key: "y" jamo: "Vㅛ" }
-key { key: "u" jamo: "Vㅕ" }
-key { key: "i" jamo: "Vㅑ" }
-key { key: "o" jamo: "Vㅐ" }
-key { key: "p" jamo: "Vㅔ" }
-key { key: "a" jamo: "Cㅁ" }
-key { key: "s" jamo: "Cㄴ" }
-key { key: "d" jamo: "Cㅇ" }
-key { key: "f" jamo: "Cㄹ" }
-key { key: "g" jamo: "Cㅎ" }
-key { key: "h" jamo: "Vㅗ" }
-key { key: "j" jamo: "Vㅓ" }
-key { key: "k" jamo: "Vㅏ" }
-key { key: "l" jamo: "Vㅣ" }
-key { key: "z" jamo: "Cㅋ" }
-key { key: "x" jamo: "Cㅌ" }
-key { key: "c" jamo: "Cㅊ" }
-key { key: "v" jamo: "Cㅍ" }
-key { key: "b" jamo: "Vㅠ" }
-key { key: "n" jamo: "Vㅜ" }
-key { key: "m" jamo: "Vㅡ" }
+key { key: "KeyQ" jamo: "Cㅂ" }
+key { key: "KeyW" jamo: "Cㅈ" }
+key { key: "KeyE" jamo: "Cㄷ" }
+key { key: "KeyR" jamo: "Cㄱ" }
+key { key: "KeyT" jamo: "Cㅅ" }
+key { key: "KeyY" jamo: "Vㅛ" }
+key { key: "KeyU" jamo: "Vㅕ" }
+key { key: "KeyI" jamo: "Vㅑ" }
+key { key: "KeyO" jamo: "Vㅐ" }
+key { key: "KeyP" jamo: "Vㅔ" }
+key { key: "KeyA" jamo: "Cㅁ" }
+key { key: "KeyS" jamo: "Cㄴ" }
+key { key: "KeyD" jamo: "Cㅇ" }
+key { key: "KeyF" jamo: "Cㄹ" }
+key { key: "KeyG" jamo: "Cㅎ" }
+key { key: "KeyH" jamo: "Vㅗ" }
+key { key: "KeyJ" jamo: "Vㅓ" }
+key { key: "KeyK" jamo: "Vㅏ" }
+key { key: "KeyL" jamo: "Vㅣ" }
+key { key: "KeyZ" jamo: "Cㅋ" }
+key { key: "KeyX" jamo: "Cㅌ" }
+key { key: "KeyC" jamo: "Cㅊ" }
+key { key: "KeyV" jamo: "Cㅍ" }
+key { key: "KeyB" jamo: "Vㅠ" }
+key { key: "KeyN" jamo: "Vㅜ" }
+key { key: "KeyM" jamo: "Vㅡ" }
 
 # --- Shifted ---------------------------------------------------------------
-key { key: "Q" jamo: "Cㅃ" }  # no modern final: always an initial
-key { key: "W" jamo: "Cㅉ" }  # no modern final
-key { key: "E" jamo: "Cㄸ" }  # no modern final
-key { key: "R" jamo: "Cㄲ" }
-key { key: "T" jamo: "Cㅆ" }
-key { key: "Y" jamo: "Vㅛ" }
-key { key: "U" jamo: "Vㅕ" }
-key { key: "I" jamo: "Vㅑ" }
-key { key: "O" jamo: "Vㅒ" }
-key { key: "P" jamo: "Vㅖ" }
-key { key: "A" jamo: "Cㅁ" }
-key { key: "S" jamo: "Cㄴ" }
-key { key: "D" jamo: "Cㅇ" }
-key { key: "F" jamo: "Cㄹ" }
-key { key: "G" jamo: "Cㅎ" }
-key { key: "H" jamo: "Vㅗ" }
-key { key: "J" jamo: "Vㅓ" }
-key { key: "K" jamo: "Vㅏ" }
-key { key: "L" jamo: "Vㅣ" }
-key { key: "Z" jamo: "Cㅋ" }
-key { key: "X" jamo: "Cㅌ" }
-key { key: "C" jamo: "Cㅊ" }
-key { key: "V" jamo: "Cㅍ" }
-key { key: "B" jamo: "Vㅠ" }
-key { key: "N" jamo: "Vㅜ" }
-key { key: "M" jamo: "Vㅡ" }
+key { key: "Shift+KeyQ" jamo: "Cㅃ" }  # no modern final: always an initial
+key { key: "Shift+KeyW" jamo: "Cㅉ" }  # no modern final
+key { key: "Shift+KeyE" jamo: "Cㄸ" }  # no modern final
+key { key: "Shift+KeyR" jamo: "Cㄲ" }
+key { key: "Shift+KeyT" jamo: "Cㅆ" }
+key { key: "Shift+KeyY" jamo: "Vㅛ" }
+key { key: "Shift+KeyU" jamo: "Vㅕ" }
+key { key: "Shift+KeyI" jamo: "Vㅑ" }
+key { key: "Shift+KeyO" jamo: "Vㅒ" }
+key { key: "Shift+KeyP" jamo: "Vㅖ" }
+key { key: "Shift+KeyA" jamo: "Cㅁ" }
+key { key: "Shift+KeyS" jamo: "Cㄴ" }
+key { key: "Shift+KeyD" jamo: "Cㅇ" }
+key { key: "Shift+KeyF" jamo: "Cㄹ" }
+key { key: "Shift+KeyG" jamo: "Cㅎ" }
+key { key: "Shift+KeyH" jamo: "Vㅗ" }
+key { key: "Shift+KeyJ" jamo: "Vㅓ" }
+key { key: "Shift+KeyK" jamo: "Vㅏ" }
+key { key: "Shift+KeyL" jamo: "Vㅣ" }
+key { key: "Shift+KeyZ" jamo: "Cㅋ" }
+key { key: "Shift+KeyX" jamo: "Cㅌ" }
+key { key: "Shift+KeyC" jamo: "Cㅊ" }
+key { key: "Shift+KeyV" jamo: "Cㅍ" }
+key { key: "Shift+KeyB" jamo: "Vㅠ" }
+key { key: "Shift+KeyN" jamo: "Vㅜ" }
+key { key: "Shift+KeyM" jamo: "Vㅡ" }
 
 # --- Two-key medials -------------------------------------------------------
 combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" }
