@@ -18,7 +18,8 @@ ASCII トークンを受け付け、数量読みの整数部は先頭ゼロを�
 回数の `3번` は `세 번`、番号の `3번` は `삼 번` になる。
 固有数詞を選ぶ助数詞でも 0 や 100 以上には漢数詞を使う。
 `FormatWon("15000")` は `15,000원`、`₩15,000`、`만 오천 원`、
-金額欄向けの `일만오천원` を返す。接尾辞の認識と ID・電話番号の扱いは呼び出し側で行う。
+金額欄向けの `일만오천원` を返す。符号付きの通貨記号表記は `-₩10,011` のように
+符号を先頭に置く。接尾辞の認識と ID・電話番号の扱いは呼び出し側で行う。
 
 ## 日付と時刻
 
@@ -39,10 +40,12 @@ ASCII トークンを受け付け、数量読みの整数部は先頭ゼロを�
 
 ## 絵文字と顔文字
 
-`//ko_rewriter:emoji` の `LookupEmoji` は韓国語の短名とキーワードを完全一致で検索する。
+`//ko_rewriter:emoji` の `LookupEmoji` は検索語を NFC に正規化し、韓国語の短名とキーワードを完全一致で検索する。
 `EmojiMatch::kIncludePrefix` を指定すると完全一致の後に前方一致を追加する。
 結果は重複なしで既定 32 件、最大 64 件。値と短名のビューは静的に保持される。
-`LookupEmoticons` は自作の顔文字 6 件を短名で検索し、`표정` と `얼굴문자` では一覧を返す。
+`LookupEmoticons` も検索語を NFC に正規化し、自作の顔文字 6 件を短名で検索する。
+`표정` と `얼굴문자` では一覧を返す。正規化表は Unicode 17.0.0 の UCD から
+`generate_nfc.py` で抽出した。[Unicode Character Database](https://www.unicode.org/Public/17.0.0/ucd/)
 
 CLDR 48 の `annotations/ko.xml` と `annotationsDerived/ko.xml` から
 Unicode Emoji 17.0 の fully-qualified 列に対応する韓国語の短名とキーワードを抽出した。
@@ -57,13 +60,15 @@ Unicode Emoji 17.0 の fully-qualified 列に対応する韓国語の短名と�
 
 `//ko_rewriter:mode_repair` の `QwertyToHangul("dkssud")` は `안녕`、
 `HangulToQwerty("ㅗ디ㅣㅐ")` は `hello` を返す。
-英字は Shift を区別して合成し、逆方向は現代ハングル音節・結合字母・互換字母を
+英字は Shift を区別し、`src/hangul` の既定の 두벌식 設定で合成する。
+`rt` は `ㄳ`、`rtk` は `ㄱ사` になる。逆方向は現代ハングル音節・結合字母・互換字母を
 標準キー列へ展開する。句読点や絵文字は保持する。Shift で字母が変化しないキーは、
 逆方向では小文字に正規化される。操作方向と対象範囲は呼び出し側が指定する。
+どちらの関数も 256 バイトを超える入力は原文を返す。
 
 ## 検証と後続作業
 
 `src` で `bazelisk test --config release_build //ko_rewriter:tests` を実行する。
 Windows のツールチェーンは [Windows ビルド手順](build-windows-ko.md) に従う。
-候補ウィンドウと TSF への接続、`src/hangul` との合成器・配列表の共通化、
+候補ウィンドウと TSF への接続、
 単位換算、電卓、子音＋한자 の記号表は後続作業とする。

@@ -44,7 +44,13 @@ cc_library(
     srcs = ["mode_repair.cc"],
     hdrs = ["mode_repair.h"],
     visibility = ["//visibility:public"],
-    deps = ["//base/strings:unicode"],
+    deps = [
+        "//base/strings:unicode",
+        "//hangul:engine",
+        "//hangul:jamo",
+        "//hangul:keycode",
+        "//hangul:layout",
+    ],
 )
 
 py_binary(
@@ -54,19 +60,28 @@ py_binary(
 
 mozc_run_build_tool(
     name = "emoji_index",
-    args = ["build"],
-    outs = {"--output": "emoji_index.inc"},
     srcs = {"--input": ["data/emoji-ko-48.tsv"]},
+    outs = {"--output": "emoji_index.inc"},
+    args = ["build"],
     tool = ":generate_emoji",
+)
+
+cc_library(
+    name = "nfc",
+    srcs = ["nfc.cc"],
+    hdrs = ["nfc.h"],
+    data = ["data/LICENSE.unicode"],
+    textual_hdrs = ["data/nfc_tables.inc"],
+    deps = ["//hangul:jamo"],
 )
 
 cc_library(
     name = "emoji",
     srcs = ["emoji.cc"],
     hdrs = ["emoji.h"],
-    data = ["data/LICENSE.unicode"],
     textual_hdrs = [":emoji_index"],
     visibility = ["//visibility:public"],
+    deps = [":nfc"],
 )
 
 cc_test(
@@ -118,6 +133,7 @@ cc_test(
     data = ["data/emoji-ko-48.tsv"],
     deps = [
         ":emoji",
+        ":nfc",
         "@com_google_googletest//:gtest_main",
         "@rules_cc//cc/runfiles",
     ],

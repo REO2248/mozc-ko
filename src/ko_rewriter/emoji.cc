@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include "ko_rewriter/nfc.h"
+
 namespace mozc::ko_rewriter {
 namespace {
 
@@ -34,6 +36,11 @@ std::vector<EmojiCandidate> LookupEmoji(std::string_view keyword,
   if (keyword.empty() || keyword.size() > kMaxQueryBytes || limit == 0) {
     return {};
   }
+  const auto normalized = internal::NormalizeNfc(keyword);
+  if (!normalized) {
+    return {};
+  }
+  keyword = *normalized;
   limit = std::min(limit, kMaxLimit);
   std::vector<EmojiCandidate> out;
   std::bitset<std::size(kEmoji)> seen;
@@ -63,6 +70,11 @@ std::vector<EmojiCandidate> LookupEmoticons(std::string_view keyword,
   if (keyword.empty() || keyword.size() > kMaxQueryBytes || limit == 0) {
     return {};
   }
+  const auto normalized = internal::NormalizeNfc(keyword);
+  if (!normalized) {
+    return {};
+  }
+  keyword = *normalized;
   limit = std::min(limit, kMaxLimit);
   std::vector<EmojiCandidate> out;
   for (const EmojiCandidate& candidate : kEmoticons) {

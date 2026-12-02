@@ -4,12 +4,14 @@
 import argparse
 import json
 from pathlib import Path
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 
 
 _CLDR_CREDIT = "CLDR 48 Korean emoji annotations. Copyright © 1991-2025 Unicode, Inc."
 _EMOJI_CREDIT = "Unicode Emoji 17.0 display order/qualification. Copyright © 2025 Unicode, Inc."
+_UCD_CREDIT = "Unicode Character Database 17.0.0. Copyright © 2025 Unicode, Inc."
 
 
 def refresh_snapshot(archive, emoji_test, output, notice):
@@ -29,7 +31,7 @@ def refresh_snapshot(archive, emoji_test, output, notice):
           keywords.setdefault(glyph, set()).update(
               word.strip() for word in entry.text.split("|") if word.strip()
           )
-    credits = f"\n{_CLDR_CREDIT}\n{_EMOJI_CREDIT}\n"
+    credits = f"\n{_CLDR_CREDIT}\n{_EMOJI_CREDIT}\n{_UCD_CREDIT}\n"
     notice.write_bytes(cldr.read("LICENSE") + credits.encode("utf-8"))
 
   with output.open("w", encoding="utf-8", newline="\n") as snapshot:
@@ -67,9 +69,10 @@ def generate_index(source, output):
     glyphs.add(glyph)
     emoji_id = len(entries)
     entries.append((glyph, name))
-    for word in {name, *words}:
+    normalized_name = unicodedata.normalize("NFC", name)
+    for word in {unicodedata.normalize("NFC", word) for word in (name, *words)}:
       # Prefer matching the short name, then retain Unicode display order.
-      postings.setdefault(word, []).append((word != name, emoji_id))
+      postings.setdefault(word, []).append((word != normalized_name, emoji_id))
   if not entries or len(entries) > 65536:
     raise ValueError("Expected 1 to 65536 emoji rows")
 

@@ -264,8 +264,10 @@ std::optional<WonFormats> FormatWon(std::string_view input) {
     return std::nullopt;
   }
   const std::string grouped = GroupDecimal(amount);
+  std::string with_symbol = grouped;
+  with_symbol.insert(amount.sign ? 1 : 0, "₩");
   const std::string sign = SignReading(amount.sign);
-  return WonFormats{grouped + "원", "₩" + grouped,
+  return WonFormats{grouped + "원", with_symbol,
                     sign + ReadInteger(amount.integer, false) + " 원",
                     sign + ReadInteger(amount.integer, true) + "원"};
 }

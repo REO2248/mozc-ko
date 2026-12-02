@@ -184,7 +184,9 @@ TEST(NumberTest, WonFormats) {
   const auto signed_won = FormatWon("-0010011");
   ASSERT_TRUE(signed_won);
   EXPECT_EQ(signed_won->with_suffix, "-10,011원");
-  EXPECT_EQ(signed_won->with_symbol, "₩-10,011");
+  EXPECT_EQ(signed_won->with_symbol, "-₩10,011");
+  ASSERT_TRUE(FormatWon("+10011"));
+  EXPECT_EQ(FormatWon("+10011")->with_symbol, "+₩10,011");
   EXPECT_EQ(signed_won->reading, "마이너스 만 십일 원");
   EXPECT_EQ(signed_won->financial_reading, "마이너스 일만일십일원");
   EXPECT_EQ(FormatWon("0")->reading, "영 원");

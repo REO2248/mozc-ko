@@ -66,6 +66,26 @@ TEST(ModeRepairTest, CompoundVowelsFinalsAndResyllabification) {
   EXPECT_EQ(HangulToQwerty("왃"), "dhkrt");
 }
 
+TEST(ModeRepairTest, IsolatedCompoundConsonantsUseDefaultLayout) {
+  EXPECT_EQ(QwertyToHangul("rt"), "ㄳ");
+  EXPECT_EQ(QwertyToHangul("rtk"), "ㄱ사");
+  EXPECT_EQ(HangulToQwerty("ㄳ"), "rt");
+  EXPECT_EQ(QwertyToHangul(HangulToQwerty("ㄳ")), "ㄳ");
+}
+
+TEST(ModeRepairTest, OversizedInputIsPreservedInBothDirections) {
+  const std::string exact_forward(kMaxRepairInputBytes, 'r');
+  EXPECT_EQ(QwertyToHangul(exact_forward).size(), kMaxRepairInputBytes * 3);
+  const std::string too_many_keys = exact_forward + "r";
+  EXPECT_EQ(QwertyToHangul(too_many_keys), too_many_keys);
+  const std::string exact_reverse =
+      "ㄳ" +
+      std::string(kMaxRepairInputBytes - std::string_view("ㄳ").size(), '!');
+  EXPECT_EQ(HangulToQwerty(exact_reverse), "rt" + exact_reverse.substr(3));
+  const std::string too_many_bytes = exact_reverse + "!";
+  EXPECT_EQ(HangulToQwerty(too_many_bytes), too_many_bytes);
+}
+
 TEST(ModeRepairTest, PreservesSeparatorsAndOtherText) {
   EXPECT_EQ(QwertyToHangul("dkssud!\t123🙂hello"), "안녕!\t123🙂ㅗ디ㅣㅐ");
   EXPECT_EQ(QwertyToHangul("rk-rk 한"), "가-가 한");

@@ -15,14 +15,15 @@ struct EmojiCandidate {
 
 enum class EmojiMatch { kExact, kIncludePrefix };
 
-// Searches Korean CLDR short names and keywords. An exact match ranks ahead
-// of prefix matches. Returns at most min(limit, 64) distinct results. Views
-// refer to static data. Empty or oversized (>128 bytes) queries return none.
+// Searches NFC-normalized Korean CLDR short names and keywords. Exact matches
+// rank ahead of prefix matches. Returns at most min(limit, 64) distinct
+// results. Views refer to static data. Empty or oversized (>128 bytes) queries
+// return none.
 std::vector<EmojiCandidate> LookupEmoji(std::string_view keyword,
                                         EmojiMatch match = EmojiMatch::kExact,
                                         size_t limit = 32);
 
-// Exact keyword lookup in the built-in text emoticon list. Results have the
+// Exact NFC keyword lookup in the built-in text emoticon list. Results have the
 // same lifetime and limits as LookupEmoji.
 std::vector<EmojiCandidate> LookupEmoticons(std::string_view keyword,
                                             size_t limit = 32);

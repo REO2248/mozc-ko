@@ -1,200 +1,120 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "ko_rewriter/mode_repair.h"
 
-#include <span>
+#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "base/strings/unicode.h"
+#include "hangul/engine.h"
+#include "hangul/jamo.h"
+#include "hangul/keycode.h"
+#include "hangul/layout.h"
 
 namespace mozc::ko_rewriter {
 namespace {
 
-// TODO: Share the two-set key table and composition with src/hangul once
-// the Hangul engine is available to this library.
-constexpr std::u32string_view kLetters =
-    U"ㅁㅠㅊㅇㄷㄹㅎㅗㅑㅓㅏㅣㅡㅜㅐㅔㅂㄱㄴㅅㅕㅍㅈㅌㅛㅋ";
-constexpr std::string_view kShiftKeys = "REQTWOP";
-constexpr std::u32string_view kShiftLetters = U"ㄲㄸㅃㅆㅉㅒㅖ";
+constexpr std::string_view kLetterKeys =
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-// Compatibility jamo in Unicode syllable composition order.
-constexpr std::u32string_view kInitial =
-    U"ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-constexpr std::u32string_view kVowel =
-    U"ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
-using std::literals::string_view_literals::operator""sv;
-constexpr auto kFinal =
-    U"\0ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"sv;
-constexpr char32_t kSyllableBase = 0xAC00;
-constexpr int kVowelCount = kVowel.size();
-constexpr int kFinalCount = kFinal.size();
-
-struct Combination {
-  char32_t first;
-  char32_t second;
-  char32_t combined;
-};
-
-constexpr Combination kCompoundVowels[] = {
-    {U'ㅗ', U'ㅏ', U'ㅘ'}, {U'ㅗ', U'ㅐ', U'ㅙ'}, {U'ㅗ', U'ㅣ', U'ㅚ'},
-    {U'ㅜ', U'ㅓ', U'ㅝ'}, {U'ㅜ', U'ㅔ', U'ㅞ'}, {U'ㅜ', U'ㅣ', U'ㅟ'},
-    {U'ㅡ', U'ㅣ', U'ㅢ'},
-};
-constexpr Combination kCompoundFinals[] = {
-    {U'ㄱ', U'ㅅ', U'ㄳ'}, {U'ㄴ', U'ㅈ', U'ㄵ'}, {U'ㄴ', U'ㅎ', U'ㄶ'},
-    {U'ㄹ', U'ㄱ', U'ㄺ'}, {U'ㄹ', U'ㅁ', U'ㄻ'}, {U'ㄹ', U'ㅂ', U'ㄼ'},
-    {U'ㄹ', U'ㅅ', U'ㄽ'}, {U'ㄹ', U'ㅌ', U'ㄾ'}, {U'ㄹ', U'ㅍ', U'ㄿ'},
-    {U'ㄹ', U'ㅎ', U'ㅀ'}, {U'ㅂ', U'ㅅ', U'ㅄ'},
-};
-constexpr std::span<const Combination> kCompoundJamo[] = {kCompoundVowels,
-                                                          kCompoundFinals};
-
-char32_t KeyToJamo(char key) {
-  if (const size_t pos = kShiftKeys.find(key); pos != kShiftKeys.npos) {
-    return kShiftLetters[pos];
-  }
-  if (key >= 'A' && key <= 'Z') {
-    key = key - 'A' + 'a';
-  }
-  return key >= 'a' && key <= 'z' ? kLetters[key - 'a'] : 0;
+const std::shared_ptr<const hangul::CompiledLayout>& Dubeolsik() {
+  static const auto layout = [] {
+    auto result = hangul::LoadBuiltinLayout("dubeolsik");
+    return result.value_or(nullptr);
+  }();
+  return layout;
 }
 
-class Composer {
- public:
-  explicit Composer(std::string& out) : out_(out) {}
-
-  void Push(char32_t jamo) {
-    if (kVowel.find(jamo) != kVowel.npos) {
-      PushVowel(jamo);
-      return;
-    }
-    if (initial_ && vowel_ && kFinal.find(jamo) != kFinal.npos) {
-      if (!final_) {
-        final_ = jamo;
-        return;
+const std::map<char32_t, std::string>& ReverseKeymap() {
+  static const auto keys = [] {
+    std::map<char32_t, std::string> reverse;
+    const auto& layout = *Dubeolsik();
+    // Prefer the unshifted key when both produce the same jamo.
+    for (const char key : kLetterKeys) {
+      const auto stroke = *hangul::FromUsChar(key);
+      const auto mapping = layout.keys.find(
+          hangul::PackKey(hangul::CodeIndex(stroke.code), stroke.modifiers));
+      if (mapping == layout.keys.end()) {
+        continue;
       }
-      for (const auto& [first, second, combined] : kCompoundFinals) {
-        if (first == final_ && second == jamo) {
-          final_ = combined;
-          return;
+      for (const auto& output : mapping->second) {
+        if (const auto jamo = hangul::ToCompat(
+                output.jamo.either ? output.jamo.initial : output.jamo.jamo)) {
+          reverse.try_emplace(jamo, 1, key);
         }
       }
     }
-    Flush();
-    initial_ = jamo;
-  }
-
-  void Flush() {
-    if (initial_ && vowel_) {
-      const size_t syllable =
-          (kInitial.find(initial_) * kVowelCount + kVowel.find(vowel_)) *
-              kFinalCount +
-          kFinal.find(final_);
-      out_ += strings::Char32ToUtf8(kSyllableBase + syllable);
-    } else if (initial_ || vowel_) {
-      out_ += strings::Char32ToUtf8(initial_ ? initial_ : vowel_);
-    }
-    initial_ = vowel_ = final_ = 0;
-  }
-
- private:
-  void PushVowel(char32_t jamo) {
-    if (!vowel_) {
-      vowel_ = jamo;
-      return;
-    }
-    if (final_) {
-      char32_t next_initial = final_;
-      final_ = 0;
-      for (const auto& [first, second, combined] : kCompoundFinals) {
-        if (combined == next_initial) {
-          final_ = first;
-          next_initial = second;
-          break;
+    // Default two-set compounds are pairs of individually mapped jamo.
+    const auto single_keys = reverse;
+    for (const auto& [pair, rules] : layout.combine) {
+      const auto left = single_keys.find(hangul::ToCompat(pair.first));
+      const auto right = single_keys.find(hangul::ToCompat(pair.second));
+      if (left == single_keys.end() || right == single_keys.end()) {
+        continue;
+      }
+      for (const auto& rule : rules) {
+        if (const auto jamo = hangul::ToCompat(rule.result);
+            jamo && hangul::RuleActive(rule, layout.options)) {
+          reverse.try_emplace(jamo, left->second + right->second);
         }
       }
-      Flush();
-      initial_ = next_initial;
-    } else {
-      for (const auto& [first, second, combined] : kCompoundVowels) {
-        if (first == vowel_ && second == jamo) {
-          vowel_ = combined;
-          return;
-        }
-      }
-      Flush();
     }
-    vowel_ = jamo;
-  }
+    return reverse;
+  }();
+  return keys;
+}
 
-  std::string& out_;
-  char32_t initial_ = 0;
-  char32_t vowel_ = 0;
-  char32_t final_ = 0;
-};
-
-bool AppendKeys(char32_t jamo, std::string& out) {
-  if (const size_t pos = kLetters.find(jamo); pos != kLetters.npos) {
-    out += static_cast<char>('a' + pos);
-    return true;
+bool AppendKeys(char32_t cp, std::string& out) {
+  const auto& keys = ReverseKeymap();
+  const char32_t compat = hangul::ToCompat(cp);
+  const auto it = keys.find(compat ? compat : cp);
+  if (it == keys.end()) {
+    return false;
   }
-  if (const size_t pos = kShiftLetters.find(jamo); pos != kShiftLetters.npos) {
-    out += kShiftKeys[pos];
-    return true;
-  }
-  for (const auto combinations : kCompoundJamo) {
-    for (const auto& [first, second, combined] : combinations) {
-      if (combined == jamo) {
-        AppendKeys(first, out);
-        AppendKeys(second, out);
-        return true;
-      }
-    }
-  }
-  return false;
+  out += it->second;
+  return true;
 }
 
 }  // namespace
 
 std::string QwertyToHangul(std::string_view keys) {
+  if (keys.size() > kMaxRepairInputBytes || keys.empty() || !Dubeolsik()) {
+    return std::string(keys);
+  }
+  hangul::Engine engine(Dubeolsik());
   std::string out;
   out.reserve(keys.size());
-  Composer composer(out);
   for (const char key : keys) {
-    if (const char32_t jamo = KeyToJamo(key)) {
-      composer.Push(jamo);
+    if (kLetterKeys.find(key) != kLetterKeys.npos) {
+      const auto result = engine.ProcessKey(*hangul::FromUsChar(key));
+      out += result.commit;
+      if (!result.consumed) {
+        out += key;
+      }
     } else {
-      composer.Flush();
+      out += engine.Flush().commit;
       out += key;
     }
   }
-  composer.Flush();
+  out += engine.Flush().commit;
   return out;
 }
 
 std::string HangulToQwerty(std::string_view text) {
+  if (text.size() > kMaxRepairInputBytes || text.empty() || !Dubeolsik()) {
+    return std::string(text);
+  }
   std::string out;
   out.reserve(text.size());
   for (const UnicodeChar ch : Utf8AsUnicodeChar(text)) {
-    const char32_t cp = ch.char32();
-    if (cp >= kSyllableBase && cp <= 0xD7A3) {
-      const int offset = cp - kSyllableBase;
-      AppendKeys(kInitial[offset / (kVowelCount * kFinalCount)], out);
-      AppendKeys(kVowel[offset / kFinalCount % kVowelCount], out);
-      if (const int final = offset % kFinalCount) {
-        AppendKeys(kFinal[final], out);
+    if (const auto syllable = hangul::DecomposeSyllable(ch.char32())) {
+      AppendKeys(syllable->l, out);
+      AppendKeys(syllable->v, out);
+      if (syllable->t) {
+        AppendKeys(syllable->t, out);
       }
-      continue;
-    }
-    char32_t jamo = cp;
-    if (cp >= 0x1100 && cp <= 0x1112) {
-      jamo = kInitial[cp - 0x1100];
-    } else if (cp >= 0x1161 && cp <= 0x1175) {
-      jamo = kVowel[cp - 0x1161];
-    } else if (cp >= 0x11A8 && cp <= 0x11C2) {
-      jamo = kFinal[cp - 0x11A7];
-    }
-    if (!AppendKeys(jamo, out)) {
+    } else if (!AppendKeys(ch.char32(), out)) {
       out += ch.utf8();
     }
   }

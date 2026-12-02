@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "ko_rewriter/nfc.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
 
 namespace mozc::ko_rewriter {
@@ -31,6 +32,34 @@ TEST(EmojiTest, KoreanKeywordsAndNames) {
   const auto laughing = LookupEmoji("ㅎㅎ");
   EXPECT_NE(std::ranges::find(laughing, "😄", &EmojiCandidate::value),
             laughing.end());
+}
+
+TEST(EmojiTest, CanonicallyEquivalentKeywords) {
+  const auto exact = LookupEmoji("사과");
+  ASSERT_FALSE(exact.empty());
+  const auto decomposed = LookupEmoji("사과");
+  const auto mixed = LookupEmoji("사과");
+  ASSERT_EQ(decomposed.size(), exact.size());
+  ASSERT_EQ(mixed.size(), exact.size());
+  for (size_t i = 0; i < exact.size(); ++i) {
+    EXPECT_EQ(decomposed[i].value, exact[i].value);
+    EXPECT_EQ(decomposed[i].name, exact[i].name);
+    EXPECT_EQ(mixed[i].value, exact[i].value);
+  }
+  const auto prefix = LookupEmoji("빨간 사", EmojiMatch::kIncludePrefix);
+  EXPECT_NE(std::ranges::find(prefix, "🍎", &EmojiCandidate::value),
+            prefix.end());
+  const auto palette = LookupEmoticons("표정");
+  ASSERT_EQ(palette.size(), 6);
+  EXPECT_EQ(palette.front().value, "(^_^)");
+}
+
+TEST(EmojiTest, NfcCanonicalOrderAndCompositionExclusions) {
+  EXPECT_EQ(internal::NormalizeNfc("D\u0307\u0323"), "\u1E0C\u0307");
+  EXPECT_EQ(internal::NormalizeNfc("\u212B"), "\u00C5");
+  EXPECT_EQ(internal::NormalizeNfc("\u0958"), "\u0915\u093C");
+  EXPECT_EQ(internal::NormalizeNfc("ㄱㅏＡ"), "ㄱㅏＡ");
+  EXPECT_FALSE(internal::NormalizeNfc("\xC0\xAF"));
 }
 
 TEST(EmojiTest, FullPresentationAndComposedSequences) {
