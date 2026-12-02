@@ -53,12 +53,15 @@
 #include "absl/log/log.h"
 #include "base/const.h"
 #include "base/process.h"
+#include "base/system_util.h"
 #include "base/update_util.h"
 #include "base/win32/com.h"
 #include "base/win32/com_implements.h"
 #include "base/win32/hresult.h"
 #include "base/win32/hresultor.h"
+#include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
+#include "config/config_handler.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "win32/base/win32_window_util.h"
@@ -115,6 +118,7 @@ volatile bool g_module_unloaded = false;
 volatile DWORD g_tls_index = TLS_OUT_OF_INDEXES;
 
 constexpr UINT kUpdateUIMessage = WM_USER;
+constexpr UINT_PTR kKoreanConfigTimer = 1;
 constexpr UINT kKoreanWorkMessage = WM_USER + 1;
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
@@ -365,6 +369,8 @@ class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
   // This function is called back by the TSF thread manager when an edit
   // request is granted.
   STDMETHODIMP DoEditSession(TfEditCookie edit_cookie) override {
+    TipEditSessionImpl::RefreshKoreanSuggestions(text_service_.get(),
+                                                 context_.get(), edit_cookie);
     TipUiHandler::Update(text_service_.get(), context_.get(), edit_cookie);
     return S_OK;
   }
@@ -409,7 +415,7 @@ class TipTextServiceImpl
     : public TipComImplements<
           ITfTextInputProcessorEx, ITfDisplayAttributeProvider,
           ITfThreadMgrEventSink, ITfThreadFocusSink, ITfTextEditSink,
-          ITfTextLayoutSink, ITfKeyEventSink, ITfFnConfigure,
+          ITfTextLayoutSink, ITfStatusSink, ITfKeyEventSink, ITfFnConfigure,
           ITfFunctionProvider, ITfCompartmentEventSink, TipLangBarCallback,
           TipTextService> {
  public:
@@ -814,9 +820,32 @@ class TipTextServiceImpl
                                          edit_record);
   }
 
+  STDMETHODIMP OnStatusChange(ITfContext* context, DWORD flags) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (auto* private_context = GetPrivateContext(context)) {
+      TF_STATUS status{};
+      if (FAILED(context->GetStatus(&status)) ||
+          (status.dwDynamicFlags & TF_SD_READONLY) != 0) {
+        private_context->korean_state()->CancelSuggestions();
+        PostUIUpdateMessage();
+      }
+    }
+#endif
+    return S_OK;
+  }
+
   STDMETHODIMP
   OnLayoutChange(ITfContext* context, TfLayoutCode layout_code,
                  ITfContextView* context_view) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (auto* private_context = GetPrivateContext(context);
+        private_context &&
+        private_context->korean_state()->session.HasSuggestions()) {
+      auto state = private_context->korean_state();
+      state->session.RevokeSuggestionPresentation();
+      state->hanja_visibility_token = 0;
+    }
+#endif
     TipEditSession::OnLayoutChangedAsync(this, context);
     return S_OK;
   }
@@ -1055,7 +1084,20 @@ class TipTextServiceImpl
     if (!::IsWindow(task_window_handle_)) {
       return;
     }
-    PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
+    if (!ui_update_posted_) {
+      ui_update_posted_ =
+          ::PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
+    }
+  }
+
+  bool KoreanSuggestionPolicyCurrent() const override {
+    return korean_config_loaded_ &&
+           IsKoreanConfigWatchCurrent(korean_config_watch_);
+  }
+
+  bool CanShowKoreanSuggestion(ITfContext* context,
+                               TfEditCookie cookie) override {
+    return TipEditSessionImpl::CanShowKoreanSuggestion(this, context, cookie);
   }
 
   bool PostKoreanWork() override {
@@ -1231,6 +1273,7 @@ class TipTextServiceImpl
 
     DWORD text_edit_sink_cookie = TF_INVALID_COOKIE;
     DWORD text_layout_sink_cookie = TF_INVALID_COOKIE;
+    DWORD status_sink_cookie = TF_INVALID_COOKIE;
     if (FAILED(source->AdviseSink(IID_ITfTextEditSink,
                                   absl::implicit_cast<ITfTextEditSink*>(this),
                                   &text_edit_sink_cookie))) {
@@ -1243,6 +1286,10 @@ class TipTextServiceImpl
       // In general this should not happen.
       text_layout_sink_cookie = TF_INVALID_COOKIE;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    source->AdviseSink(__uuidof(ITfStatusSink),
+                       static_cast<ITfStatusSink*>(this), &status_sink_cookie);
+#endif
 
     // Register private context with sink-cleanup callback.
     private_context_map_.emplace(
@@ -1253,6 +1300,9 @@ class TipTextServiceImpl
                        }
                        if (text_layout_sink_cookie != TF_INVALID_COOKIE) {
                          source->UnadviseSink(text_layout_sink_cookie);
+                       }
+                       if (status_sink_cookie != TF_INVALID_COOKIE) {
+                         source->UnadviseSink(status_sink_cookie);
                        }
                      }));
   }
@@ -1526,10 +1576,21 @@ class TipTextServiceImpl
     if (!::IsWindow(task_window_handle_)) {
       return E_FAIL;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
+      WatchKoreanConfig();
+    }
+#endif
     return S_OK;
   }
 
   HRESULT UninitTaskWindow() {
+    korean_config_loaded_ = false;
+    ui_update_posted_ = false;
+    if (korean_config_watch_) {
+      ::FindCloseChangeNotification(korean_config_watch_);
+      korean_config_watch_ = nullptr;
+    }
     if (!::IsWindow(task_window_handle_)) {
       return S_FALSE;
     }
@@ -1546,7 +1607,12 @@ class TipTextServiceImpl
     }
 
     if (window_handle == self->task_window_handle_) {
+      if (message == WM_TIMER && wparam == kKoreanConfigTimer) {
+        self->WatchKoreanConfig();
+        return 0;
+      }
       if (message == kUpdateUIMessage) {
+        self->ui_update_posted_ = false;
         self->OnUpdateUI();
         return 0;
       }
@@ -1556,6 +1622,40 @@ class TipTextServiceImpl
       }
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
+  }
+
+  void WatchKoreanConfig() {
+    if (KoreanSuggestionPolicyCurrent()) return;
+    const bool had_policy = std::exchange(korean_config_loaded_, false);
+    if (!korean_config_watch_ ||
+        !::FindNextChangeNotification(korean_config_watch_)) {
+      if (korean_config_watch_) {
+        ::FindCloseChangeNotification(korean_config_watch_);
+      }
+      const auto directory = Utf8ToWide(SystemUtil::GetUserProfileDirectory());
+      const HANDLE watch = ::FindFirstChangeNotificationW(
+          directory.c_str(), FALSE,
+          FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+      korean_config_watch_ = watch == INVALID_HANDLE_VALUE ? nullptr : watch;
+    }
+    if (!korean_config_watch_ && !had_policy) return;
+    // Rearm first so a concurrent update during Reload remains observable.
+    if (korean_config_watch_) {
+      config::ConfigHandler::Reload();
+      korean_config_loaded_ = true;
+      const auto settings = config::ConfigHandler::GetSharedConfig();
+      if (KoreanSuggestionPolicyCurrent() && !settings->incognito_mode() &&
+          settings->history_learning_level() ==
+              config::Config::DEFAULT_HISTORY) {
+        return;
+      }
+    }
+    {
+      for (const auto& [context, wrapper] : private_context_map_) {
+        wrapper->get()->korean_state()->CancelSuggestions();
+      }
+      PostUIUpdateMessage();
+    }
   }
 
   void OnKoreanWork() {
@@ -1674,15 +1774,9 @@ class TipTextServiceImpl
     }
     if (auto* private_context = GetPrivateContext(context.get())) {
       auto state = private_context->korean_state();
-      const HWND window = reinterpret_cast<HWND>(lparam);
-      if (wparam != 0 && wparam == state->hanja_visibility_token &&
-          ::IsWindowVisible(window) &&
-          ::GetPropW(window, kHanjaVisibleReceiver) ==
-              renderer_callback_window_handle_ &&
-          reinterpret_cast<uintptr_t>(::GetPropW(window, kHanjaVisibleToken)) ==
-              wparam) {
-        state->session.MarkHanjaPresented();
-      }
+      state->AcceptRendererReceipt(renderer_callback_window_handle_, wparam,
+                                   reinterpret_cast<HWND>(lparam),
+                                   GetThreadContext()->GetFocusRevision());
     }
 #else
     if (FAILED(document_manager->GetBase(&context)) || !context) {
@@ -1740,6 +1834,9 @@ class TipTextServiceImpl
   bool korean_work_posted_ = false;
   KoreanReplayKeyboard korean_replay_keyboard_;
   HWND task_window_handle_;
+  HANDLE korean_config_watch_ = nullptr;
+  bool korean_config_loaded_ = false;
+  bool ui_update_posted_ = false;
   HWND renderer_callback_window_handle_;
 };
 

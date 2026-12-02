@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "client/client_interface.h"
@@ -64,6 +65,8 @@ struct KoreanNativeKey {
   LPARAM lparam = 0;
   int32_t focus_revision = 0;
   uint64_t input_revision = 0;
+  uint64_t suggestion_generation = 0;
+  uint32_t visible_suggestion_token = 0;
   bool open = false;
   Action action = Action::kKey;
   std::array<BYTE, 256> keyboard{};
@@ -93,8 +96,44 @@ struct KoreanContextState {
     committed_prefix.clear();
   }
 
+  void CancelSuggestions() {
+    ++suggestion_generation;
+    pending_suggestion.reset();
+    session.ResetSuggestionContext();
+    suggestion_range.reset();
+    suggestion_caret.reset();
+    suggestion_previous_word.reset();
+    if (!session.HasHanja()) {
+      hanja_visibility_token = 0;
+    }
+    suggestion_window = nullptr;
+  }
+
+  struct PendingSuggestion {
+    KoreanSuggestionModel::Query query;
+    std::string preedit;
+    uint64_t input_revision;
+    int32_t focus_revision;
+  };
+  std::optional<PendingSuggestion> pending_suggestion;
+
+  // TSF can run a render receipt between testing a key and delivering it.
+  struct TestedSuggestionKey {
+    WPARAM wparam;
+    LPARAM lparam;
+    uint32_t visible_token;
+  };
+  std::optional<TestedSuggestionKey> tested_suggestion_key;
+
+  // A render receipt grants authority for the current rows and focused row.
+  // A hidden or reused renderer window revokes it before processing a key.
+  bool CheckSuggestionVisibility(HWND receiver);
+  void AcceptRendererReceipt(HWND receiver, WPARAM token, HWND window,
+                             int32_t focus_revision);
+
   void AbandonEdit() {
     CancelHanja();
+    CancelSuggestions();
     ClearRecentHangul();
     ClearCommittedPrefix();
     edit.reset();
@@ -109,6 +148,12 @@ struct KoreanContextState {
   }
 
   KoreanSession session;
+  wil::com_ptr_nothrow<ITfRange> suggestion_range;
+  wil::com_ptr_nothrow<ITfRange> suggestion_caret;
+  wil::com_ptr_nothrow<ITfRange> suggestion_previous_word;
+  HWND suggestion_window = nullptr;
+  uint64_t suggestion_generation = 0;
+  int32_t suggestion_focus_revision = 0;
   wil::com_ptr_nothrow<ITfRange> hanja_range;
   wil::com_ptr_nothrow<ITfRange> hanja_selection;
   std::wstring hanja_original;

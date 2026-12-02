@@ -37,6 +37,10 @@
 
 #include <cstdint>
 
+namespace mozc::commands {
+class RendererCommand;
+}
+
 namespace mozc {
 namespace win32 {
 namespace tsf {
@@ -62,6 +66,17 @@ class TipTextService : public IUnknown {
   // Sends UI update message to the renderer.
   virtual void PostUIUpdateMessage() = 0;
   virtual bool PostKoreanWork() { return false; }
+  virtual bool KoreanSuggestionPolicyCurrent() const { return true; }
+  static bool IsKoreanConfigWatchCurrent(HANDLE watch) {
+    return watch && watch != INVALID_HANDLE_VALUE &&
+           ::WaitForSingleObject(watch, 0) == WAIT_TIMEOUT;
+  }
+  virtual bool CanShowKoreanSuggestion(ITfContext*, TfEditCookie) {
+    return false;
+  }
+  virtual bool DispatchRendererCommand(const commands::RendererCommand&) {
+    return false;
+  }
   virtual bool CanDeferKoreanInput(HWND) { return false; }
   virtual bool PostKoreanReplay(ITfContext*, const KoreanNativeKey&) {
     return false;

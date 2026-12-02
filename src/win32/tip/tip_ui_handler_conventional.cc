@@ -226,7 +226,8 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   const auto korean = private_context->korean_state();
-  auto range = korean->hanja_range;
+  auto range = korean->session.HasHanja() ? korean->hanja_range
+                                          : korean->suggestion_range;
 #else
   wil::com_ptr_nothrow<ITfRange> range =
       has_composition ? GetCompositionRange(context, read_cookie)
@@ -257,7 +258,12 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
                                       nullptr))) {
     return false;
   }
-  if (FAILED(target_range->ShiftEnd(read_cookie, target_pos + 1, &shifted,
+  if (
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      !(korean->session.HasSuggestions() &&
+        korean->session.candidate_reading().empty()) &&
+#endif
+      FAILED(target_range->ShiftEnd(read_cookie, target_pos + 1, &shifted,
                                     nullptr))) {
     return false;
   }
@@ -348,6 +354,13 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   }
   const auto korean = private_context->korean_state();
   korean->hanja_visibility_token = 0;
+  korean->session.RevokeSuggestionPresentation();
+  korean->suggestion_window = nullptr;
+  if (korean->session.HasSuggestions() &&
+      !text_service->CanShowKoreanSuggestion(context, read_cookie)) {
+    korean->CancelSuggestions();
+    return;
+  }
   const auto* rows = korean->session.candidates();
   if (!rows || korean->retired || korean->close.pending) {
     return;
@@ -362,14 +375,20 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   }
 
   auto* window = command->mutable_output()->mutable_candidate_window();
-  window->set_category(commands::CONVERSION);
+  const bool suggestion = korean->session.HasSuggestions();
+  const bool armed = korean->session.SuggestionArmed();
+  window->set_category(!suggestion ? commands::CONVERSION
+                       : armed     ? commands::PREDICTION
+                                   : commands::SUGGESTION);
   window->set_size(rows->size());
   window->set_position(0);
   window->set_page_size(KoreanSession::kHanjaPageSize);
   const size_t focus = korean->session.candidate_index();
-  window->set_focused_index(focus);
+  if (!suggestion || armed) {
+    window->set_focused_index(focus);
+  }
   auto* footer = window->mutable_footer();
-  footer->set_index_visible(true);
+  footer->set_index_visible(!suggestion || armed);
   footer->set_label(std::string(korean->session.candidate_reading()));
   const size_t start =
       focus / KoreanSession::kHanjaPageSize * KoreanSession::kHanjaPageSize;
@@ -380,7 +399,9 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     candidate->set_index(i);
     candidate->set_value((*rows)[i].text);
     auto* annotation = candidate->mutable_annotation();
-    annotation->set_shortcut(std::to_string(i - start + 1));
+    if (!suggestion || armed) {
+      annotation->set_shortcut(std::to_string(i - start + 1));
+    }
     annotation->set_description((*rows)[i].annotation);
   }
   command->set_visible(true);
@@ -397,7 +418,8 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   app_info->set_process_id(::GetCurrentProcessId());
   app_info->set_thread_id(::GetCurrentThreadId());
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  app_info->set_ui_visibilities(ApplicationInfo::ShowCandidateWindow);
+  app_info->set_ui_visibilities(ApplicationInfo::ShowCandidateWindow |
+                                ApplicationInfo::ShowSuggestWindow);
   const HWND receiver = text_service->renderer_callback_window_handle();
   if (!receiver || !FillWindowHandle(context, app_info) ||
       text_service->GetPrivateContext(context) != private_context ||
@@ -468,7 +490,8 @@ class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
     bool no_layout = false;
     UpdateCommand(text_service_.get(), context_.get(), edit_cookie, &command,
                   &no_layout);
-    if (!no_layout || !command.visible()) {
+    if ((!no_layout || !command.visible()) &&
+        !text_service_->DispatchRendererCommand(command)) {
       Win32RendererClient::OnUpdated(command);
     }
     return S_OK;
@@ -543,7 +566,8 @@ bool TipUiHandlerConventional::Update(TipTextService* text_service,
   RendererCommand command;
   bool no_layout = false;
   UpdateCommand(text_service, context, read_cookie, &command, &no_layout);
-  if (!no_layout || !command.visible()) {
+  if ((!no_layout || !command.visible()) &&
+      !text_service->DispatchRendererCommand(command)) {
     Win32RendererClient::OnUpdated(command);
   }
   return true;

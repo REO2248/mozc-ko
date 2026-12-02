@@ -190,7 +190,7 @@ mozc_cc_library(
     hdrs = ["text_renderer.h"],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
-    visibility = ["//visibility:private"],
+    visibility = ["//win32/tip:__pkg__"],
     deps = [
         ":win32_dpi_util",
         ":win32_font_util",
@@ -249,6 +249,7 @@ mozc_cc_library(
 
 mozc_cc_library(
     name = "window_manager",
+    visibility = ["//win32/tip:__pkg__"],
     srcs = ["window_manager.cc"],
     hdrs = ["window_manager.h"],
     tags = MOZC_TAGS.WIN_ONLY,

@@ -398,6 +398,130 @@ bool IsHanjaTargetCurrent(const KoreanContextState& state, ITfRange* selection,
   return range && SameRange(selection, previous_selection.get(), cookie) &&
          ReadHanjaTarget(range.get(), cookie, &text) && text == expected;
 }
+
+// Read a bounded token immediately before a collapsed selection. The extra
+// character distinguishes a whole token from one clipped by the search limit.
+wil::com_ptr_nothrow<ITfRange> ReadSuggestionToken(ITfRange* caret,
+                                                   TfEditCookie cookie,
+                                                   std::wstring* word) {
+  BOOL empty = FALSE;
+  wil::com_ptr_nothrow<ITfRange> range;
+  LONG shifted = 0;
+  if (!caret || FAILED(caret->IsEmpty(cookie, &empty)) || !empty ||
+      FAILED(caret->Clone(&range)) ||
+      FAILED(range->ShiftStart(cookie, -kMaxHanjaUnits, &shifted, nullptr))) {
+    return nullptr;
+  }
+  std::wstring full;
+  if (!AllowsHanjaAt(range.get(), cookie) ||
+      !ReadHanjaRange(range.get(), cookie, &full)) {
+    return nullptr;
+  }
+  const auto separator = full.find_last_of(L" \t\r\n\u3000");
+  const size_t start = separator == full.npos ? 0 : separator + 1;
+  if (start == full.size() || (start == 0 && shifted == -kMaxHanjaUnits)) {
+    return nullptr;
+  }
+  if (start != 0) {
+    LONG moved = 0;
+    if (FAILED(range->ShiftStart(cookie, static_cast<LONG>(start), &moved,
+                                 nullptr)) ||
+        moved != static_cast<LONG>(start)) {
+      return nullptr;
+    }
+  }
+  *word = full.substr(start);
+  return range;
+}
+
+bool IsSuggestionTargetCurrent(const KoreanContextState& state,
+                               ITfRange* selection, TfEditCookie cookie,
+                               std::string_view original) {
+  const auto target = state.suggestion_range;
+  std::wstring text;
+  if (!target || !SameRange(selection, state.suggestion_caret.get(), cookie) ||
+      !TipRangeUtil::IsCaretAtRangeEnd(selection, target.get(), cookie) ||
+      !AllowsHanjaAt(target.get(), cookie) ||
+      !ReadHanjaRange(target.get(), cookie, &text) ||
+      text != Utf8ToWide(original)) {
+    return false;
+  }
+  std::wstring left;
+  std::wstring right;
+  const auto boundary = [](wchar_t c) {
+    return std::wstring_view(L" \t\r\n\u3000").find(c) !=
+           std::wstring_view::npos;
+  };
+  return ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_START, &left) &&
+         (original.empty() ? left.ends_with(L' ')
+                           : left.empty() || boundary(left.back())) &&
+         ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_END, &right) &&
+         (right.empty() || boundary(right.front()));
+}
+
+bool SetSuggestionTarget(KoreanContextState& state, ITfRange* caret,
+                         ITfRange* target, TfEditCookie cookie) {
+  state.suggestion_range.reset();
+  state.suggestion_caret.reset();
+  return target && caret && SUCCEEDED(target->Clone(&state.suggestion_range)) &&
+         SUCCEEDED(caret->Clone(&state.suggestion_caret)) &&
+         IsSuggestionTargetCurrent(state, caret, cookie,
+                                   state.session.candidate_reading());
+}
+
+bool PublishCompositionSuggestion(KoreanContextState& state,
+                                  TfEditCookie cookie) {
+  if (!state.session.HasSuggestions()) {
+    state.suggestion_range.reset();
+    state.suggestion_caret.reset();
+    return false;
+  }
+  const auto caret = state.last_caret;
+  wil::com_ptr_nothrow<ITfRange> target;
+  if (state.session.candidate_reading().empty()) {
+    target = caret;
+  } else if (!state.composition) {
+    target = state.committed_prefix_range;
+  } else if (SUCCEEDED(state.composition->GetRange(&target)) &&
+             state.committed_prefix_range &&
+             !TipRangeUtil::ExtendToAdjacentPrefix(
+                 target.get(), state.committed_prefix_range.get(), cookie)) {
+    target.reset();
+  }
+  if (SetSuggestionTarget(state, caret.get(), target.get(), cookie)) {
+    return true;
+  }
+  state.CancelSuggestions();
+  return false;
+}
+
+bool AllowsSuggestionPolicy(TipTextService* service, ITfContext* context) {
+  TF_STATUS status{};
+  const auto settings = config::ConfigHandler::GetSharedConfig();
+  return service->KoreanSuggestionPolicyCurrent() &&
+         SUCCEEDED(context->GetStatus(&status)) &&
+         (status.dwDynamicFlags & TF_SD_READONLY) == 0 &&
+         !settings->incognito_mode() &&
+         settings->history_learning_level() == config::Config::DEFAULT_HISTORY;
+}
+
+bool AllowsSuggestionsAt(TipTextService* service, ITfContext* context,
+                         ITfRange* selection, TfEditCookie cookie) {
+  return AllowsSuggestionPolicy(service, context) &&
+         AllowsHanjaAt(selection, cookie);
+}
+
+bool MatchesLearningWord(ITfRange* range, TfEditCookie cookie,
+                         std::string_view expected, bool needs_space) {
+  if (!AllowsHanjaAt(range, cookie)) return false;
+  std::wstring actual;
+  if (!ReadHanjaRange(range, cookie, &actual)) return false;
+  const bool space = actual.ends_with(L' ');
+  if (space) actual.pop_back();
+  return (!needs_space || space) && !actual.empty() &&
+         std::ranges::all_of(actual, IsHangulSyllable) &&
+         actual == Utf8ToWide(expected);
+}
 #endif  // !GOOGLE_JAPANESE_INPUT_BUILD
 
 HRESULT SetReadingProperties(ITfContext* context, ITfRange* range,
@@ -832,14 +956,23 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   const auto current = GetKoreanState(text_service, context);
   BOOL own_write = FALSE;
-  if (current && !current->editing &&
-      (FAILED(
-           context->InWriteSession(text_service->GetClientID(), &own_write)) ||
-       !own_write)) {
+  const bool external_edit = current && !current->editing &&
+                             (FAILED(context->InWriteSession(
+                                  text_service->GetClientID(), &own_write)) ||
+                              !own_write);
+  if (external_edit) {
+    if (current->suggestion_previous_word &&
+        TipRangeUtil::EditTouchesRange(
+            edit_record, write_cookie,
+            current->suggestion_previous_word.get())) {
+      current->suggestion_previous_word.reset();
+    }
     if (const auto prefix = current->committed_prefix_range;
         prefix && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
                                                  prefix.get())) {
       current->ClearCommittedPrefix();
+      current->CancelSuggestions();
+      *update_ui = true;
     }
     if (const auto recent = current->recent_hangul_range;
         recent && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
@@ -854,6 +987,15 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
       *update_ui = true;
     }
     BOOL selection_changed = FALSE;
+    if (current->session.HasSuggestions() &&
+        (FAILED(edit_record->GetSelectionStatus(&selection_changed)) ||
+         selection_changed ||
+         (current->suggestion_range &&
+          TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                         current->suggestion_range.get())))) {
+      current->CancelSuggestions();
+      *update_ui = true;
+    }
     if ((current->hanja_range ||
          (current->edit && current->edit->output.hanja_commit)) &&
         (FAILED(edit_record->GetSelectionStatus(&selection_changed)) ||
@@ -871,6 +1013,12 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     result = TipRangeUtil::GetDefaultSelection(
         context, write_cookie, &selection_range, &active_sel_end);
     if (FAILED(result)) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (current && current->session.suggestion_model()) {
+        *update_ui |= current->session.HasSuggestions();
+        current->CancelSuggestions();
+      }
+#endif
       return result;
     }
     std::vector<InputScope> input_scopes;
@@ -885,6 +1033,16 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     bool open = TipStatus::IsOpen(text_service->GetThreadManager());
     if (const auto state = GetKoreanState(text_service, context)) {
+      if (state->session.HasSuggestions() &&
+          (FAILED(result) ||
+           !AllowsSuggestionsAt(text_service, context, selection_range.get(),
+                                write_cookie) ||
+           !IsSuggestionTargetCurrent(*state, selection_range.get(),
+                                      write_cookie,
+                                      state->session.candidate_reading()))) {
+        state->CancelSuggestions();
+        *update_ui = true;
+      }
       for (const auto& work : state->keys) {
         if (work.action == KoreanNativeKey::Action::kSetMode ||
             work.action == KoreanNativeKey::Action::kModeChanged) {
@@ -911,7 +1069,7 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   if (state && !state->editing && !state->pending_caret) {
-    if (state->session.candidates() && !state->edit) {
+    if (state->session.HasHanja() && !state->edit) {
       wil::com_ptr_nothrow<ITfRange> selection;
       TfActiveSelEnd end = TF_AE_NONE;
       if (FAILED(TipRangeUtil::GetDefaultSelection(context, write_cookie,
@@ -934,6 +1092,9 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
                                          state->last_caret.get()))) {
         ++state->input_revision;
         state->ClearRecentHangul();
+        if (external_edit) {
+          state->CancelSuggestions();
+        }
         // The host moved the caret while a retry was pending. Retain the
         // text already visible in the original range and discard stale work.
         if (state->edit) {
@@ -942,6 +1103,42 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
           state->session.Reset();
           return TipEditSession::SubmitAsync(text_service, context) ? S_OK
                                                                     : E_FAIL;
+        }
+      }
+    }
+  }
+  if (external_edit && state && !composition && !state->edit &&
+      !state->close.pending && !state->session.HasHanja() &&
+      TipStatus::IsOpen(text_service->GetThreadManager()) &&
+      TipEditSession::IsFocusedContext(text_service, context)) {
+    const auto* model = state->session.suggestion_model();
+    if (model && (model->options().number || model->options().date)) {
+      wil::com_ptr_nothrow<ITfRange> caret;
+      TfActiveSelEnd end = TF_AE_NONE;
+      std::wstring word;
+      if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, write_cookie,
+                                                      &caret, &end)) &&
+          AllowsSuggestionsAt(text_service, context, caret.get(),
+                              write_cookie)) {
+        std::wstring tail;
+        if (!ReadHanjaNeighbor(caret.get(), write_cookie, TF_ANCHOR_START,
+                               &tail) ||
+            tail.empty() || tail.back() < L'0' || tail.back() > L'9') {
+          return S_OK;
+        }
+        const auto target =
+            ReadSuggestionToken(caret.get(), write_cookie, &word);
+        if (target &&
+            TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                           target.get()) &&
+            state->session.SuggestNumberOrDate(WideToUtf8(word))) {
+          state->suggestion_focus_revision =
+              text_service->GetThreadContext()->GetFocusRevision();
+          if (!SetSuggestionTarget(*state, caret.get(), target.get(),
+                                   write_cookie)) {
+            state->CancelSuggestions();
+          }
+          *update_ui = true;
         }
       }
     }
@@ -1062,7 +1259,11 @@ HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,
   const HRESULT result = OnEndEditImpl(text_service, context, write_cookie,
                                        edit_record, &update_ui);
   if (update_ui) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    text_service->PostUIUpdateMessage();
+#else
     TipEditSessionImpl::UpdateUI(text_service, context, write_cookie);
+#endif
   }
   return result;
 }
@@ -1097,6 +1298,7 @@ HRESULT TipEditSessionImpl::OnCompositionTerminated(
     state->edit.reset();
     const bool had_candidates = state->session.candidates() != nullptr;
     state->CancelHanja();
+    state->CancelSuggestions();
     state->ClearRecentHangul();
     state->ClearCommittedPrefix();
     state->session.Reset();
@@ -1150,6 +1352,59 @@ HRESULT TipEditSessionImpl::UpdateContext(TipTextService* text_service,
   return result;
 }
 
+bool TipEditSessionImpl::CanShowKoreanSuggestion(TipTextService* service,
+                                                 ITfContext* context,
+                                                 TfEditCookie cookie) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  auto state = GetKoreanState(service, context);
+  if (!state || !state->session.HasSuggestions() || state->close.pending ||
+      state->retired ||
+      state->suggestion_focus_revision !=
+          service->GetThreadContext()->GetFocusRevision() ||
+      (TipStatus::IsOpen(service->GetThreadManager()) ==
+       state->session.SuggestionIsRepair())) {
+    return false;
+  }
+  wil::com_ptr_nothrow<ITfRange> caret;
+  TfActiveSelEnd end = TF_AE_NONE;
+  return SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &caret,
+                                                     &end)) &&
+         AllowsSuggestionsAt(service, context, caret.get(), cookie) &&
+         IsSuggestionTargetCurrent(*state, caret.get(), cookie,
+                                   state->session.candidate_reading());
+#else
+  return false;
+#endif
+}
+
+void TipEditSessionImpl::RefreshKoreanSuggestions(TipTextService* service,
+                                                  ITfContext* context,
+                                                  TfEditCookie cookie) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  auto state = GetKoreanState(service, context);
+  if (!state || !state->pending_suggestion) return;
+  const auto pending = std::exchange(state->pending_suggestion, std::nullopt);
+  wil::com_ptr_nothrow<ITfRange> caret;
+  TfActiveSelEnd end = TF_AE_NONE;
+  if (state->close.pending || state->retired || state->edit ||
+      state->input_revision != pending->input_revision ||
+      pending->focus_revision !=
+          service->GetThreadContext()->GetFocusRevision() ||
+      !TipStatus::IsOpen(service->GetThreadManager()) ||
+      !TipEditSession::IsFocusedContext(service, context) ||
+      FAILED(
+          TipRangeUtil::GetDefaultSelection(context, cookie, &caret, &end)) ||
+      !SameRange(caret.get(), state->last_caret.get(), cookie) ||
+      !AllowsSuggestionsAt(service, context, caret.get(), cookie)) {
+    state->CancelSuggestions();
+    return;
+  }
+  state->session.RefreshSuggestions(pending->query, pending->preedit);
+  state->suggestion_focus_revision = pending->focus_revision;
+  PublishCompositionSuggestion(*state, cookie);
+#endif
+}
+
 HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                            ITfContext* context,
                                            TfEditCookie cookie,
@@ -1191,8 +1446,27 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
            SUCCEEDED(service->GetThreadManager()->IsThreadFocus(&focused)) &&
            focused && TipEditSession::IsFocusedContext(service, context);
   };
+  const auto same_suggestion_context = [&] {
+    return work.suggestion_generation == state->suggestion_generation &&
+           work.input_revision == state->input_revision &&
+           work.focus_revision ==
+               service->GetThreadContext()->GetFocusRevision();
+  };
+  const auto can_edit_suggestion = [&] {
+    BOOL focused = FALSE;
+    return same_suggestion_context() &&
+           SUCCEEDED(service->GetThreadManager()->IsThreadFocus(&focused)) &&
+           focused && TipEditSession::IsFocusedContext(service, context);
+  };
+  const auto same_suggestion_presentation = [&] {
+    return work.visible_suggestion_token != 0 &&
+           work.visible_suggestion_token == state->hanja_visibility_token &&
+           state->CheckSuggestionVisibility(
+               service->renderer_callback_window_handle());
+  };
   const bool had_candidates = state->session.candidates() != nullptr;
   if (!state->edit) {
+    state->pending_suggestion.reset();
     if (key.kind == Kind::kToggle && key.repeat) {
       *eaten = TRUE;
       return S_OK;
@@ -1200,18 +1474,23 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     wil::com_ptr_nothrow<ITfRange> selection;
     TfActiveSelEnd active_end = TF_AE_NONE;
     std::vector<InputScope> scopes;
-    const bool active = open && !TipStatus::IsDisabledContext(context) &&
-                        !TipStatus::IsEmptyContext(context) &&
-                        SUCCEEDED(TipRangeUtil::GetDefaultSelection(
-                            context, cookie, &selection, &active_end)) &&
-                        SUCCEEDED(TipRangeUtil::GetInputScopes(
-                            selection.get(), cookie, &scopes)) &&
-                        TipInputModeManager::AllowsKoreanInput(scopes);
+    const bool allowed = !TipStatus::IsDisabledContext(context) &&
+                         !TipStatus::IsEmptyContext(context) &&
+                         SUCCEEDED(TipRangeUtil::GetDefaultSelection(
+                             context, cookie, &selection, &active_end)) &&
+                         SUCCEEDED(TipRangeUtil::GetInputScopes(
+                             selection.get(), cookie, &scopes)) &&
+                         TipInputModeManager::AllowsKoreanInput(scopes);
+    const bool active = allowed && open;
+    const bool allow_suggestions =
+        allowed && state->session.suggestion_model() &&
+        same_suggestion_context() && AllowsSuggestionPolicy(service, context) &&
+        std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
     if (!is_current()) {
       return S_OK;
     }
     const bool valid_hanja_target =
-        !had_candidates ||
+        !state->session.HasHanja() ||
         (active && can_edit_hanja() && AllowsHanjaAt(selection.get(), cookie) &&
          IsHanjaTargetCurrent(*state, selection.get(), cookie));
     if (!is_current()) {
@@ -1244,7 +1523,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     std::optional<KoreanSession::HanjaRequest> request;
     std::string reading;
     if (active && key.kind == Kind::kHanja && !key.repeat &&
-        !state->session.candidates() &&
+        !state->session.HasHanja() &&
         TipEditSession::IsFocusedContext(service, context) &&
         AllowsHanjaAt(selection.get(), cookie)) {
       wil::com_ptr_nothrow<ITfRange> range;
@@ -1276,12 +1555,55 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (!is_current()) {
       return S_OK;
     }
-    const bool still_has_candidates = state->session.candidates() != nullptr;
+    if (state->session.HasSuggestions() &&
+        (!allow_suggestions ||
+         (same_suggestion_presentation() &&
+          (key.kind == Kind::kEnter ||
+           key.candidate_action !=
+               KoreanSession::Key::CandidateAction::kNone) &&
+          !IsSuggestionTargetCurrent(*state, selection.get(), cookie,
+                                     state->session.candidate_reading())))) {
+      state->CancelSuggestions();
+    }
+    std::wstring repair_word;
+    wil::com_ptr_nothrow<ITfRange> repair_target;
+    if (key.kind == Kind::kRepair && !open && allow_suggestions) {
+      repair_target =
+          ReadSuggestionToken(selection.get(), cookie, &repair_word);
+    }
+    if (!is_current()) {
+      return S_OK;
+    }
+    const bool still_has_hanja = state->session.HasHanja();
     KoreanSession next = state->session;
-    auto output = next.SendKey(key, active, request ? &*request : nullptr);
+    if (!same_suggestion_presentation()) {
+      next.RevokeSuggestionPresentation();
+    }
+    auto output = next.SendKey(key, active, request ? &*request : nullptr,
+                               allow_suggestions && same_suggestion_context(),
+                               WideToUtf8(repair_word),
+                               /*defer_suggestions=*/true);
+    if (output.suggestion_ui_only) {
+      state->session = std::move(next);
+      state->hanja_visibility_token = 0;
+      state->suggestion_window = nullptr;
+      state->suggestion_focus_revision = work.focus_revision;
+      if (key.kind == Kind::kRepair &&
+          (!state->session.HasSuggestions() ||
+           !SetSuggestionTarget(*state, selection.get(), repair_target.get(),
+                                cookie))) {
+        state->CancelSuggestions();
+        output.consumed = false;
+      }
+      *eaten = output.consumed;
+      service->PostUIUpdateMessage();
+      return S_OK;
+    }
     if (output.hanja_ui_only) {
       state->session = std::move(next);
-      if (!state->session.candidates()) {
+      state->suggestion_range.reset();
+      state->suggestion_caret.reset();
+      if (!state->session.HasHanja()) {
         state->CancelHanja();
       }
       *eaten = output.consumed;
@@ -1290,7 +1612,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       }
       return S_OK;
     }
-    if (still_has_candidates && !output.hanja_commit) {
+    if (still_has_hanja && !output.hanja_commit) {
       state->CancelHanja();
       UpdateUI(service, context, cookie);
       if (!is_current()) {
@@ -1365,6 +1687,32 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           return Result::kApplied;
         }
 
+        if (output.suggestion_original && step == Step::kReplace) {
+          wil::com_ptr_nothrow<ITfRange> selection;
+          TfActiveSelEnd end = TF_AE_NONE;
+          const auto target = state->suggestion_range;
+          if (FAILED(TipRangeUtil::GetDefaultSelection(context, cookie,
+                                                       &selection, &end)) ||
+              !AllowsSuggestionsAt(service, context, selection.get(), cookie) ||
+              !same_suggestion_presentation() ||
+              !IsSuggestionTargetCurrent(*state, selection.get(), cookie,
+                                         *output.suggestion_original) ||
+              !can_edit_suggestion() || !is_current()) {
+            return Result::kInvalidated;
+          }
+          const std::wstring text = Utf8ToWide(output.commit);
+          if (FAILED(target->SetText(cookie, 0, text.data(), text.size()))) {
+            return Result::kRetry;
+          }
+          *eaten = TRUE;
+          if (!is_current()) {
+            return Result::kInvalidated;
+          }
+          state->pending_caret = target;
+          state->ClearCommittedPrefix();
+          TrackCommittedPrefix(*state, target.get(), cookie, text);
+          return Result::kApplied;
+        }
         if (output.hanja_commit && step == Step::kReplace) {
           // A retry may run after a different TSF edit. Revalidate both the
           // selection and original text immediately before touching the store.
@@ -1478,7 +1826,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         }
         return composed ? Result::kApplied : Result::kCommittedPreedit;
       },
-      can_edit_hanja);
+      [&] {
+        return output.suggestion_original ? can_edit_suggestion()
+                                          : can_edit_hanja();
+      });
 
   if (result == Result::kRetry) {
     *eaten = edit->owns_key();
@@ -1489,7 +1840,13 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       state->edit.reset();
       state->preedit_start.reset();
       state->pending_caret.reset();
-      if (output.hanja_commit && !edit->applied_text()) {
+      if (output.suggestion_original && !edit->applied_text()) {
+        state->CancelSuggestions();
+        // The renderer, scope, or caret changed while this edit was queued.
+        // No text was written, so process the original key through M2.
+        state->editing = false;
+        return ApplyKoreanKey(service, context, cookie, work, eaten);
+      } else if (output.hanja_commit && !edit->applied_text()) {
         *eaten = TRUE;
         state->CancelHanja();
       } else {
@@ -1509,8 +1866,48 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   state->pending_caret.reset();
   *eaten = output.consumed;
   state->ClearRecentHangul();
+  if (!state->session.HasHanja()) {
+    if (output.suggestion_query && same_suggestion_context() &&
+        AllowsSuggestionPolicy(service, context)) {
+      state->pending_suggestion = KoreanContextState::PendingSuggestion{
+          *output.suggestion_query, output.preedit, work.input_revision,
+          work.focus_revision};
+    } else if (!same_suggestion_context()) {
+      state->CancelSuggestions();
+    }
+    state->suggestion_range.reset();
+    state->suggestion_caret.reset();
+    if (had_candidates || state->pending_suggestion) {
+      service->PostUIUpdateMessage();
+    }
+  }
+  const auto* model = state->session.suggestion_model();
+  if (model && model->options().learning && is_current() &&
+      (output.suggestion_learning || key.kind == Kind::kSpace) &&
+      can_edit_suggestion() && AllowsSuggestionPolicy(service, context)) {
+    const auto committed = state->committed_prefix_range;
+    if (output.suggestion_learning &&
+        MatchesLearningWord(committed.get(), cookie,
+                            output.suggestion_learning->word, false)) {
+      auto learning = *output.suggestion_learning;
+      LONG gap = 0;
+      const auto previous = state->suggestion_previous_word;
+      if (!MatchesLearningWord(previous.get(), cookie, learning.previous,
+                               true) ||
+          FAILED(previous->CompareEnd(cookie, committed.get(), TF_ANCHOR_START,
+                                      &gap)) ||
+          gap != 0) {
+        learning.previous.clear();
+      }
+      model->Learn(learning);
+    }
+    if (key.kind == Kind::kSpace) {
+      state->suggestion_previous_word = committed;
+    }
+  }
   if (output.hanja_commit) {
     state->CancelHanja();
+    state->CancelSuggestions();
     state->ClearCommittedPrefix();
     if (output.hanja_commit->history && !output.hanja_commit->choices.empty() &&
         HanjaHistoryLevel() == config::Config::DEFAULT_HISTORY) {
@@ -1574,6 +1971,7 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
   ++state->revision;
   state->composition.reset();
   state->CancelHanja();
+  state->CancelSuggestions();
   state->ClearRecentHangul();
   state->ClearCommittedPrefix();
   state->session.Reset();

@@ -31,9 +31,13 @@
 
 #include <msctf.h>
 
+#include <array>
+#include <atomic>
+#include <cwchar>
 #include <memory>
 
 #include "base/const.h"
+#include "base/win32/wide_char.h"
 #include "client/client.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
@@ -78,7 +82,75 @@ KoreanLayout ReadKoreanLayout() {
   }
 }
 
+KoreanSuggestionOptions ReadKoreanSuggestions() {
+  KoreanSuggestionOptions options{
+      .completion = ReadKoreanSetting(L"KoreanCompletion", 1) != 0,
+      .next_word = ReadKoreanSetting(L"KoreanNextWord", 1) != 0,
+      .typo = ReadKoreanSetting(L"KoreanTypo", 0) != 0,
+      .number = ReadKoreanSetting(L"KoreanNumber", 1) != 0,
+      .date = ReadKoreanSetting(L"KoreanDate", 1) != 0,
+      .emoji = ReadKoreanSetting(L"KoreanEmoji", 1) != 0,
+      .repair = ReadKoreanSetting(L"KoreanRepair", 1) != 0,
+      .spacing = ReadKoreanSetting(L"KoreanSpacing", 1) != 0,
+      .learning = ReadKoreanSetting(L"KoreanLearning", 0) != 0,
+      .keyboard = ::GetKeyboardType(0) == 0x7
+                      ? ko_typo::KeyboardGeometry::kJis
+                      : ko_typo::KeyboardGeometry::kAnsi,
+  };
+  std::array<wchar_t, 1024> joins{};
+  DWORD size = sizeof(joins) - sizeof(wchar_t);
+  if (options.spacing &&
+      ::RegGetValueW(HKEY_CURRENT_USER, kMozcRegKey, L"KoreanSpacingJoins",
+                     RRF_RT_REG_MULTI_SZ, nullptr, joins.data(),
+                     &size) == ERROR_SUCCESS) {
+    for (const wchar_t* term = joins.data(); *term != L'\0';
+         term += std::wcslen(term) + 1) {
+      options.joined_terms.push_back(WideToUtf8(term));
+    }
+  }
+  static std::atomic<DWORD> applied{0};
+  const DWORD generation = ReadKoreanSetting(L"KoreanClearHistory", 0);
+  if (applied.load() != generation && KoreanSuggestionModel::ClearHistory()) {
+    applied.store(generation);
+  }
+  return options;
+}
+
 }  // namespace
+
+namespace {
+bool RendererWindowMatches(HWND receiver, HWND window, WPARAM token) {
+  return token && window && ::IsWindowVisible(window) &&
+         ::GetPropW(window, kHanjaVisibleReceiver) == receiver &&
+         reinterpret_cast<uintptr_t>(::GetPropW(window, kHanjaVisibleToken)) ==
+             token;
+}
+}  // namespace
+
+bool KoreanContextState::CheckSuggestionVisibility(HWND receiver) {
+  if (!session.SuggestionPresented()) return false;
+  if (RendererWindowMatches(receiver, suggestion_window,
+                            hanja_visibility_token)) {
+    return true;
+  }
+  session.RevokeSuggestionPresentation();
+  suggestion_window = nullptr;
+  hanja_visibility_token = 0;
+  return false;
+}
+
+void KoreanContextState::AcceptRendererReceipt(HWND receiver, WPARAM token,
+                                               HWND window,
+                                               int32_t focus_revision) {
+  if (token != hanja_visibility_token ||
+      !RendererWindowMatches(receiver, window, token))
+    return;
+  if (session.HasSuggestions()) {
+    if (suggestion_focus_revision != focus_revision || close.pending) return;
+    suggestion_window = window;
+  }
+  session.MarkHanjaPresented();
+}
 
 class TipPrivateContext::InternalState {
  public:
@@ -111,6 +183,7 @@ void TipPrivateContext::EnsureInitialized() {
   if (!state_->korean_state_) {
     state_->korean_state_ =
         std::make_shared<KoreanContextState>(ReadKoreanLayout());
+    state_->korean_state_->session.EnableSuggestions(ReadKoreanSuggestions());
     state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
     state_->right_ctrl_converts_ =
         ReadKoreanSetting(L"RightCtrlConverts", 1) != 0;

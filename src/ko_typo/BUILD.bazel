@@ -37,6 +37,7 @@ filegroup(
 cc_library(
     name = "keyboard_geometry",
     hdrs = ["keyboard_geometry.h"],
+    visibility = ["//session:__pkg__"],
 )
 
 cc_library(

@@ -231,6 +231,8 @@ mozc_cc_library(
         "//base/win32:com_implements",
         "//base/win32:hresult",
         "//base/win32:hresultor",
+        "//base/win32:wide_char",
+        "//config:config_handler",
         "//hanja:history",
         "//protocol:commands_cc_proto",
         "//win32/base:msctf_dll",  # buildcleaner: keep
@@ -518,6 +520,39 @@ mozc_cc_test(
     ],
 )
 
+mozc_cc_test(
+    name = "korean_tsf_test",
+    size = "medium",
+    timeout = "long",
+    srcs = ["korean_tsf_test.cc"],
+    features = features_gdi(),
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":tip_edit_session",
+        ":tip_keyevent_handler",
+        ":tip_private_context",
+        ":tip_status",
+        ":tip_text_service",
+        ":tip_thread_context",
+        ":tip_ui_handler_impl",
+        "//base:const",
+        "//base:file_util",
+        "//base:system_util",
+        "//base/win32:com_implements",
+        "//config:config_handler",
+        "//protocol:config_cc_proto",
+        "//protocol:renderer_cc_proto",
+        "//renderer/win32:text_renderer",
+        "//renderer/win32:window_manager",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "//win32/base:msctf_dll",
+        "@com_microsoft_wil//:wil",
+    ],
+)
+
 mozc_cc_library(
     name = "tip_range_util",
     srcs = ["tip_range_util.cc"],
@@ -651,6 +686,7 @@ mozc_cc_library(
         ":tip_ui_element_manager",
         "//base:const",
         "//base/win32:com",
+        "//base/win32:wide_char",
         "//client",
         "//client:client_interface",
         "//protocol:commands_cc_proto",

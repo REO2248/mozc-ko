@@ -210,7 +210,7 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
     }
     if (!state_->edit && !focused &&
         (key.key.kind == KoreanSession::Key::Kind::kHanja ||
-         state_->session.candidates())) {
+         state_->session.HasHanja())) {
       state_->CancelHanja();
       service_->PostUIUpdateMessage();
       eaten_ = TRUE;
@@ -314,6 +314,8 @@ class AsyncLayoutChangeEditSessionImpl final
         ->GetInputModeManager()
         ->OnMoveFocusedWindow();
 
+    TipEditSessionImpl::RefreshKoreanSuggestions(text_service_.get(),
+                                                 context_.get(), read_cookie);
     TipEditSessionImpl::UpdateUI(text_service_.get(), context_.get(),
                                  read_cookie);
     return S_OK;
@@ -993,6 +995,9 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
   if (!state) {
     return true;
   }
+  const bool had_suggestions = state->session.HasSuggestions();
+  state->CancelSuggestions();
+  if (had_suggestions) service->PostUIUpdateMessage();
   if (!state->keys.empty()) {
     if (state->keys.back().action != KoreanNativeKey::Action::kClose) {
       KoreanNativeKey boundary;
@@ -1133,6 +1138,12 @@ bool TipEditSession::OnOpenCloseChangedAsync(TipTextService* text_service) {
   }
   const bool open = TipStatus::IsOpen(text_service->GetThreadManager());
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (auto state = GetKoreanState(text_service, context.get());
+      state && !open) {
+    const bool had_suggestions = state->session.HasSuggestions();
+    state->CancelSuggestions();
+    if (had_suggestions) text_service->PostUIUpdateMessage();
+  }
   if (auto state = GetKoreanState(text_service, context.get());
       state && !state->changing_mode &&
       (!state->keys.empty() || (!open && state->composition))) {

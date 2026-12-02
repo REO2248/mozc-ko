@@ -77,7 +77,7 @@ class KoreanEdit {
   template <typename ApplyStep, typename MatchesTarget>
   Result Run(ApplyStep apply, MatchesTarget matches_target) {
     while (step_ != Step::kDone) {
-      if (output.hanja_commit &&
+      if ((output.hanja_commit || output.suggestion_original) &&
           (step_ == Step::kReplace || step_ == Step::kCaret) &&
           !matches_target()) {
         if (step_ == Step::kReplace) {

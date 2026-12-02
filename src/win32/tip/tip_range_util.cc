@@ -140,12 +140,13 @@ HRESULT TipRangeUtil::GetDefaultSelection(ITfContext* context,
   if (FAILED(result)) {
     return result;
   }
-  if (fetched != 1) {
+  if (fetched != 1 || !selections[0].range) {
     return E_FAIL;
   }
   if (range != nullptr) {
     *range = selections[0].range;
-    (*range)->AddRef();
+  } else {
+    selections[0].range->Release();
   }
   if (active_sel_end != nullptr) {
     *active_sel_end = selections[0].style.ase;
