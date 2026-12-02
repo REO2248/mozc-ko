@@ -78,7 +78,7 @@ HRESULT GetReadOnlyAppProperty(ITfRange* range, TfEditCookie read_cookie,
     return result;
   }
   if (!readonly_property) {
-    return E_FAIL;
+    return S_FALSE;
   }
 
   result = readonly_property->GetValue(read_cookie, range, variant_addr);
@@ -208,6 +208,9 @@ HRESULT TipRangeUtil::GetInputScopes(ITfRange* range, TfEditCookie read_cookie,
   }
 
   auto input_scope = ComQuery<ITfInputScope>(variant.punkVal);
+  if (!input_scope) {
+    return E_NOINTERFACE;
+  }
   InputScope* input_scopes_buffer = nullptr;
   UINT num_input_scopes = 0;
   result = input_scope->GetInputScopes(&input_scopes_buffer, &num_input_scopes);

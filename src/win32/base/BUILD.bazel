@@ -492,3 +492,18 @@ mozc_cc_library(
         "//base/win32:wide_char",
     ],
 )
+
+
+mozc_cc_test(
+    name = "uninstall_helper_test",
+    size = "small",
+    srcs = ["uninstall_helper_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":input_dll",
+        ":tsf_profile",
+        ":uninstall_helper",
+        "//testing:gunit_main",
+    ],
+)

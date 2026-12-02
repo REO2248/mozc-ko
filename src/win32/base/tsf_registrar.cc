@@ -156,25 +156,25 @@ HRESULT TsfRegistrar::RegisterCOMServer(const wchar_t* path, DWORD length,
 // Unregisters this module from Windows.
 // This function just deletes the all registry keys under
 // "HKCR\CLSID\{xxxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxx}".
-void TsfRegistrar::UnregisterCOMServer(COMServerBitness bitness) {
-  // Create the registry key for this COM server.
-  // Only Administrators can create keys under HKEY_CLASSES_ROOT.
+HRESULT TsfRegistrar::UnregisterCOMServer(COMServerBitness bitness) {
   wchar_t ime_key[64] = {};
-  if (!::StringFromGUID2(TsfProfile::GetTextServiceGuid(), &ime_key[0],
+  if (!::StringFromGUID2(TsfProfile::GetTextServiceGuid(), ime_key,
                          std::size(ime_key))) {
-    return;
+    return E_FAIL;
   }
 
   const REGSAM reg_flags = AdjustRegFlagBitness(KEY_READ | KEY_WRITE, bitness);
   ATL::CRegKey key;
-  HRESULT result = key.Open(HKEY_CLASSES_ROOT, &kTipInfoKeyPrefix[0],
-                            reg_flags);
-  if (result != ERROR_SUCCESS) {
-    return;
+  const LSTATUS opened =
+      key.Open(HKEY_CLASSES_ROOT, kTipInfoKeyPrefix, reg_flags);
+  if (opened == ERROR_FILE_NOT_FOUND) {
+    return S_OK;
   }
-
-  key.RecurseDeleteKey(&ime_key[0]);
-  key.Close();
+  if (opened != ERROR_SUCCESS) {
+    return HRESULT_FROM_WIN32(opened);
+  }
+  const LSTATUS removed = key.RecurseDeleteKey(ime_key);
+  return removed == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(removed);
 }
 
 // Register this COM server to the profile store for input processors.
@@ -253,16 +253,15 @@ HRESULT TsfRegistrar::RegisterProfiles(std::wstring_view resource_dll_path) {
 }
 
 // Unregister this COM server from the text-service framework.
-void TsfRegistrar::UnregisterProfiles() {
+HRESULT TsfRegistrar::UnregisterProfiles() {
   // If you might want to create the manager object w/o calling the pair of
   // CoInitialize/CoUninitialize, there is a helper function to retrieve the
   // object.
   // http://msdn.microsoft.com/en-us/library/ms629059.aspx
   auto profiles = ComCreateInstance<ITfInputProcessorProfiles>(
       CLSID_TF_InputProcessorProfiles);
-  if (profiles) {
-    (void)profiles->Unregister(TsfProfile::GetTextServiceGuid());
-  }
+  return profiles ? profiles->Unregister(TsfProfile::GetTextServiceGuid())
+                  : E_FAIL;
 }
 
 // Retrieves the category manager for text input processors, and
@@ -276,33 +275,33 @@ HRESULT TsfRegistrar::RegisterCategories() {
   if (!category) {
     return E_FAIL;
   }
-  HRESULT result = S_OK;
-  if (category) {
-    for (int i = 0; i < std::size(kCategories); ++i) {
-      result = category->RegisterCategory(TsfProfile::GetTextServiceGuid(),
-                                          kCategories[i],
-                                          TsfProfile::GetTextServiceGuid());
+  for (const GUID& id : kCategories) {
+    const HRESULT result = category->RegisterCategory(
+        TsfProfile::GetTextServiceGuid(), id, TsfProfile::GetTextServiceGuid());
+    if (FAILED(result)) {
+      return result;
     }
   }
-
-  return result;
+  return S_OK;
 }
 
 // Retrieves the category manager for text input processors, and
 // unregisters this keyboard module.
-void TsfRegistrar::UnregisterCategories() {
-  // If you might want to create the manager object w/o calling the pair of
-  // CoInitialize/CoUninitialize, there is a helper function to retrieve the
-  // object.
-  // http://msdn.microsoft.com/en-us/library/aa383439.aspx
+HRESULT TsfRegistrar::UnregisterCategories() {
   auto category_mgr = ComCreateInstance<ITfCategoryMgr>(CLSID_TF_CategoryMgr);
-  if (category_mgr) {
-    for (const auto& category : kCategories) {
-      category_mgr->UnregisterCategory(TsfProfile::GetTextServiceGuid(),
-                                       category,
-                                       TsfProfile::GetTextServiceGuid());
+  if (!category_mgr) {
+    return E_FAIL;
+  }
+  HRESULT status = S_OK;
+  for (const GUID& category : kCategories) {
+    const HRESULT result = category_mgr->UnregisterCategory(
+        TsfProfile::GetTextServiceGuid(), category,
+        TsfProfile::GetTextServiceGuid());
+    if (FAILED(result)) {
+      status = result;
     }
   }
+  return status;
 }
 
 }  // namespace win32

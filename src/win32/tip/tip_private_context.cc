@@ -33,9 +33,11 @@
 
 #include <memory>
 
+#include "base/const.h"
 #include "client/client.h"
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -53,6 +55,31 @@ using ::mozc::client::ClientInterface;
 using ::mozc::commands::Capability;
 using ::mozc::commands::Output;
 
+namespace {
+
+DWORD ReadKoreanSetting(const wchar_t* name, DWORD fallback) {
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  if (::RegGetValueW(HKEY_CURRENT_USER, kMozcRegKey, name, RRF_RT_REG_DWORD,
+                     nullptr, &value, &size) != ERROR_SUCCESS) {
+    return fallback;
+  }
+  return value;
+}
+
+KoreanLayout ReadKoreanLayout() {
+  switch (ReadKoreanSetting(L"KoreanLayout", 0)) {
+    case 1:
+      return KoreanLayout::kSebeolsik390;
+    case 2:
+      return KoreanLayout::kSebeolsikFinal;
+    default:
+      return KoreanLayout::kDubeolsik;
+  }
+}
+
+}  // namespace
+
 class TipPrivateContext::InternalState {
  public:
   InternalState() : client_(ClientFactory::NewClient()) {}
@@ -63,6 +90,8 @@ class TipPrivateContext::InternalState {
   InputBehavior input_behavior_;
   TipUiElementManager ui_element_manager_;
   VKBackBasedDeleter deleter_;
+  std::shared_ptr<KoreanContextState> korean_state_;
+  bool right_alt_toggles_ = true;
 };
 
 TipPrivateContext::TipPrivateContext()
@@ -77,6 +106,14 @@ ClientInterface* TipPrivateContext::GetClient() {
 }
 
 void TipPrivateContext::EnsureInitialized() {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (!state_->korean_state_) {
+    state_->korean_state_ =
+        std::make_shared<KoreanContextState>(ReadKoreanLayout());
+    state_->right_alt_toggles_ = ReadKoreanSetting(L"RightAltToggles", 1) != 0;
+  }
+  return;
+#endif
   if (!state_->input_behavior_.initialized) {
     state_->client_->Reset();
 
@@ -96,6 +133,14 @@ void TipPrivateContext::EnsureInitialized() {
     behavior->direct_mode_keys = snapshot.direct_mode_keys;
     behavior->initialized = true;
   }
+}
+
+std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {
+  return state_->korean_state_;
+}
+
+bool TipPrivateContext::right_alt_toggles() const {
+  return state_->right_alt_toggles_;
 }
 
 SurrogatePairObserver* TipPrivateContext::GetSurrogatePairObserver() {

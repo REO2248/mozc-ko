@@ -342,6 +342,22 @@ TEST(TipInputModeManagerTest, HasPrivateInputScope) {
   EXPECT_TRUE(input_mode_manager.HasPrivateInputScope());
 }
 
+TEST(TipInputModeManagerTest, KoreanOpenCloseKeepsProtectedScopeInDirectMode) {
+  TipInputModeManager manager(TipInputModeManager::Config{});
+  for (InputScope scope : {IS_PASSWORD, IS_NUMERIC_PASSWORD, IS_NUMBER,
+                           IS_NUMBER_FULLWIDTH, IS_EMAIL_SMTPEMAILADDRESS}) {
+    const std::vector<InputScope> scopes = {IS_DEFAULT, scope, IS_HIRAGANA};
+    EXPECT_FALSE(TipInputModeManager::AllowsKoreanInput(scopes));
+    manager.OnSetFocus(false, kNativeHiragana, scopes);
+    manager.OnChangeKoreanOpenClose(true);
+    EXPECT_FALSE(manager.GetEffectiveOpenClose());
+    EXPECT_TRUE(manager.GetTsfOpenClose());
+  }
+  manager.OnSetFocus(true, kNativeHiragana, {});
+  manager.OnChangeKoreanOpenClose(true);
+  EXPECT_TRUE(manager.GetEffectiveOpenClose());
+}
+
 }  // namespace
 }  // namespace tsf
 }  // namespace win32
