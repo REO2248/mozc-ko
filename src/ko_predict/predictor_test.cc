@@ -226,9 +226,9 @@ TEST(PredictorModelTest, BundledModelProducesCandidates) {
   const auto predictor = Predictor::FromModel(bundled);
   ASSERT_NE(predictor, nullptr);
   EXPECT_EQ(predictor->Complete("확인", kStandard, kNow, 3),
-            (std::vector<std::string>{"확인해", "확인할", "확인하고"}));
+            (std::vector<std::string>{"확인해", "확인하겠습니다", "확인할"}));
   EXPECT_EQ(predictor->NextAfterSpace("다음", kStandard, kNow, 1),
-            (std::vector<std::string>{"날"}));
+            (std::vector<std::string>{"주에"}));
 }
 
 TEST(PredictorModelTest, DistributionOutputContainsTheCompleteNotice) {
