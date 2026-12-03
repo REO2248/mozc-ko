@@ -54,6 +54,9 @@ class TipEditSession {
   static bool KoreanModeForNewKey(TipTextService* service, ITfContext* context);
   static bool SetKoreanMode(TipTextService* service, bool open);
   static bool IsFocusedContext(TipTextService* service, ITfContext* context);
+  // Cancels the displayed candidate session without editing the host text.
+  static bool CancelRendererCandidates(TipTextService* service, WPARAM token,
+                                       HWND window);
   static bool SubmitKorean(TipTextService* service, ITfContext* context,
                            bool try_sync);
   static void ContinueKoreanWork(TipTextService* service, ITfContext* context);

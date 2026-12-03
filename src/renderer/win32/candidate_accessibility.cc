@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "base/const.h"
 #include "base/win32/wide_char.h"
 #include "renderer/win32/candidate_window.h"
 
@@ -388,6 +389,24 @@ class CandidateProvider final : public IRawElementProviderSimple,
   STDMETHODIMP Close() override {
     if (!IsAvailable()) {
       return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    const HWND hwnd = window_->m_hWnd;
+    const HWND receiver =
+        static_cast<HWND>(::GetPropW(hwnd, kHanjaVisibleReceiver));
+    const auto token =
+        reinterpret_cast<WPARAM>(::GetPropW(hwnd, kHanjaVisibleToken));
+    static const UINT cancel_message =
+        ::RegisterWindowMessageW(kHanjaRendererCancel);
+    DWORD_PTR canceled = FALSE;
+    // The TIP acknowledges only after canceling the matching conversion. It
+    // posts its renderer update separately, so this call never waits on a
+    // synchronous callback into the renderer.
+    if (!::IsWindow(receiver) || !token || !cancel_message ||
+        !::SendMessageTimeoutW(
+            receiver, cancel_message, token, reinterpret_cast<LPARAM>(hwnd),
+            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 200, &canceled) ||
+        canceled != TRUE) {
+      return UIA_E_INVALIDOPERATION;
     }
     window_->ShowWindow(SW_HIDE);
     return S_OK;
