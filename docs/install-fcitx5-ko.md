@@ -31,7 +31,6 @@ sudo install -Dm644 unix/fcitx5/mozc-ko.conf /usr/share/fcitx5/inputmethod/mozc-
 sudo install -Dm755 bazel-bin/server/mozc_server /usr/local/lib/mozc-ko/mozc_server
 sudo install -Dm644 ../LICENSE /usr/local/share/doc/mozc-ko/LICENSE
 sudo install -Dm644 data/libhangul/NOTICE /usr/local/share/doc/mozc-ko/libhangul-NOTICE
-sudo install -Dm644 hanja/context_NOTICE /usr/local/share/doc/mozc-ko/hanja-context-NOTICE
 sudo install -Dm644 ko_predict/data/NOTICE /usr/local/share/doc/mozc-ko/ko-predict-NOTICE
 sudo install -Dm644 ko_typo/LICENSE /usr/local/share/doc/mozc-ko/ko-typo-LICENSE
 sudo install -Dm644 ko_rewriter/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/LICENSE.unicode
@@ -53,6 +52,8 @@ Fcitx fork のエンジンとファクトリに LGPL 表記があるため、こ
 - ハングルキーまたは右 Alt で韓英を切り替える。Dubeolsik では物理キー `r`、`k` で「가」を合成する。`Backspace` で直前の合成を戻し、`Space` で「가 」を確定する。
 - 漢字キーまたは右 Ctrl で読みを変換する。Fcitx5 の候補一覧で矢印、`PageUp`、`PageDown`、数字、クリックが使える。`Enter` で確定し、`Esc` で候補を閉じる。「가」の変換を、未確定の状態と確定後の選択範囲の両方で確認できる。
 - 韓国語の補完は `Tab` で採用できる。英数モードで誤って入力した `gksrmf` を直すときは、その語の末尾で `Ctrl+Shift+F12` を押し、候補の「한글」を選ぶ。
+
+漢字候補の順位付けに使う頻度データの出典と配布条件は [漢字順位付けの NOTICE](../src/hanja/context_NOTICE) を参照。直接配布する場合も、この NOTICE を同梱する。
 
 設定ファイルは `${XDG_CONFIG_HOME:-$HOME/.config}/mozc/korean-fcitx5.textproto`。既存の `$HOME/.mozc` ディレクトリがある場合はそちらを使う。別のプロファイルを使う場合は、プロファイル用ディレクトリの絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。形式は [`KoreanConfig`](../src/protocol/config.proto) の protobuf テキスト形式。サンプルの値に変えたい項目だけ記載し、保存後に別の入力メソッドへ切り替えてから **Mozc Korean** に戻す。
 
