@@ -720,17 +720,29 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     if (com_) ::CoUninitialize();
     config::ConfigHandler::SetConfigFileNameForTesting(original_config_);
   }
-  void Key(UINT vk, UINT scan = 0, bool pump = true) {
+  void Key(UINT vk, UINT scan = 0, bool pump = true, bool shift = false) {
     if (scan == 0) scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
     const LPARAM flags = 1 | (scan << 16);
     BOOL eaten = FALSE;
-    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
-                                                flags, &eaten),
-              S_OK);
-    if (eaten) {
-      EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk,
-                                              flags, &eaten),
+    {
+      // Pumping messages can update this thread's actual keyboard state.
+      // Supply the modifiers for each directly injected event at dispatch.
+      BYTE saved_keyboard[256]{};
+      ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+      const auto restore =
+          wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+      BYTE keyboard[256]{};
+      keyboard[VK_SHIFT] = shift ? 0x80 : 0;
+      ASSERT_TRUE(::SetKeyboardState(keyboard));
+      EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                                  flags, &eaten),
                 S_OK);
+      if (eaten) {
+        ASSERT_TRUE(::SetKeyboardState(keyboard));
+        EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk,
+                                                flags, &eaten),
+                  S_OK);
+      }
     }
     if (!eaten && !store_->read_only &&
         (vk == VK_RETURN || vk == VK_SPACE || vk == VK_TAB ||
@@ -838,13 +850,7 @@ TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
 TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("dl");
-  BYTE keyboard[256]{};
-  ASSERT_TRUE(::GetKeyboardState(keyboard));
-  keyboard[VK_SHIFT] |= 0x80;
-  ASSERT_TRUE(::SetKeyboardState(keyboard));
-  Key('T');
-  keyboard[VK_SHIFT] &= 0x7f;
-  ASSERT_TRUE(::SetKeyboardState(keyboard));
+  Key('T', 0, true, /*shift=*/true);
   Type("tmqs");
   store_->layout_from_caret = true;
   store_->layout_preedit_length = 1;
@@ -857,20 +863,6 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
             State().suggestion_window);
   Key(VK_TAB);
   EXPECT_EQ(store_->text, L"있습니다");
-}
-
-TEST_F(KoreanTsfTest, SpaceShowsNextWordAndTabInsertsIt) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
-  Type("gkrry");
-  store_->layout_from_caret = true;
-  Key(VK_SPACE);
-  ASSERT_EQ(store_->text, L"학교 ");
-  ASSERT_TRUE(State().session.HasSuggestions());
-  ASSERT_TRUE(State().session.SuggestionPresented());
-  Key(VK_TAB);
-  EXPECT_TRUE(store_->text.starts_with(L"학교 "));
-  EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 ").size());
-  EXPECT_FALSE(store_->text.ends_with(L'\t'));
 }
 
 TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
@@ -908,6 +900,7 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("gkrry");
   Key(VK_SPACE);
+  ASSERT_EQ(store_->text, L"학교 ");
   ASSERT_GT(service_.rendered, 1);
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.candidate_reading().empty());
@@ -927,7 +920,9 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   RECT bounds{};
   ASSERT_TRUE(::GetWindowRect(window, &bounds));
   EXPECT_NE(::MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL), nullptr);
+  ASSERT_TRUE(State().CheckSuggestionVisibility(service_.receiver));
   Key(VK_TAB);
+  EXPECT_TRUE(store_->text.starts_with(L"학교 "));
   EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 ").size());
   EXPECT_FALSE(store_->text.ends_with(L'\t'));
 }
@@ -1129,14 +1124,7 @@ TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
 TEST_F(KoreanTsfTest, ShiftEnterCommitsWithoutAddingApplicationNewline) {
   State().session = KoreanSession(KoreanLayout::kDubeolsik);
   Type("gkr");
-  std::array<BYTE, 256> keyboard{};
-  ASSERT_TRUE(::GetKeyboardState(keyboard.data()));
-  auto shifted = keyboard;
-  shifted[VK_SHIFT] |= 0x80;
-  ASSERT_TRUE(::SetKeyboardState(shifted.data()));
-  const auto restore =
-      wil::scope_exit([&] { ::SetKeyboardState(keyboard.data()); });
-  Key(VK_RETURN);
+  Key(VK_RETURN, 0, true, /*shift=*/true);
   EXPECT_EQ(store_->text, L"학");
   EXPECT_FALSE(State().session.IsComposing());
 }
