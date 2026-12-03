@@ -53,6 +53,13 @@ bool IsKoreanPos(std::string_view tag);
 // between syllables to register a phrase for next-word suggestions.
 std::string NormalizeKoreanReading(std::string_view reading);
 
+// Update the editable columns of an existing row, retaining metadata such as
+// locale and unknown proto fields. An empty korean_pos selects japanese_pos.
+void ApplyEntryEdit(UserDictionary::Entry& entry, std::string reading,
+                    std::string value, std::string comment,
+                    std::string_view korean_pos,
+                    UserDictionary::PosType japanese_pos);
+
 // Extended error code stored in absl::Status. We use the absl's canonical
 // error code (absl::StatusCode) for general resource management. Extended
 // Error code is mainly used for the dictionary management. When

@@ -41,8 +41,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <ios>
-#include <iosfwd>
 #include <memory>
 #include <string>
 #include <utility>
@@ -53,7 +51,6 @@
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
-#include "base/file_stream.h"
 #include "base/port.h"
 #include "base/util.h"
 #include "base/vlog.h"
@@ -62,7 +59,6 @@
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
-#include "gui/base/encoding_util.h"
 #include "gui/base/util.h"
 #include "gui/config_dialog/combobox_delegate.h"
 #include "gui/dictionary_tool/find_dialog.h"
@@ -124,191 +120,6 @@ std::unique_ptr<QProgressDialog> CreateProgressDialog(const QString& message,
   return progress;
 }
 
-// Use QTextStream to read UTF16 text -- we can't use ifstream,
-// since ifstream cannot handle Wide character.
-class UTF16TextLineIterator
-    : public user_dictionary::TextLineIteratorInterface {
- public:
-  UTF16TextLineIterator(user_dictionary::EncodingType encoding_type,
-                        const std::string& filename, const QString& message,
-                        QWidget* parent)
-      : stream_(std::make_unique<QTextStream>()) {
-    CHECK_EQ(user_dictionary::UTF16, encoding_type);
-    file_.setFileName(QUtf8(filename));
-    if (!file_.open(QIODevice::ReadOnly)) {
-      LOG(ERROR) << "Cannot open: " << filename;
-    }
-    stream_->setDevice(&file_);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    stream_->setEncoding(QStringConverter::Utf16);
-#else   // Qt5 or lower
-    stream_->setCodec("UTF-16");
-#endif  // QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    progress_ = CreateProgressDialog(message, parent, file_.size());
-  }
-
-  bool IsAvailable() const override { return file_.error() == QFile::NoError; }
-
-  bool Next(std::string* line) override {
-    if (stream_->atEnd()) {
-      return false;
-    }
-
-    // Can't use ReadLine as ReadLine doesn't support CR only text.
-    QChar ch;
-    QString output_line;
-    while (!stream_->atEnd()) {
-      *stream_ >> ch;
-      if (output_line.isEmpty() && ch == QLatin1Char('\n')) {
-        // no harm to skip empty line
-        continue;
-      }
-      if (ch == QLatin1Char('\n') || ch == QLatin1Char('\r')) {
-        break;
-      } else {
-        output_line += ch;
-      }
-    }
-
-    progress_->setValue(file_.pos());
-
-    *line = output_line.toStdString();
-    return true;
-  }
-
-  void Reset() override {
-    file_.seek(0);
-    stream_ = std::make_unique<QTextStream>();
-    stream_->setDevice(&file_);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    stream_->setEncoding(QStringConverter::Utf16);
-#else   // Qt5 or lower
-    stream_->setCodec("UTF-16");
-#endif  // QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-  }
-
- private:
-  QFile file_;
-  std::unique_ptr<QTextStream> stream_;
-  std::unique_ptr<QProgressDialog> progress_;
-};
-
-class MultiByteTextLineIterator
-    : public user_dictionary::TextLineIteratorInterface {
- public:
-  MultiByteTextLineIterator(user_dictionary::EncodingType encoding_type,
-                            const std::string& filename, const QString& message,
-                            QWidget* parent)
-      : encoding_type_(encoding_type),
-        ifs_(std::make_unique<InputFileStream>(filename)),
-        first_line_(true) {
-    const std::streampos begin = ifs_->tellg();
-    ifs_->seekg(0, std::ios::end);
-    const size_t size = static_cast<size_t>(ifs_->tellg() - begin);
-    ifs_->seekg(0, std::ios::beg);
-    progress_ = CreateProgressDialog(message, parent, size);
-  }
-
-  bool IsAvailable() const override {
-    // This means that neither failbit nor badbit is set.
-    // TODO(yukawa): Consider to remove |ifs_->eof()|. Furthermore, we should
-    // replace IsAvailable() with something easier to understand, e.g.,
-    // Done() or HasNext().
-    return ifs_->good() || ifs_->eof();
-  }
-
-  bool Next(std::string* line) override {
-    if (!ifs_->good()) {
-      return false;
-    }
-
-    // Can't use getline as getline doesn't support CR only text.
-    char ch;
-    std::string output_line;
-    while (ifs_->good()) {
-      if (!ifs_->get(ch)) {
-        break;
-      }
-      if (output_line.empty() && ch == '\n') {
-        continue;
-      }
-      if (ch == '\n' || ch == '\r') {
-        break;
-      } else {
-        output_line += ch;
-      }
-    }
-
-    progress_->setValue(ifs_->tellg());
-
-    *line = output_line;
-
-    // We can't use QTextCodec as QTextCodec is not enabled by default.
-    // We won't enable it as it increases the binary size.
-    if (encoding_type_ == user_dictionary::SHIFT_JIS) {
-      *line = EncodingUtil::SjisToUtf8(*line);
-    }
-
-    // strip UTF8 BOM
-    if (first_line_ && encoding_type_ == user_dictionary::UTF8) {
-      *line = Util::StripUtf8Bom(*line);
-    }
-
-    Util::ChopReturns(line);
-
-    first_line_ = false;
-    return true;
-  }
-
-  void Reset() override {
-    // Clear state bit (eofbit, failbit, badbit).
-    ifs_->clear();
-    ifs_->seekg(0, std::ios_base::beg);
-    first_line_ = true;
-  }
-
- private:
-  user_dictionary::EncodingType encoding_type_;
-  std::unique_ptr<InputFileStream> ifs_;
-  std::unique_ptr<QProgressDialog> progress_;
-  bool first_line_;
-};
-
-std::unique_ptr<user_dictionary::TextLineIteratorInterface>
-CreateTextLineIterator(user_dictionary::EncodingType encoding_type,
-                       const std::string& filename, QWidget* parent) {
-  if (encoding_type == user_dictionary::ENCODING_AUTO_DETECT) {
-    encoding_type = user_dictionary::GuessFileEncodingType(filename);
-  }
-
-  if (encoding_type == user_dictionary::NUM_ENCODINGS) {
-    LOG(ERROR) << "GuessFileEncodingType() returns UNKNOWN encoding.";
-    // set default encoding
-    encoding_type =
-        port::IsWindows() ? user_dictionary::SHIFT_JIS : user_dictionary::UTF16;
-  }
-
-  MOZC_VLOG(1) << "Setting Encoding to: " << static_cast<int>(encoding_type);
-
-  const QString message = QObject::tr("Importing new words...");
-
-  switch (encoding_type) {
-    case user_dictionary::UTF8:
-    case user_dictionary::SHIFT_JIS:
-      return std::make_unique<MultiByteTextLineIterator>(
-          encoding_type, filename, message, parent);
-      break;
-    case user_dictionary::UTF16:
-      return std::make_unique<UTF16TextLineIterator>(encoding_type, filename,
-                                                     message, parent);
-      break;
-    default:
-      return nullptr;
-  }
-
-  return nullptr;
-}
-
 std::vector<std::string> AvailablePos(std::vector<std::string> pos_list) {
   for (const auto tag : user_dictionary::KoreanPosTags()) {
     pos_list.emplace_back(tag);
@@ -318,21 +129,18 @@ std::vector<std::string> AvailablePos(std::vector<std::string> pos_list) {
 
 void ReadEntryFromRow(const QTableWidget& table, int row,
                       UserDictionary::Entry& entry) {
-  std::string reading = table.item(row, 0)->text().toStdString();
-  const std::string pos = table.item(row, 2)->text().toStdString();
-  if (user_dictionary::IsKoreanPos(pos)) {
-    entry.set_korean_pos(pos);
-    if (auto normalized = user_dictionary::NormalizeKoreanReading(reading);
-        !normalized.empty()) {
-      reading = std::move(normalized);
-    }
-  } else {
-    entry.set_pos(dictionary::UserPos::ToPosType(pos));
+  const QByteArray original =
+      table.item(row, 0)->data(Qt::UserRole).toByteArray();
+  if (!original.isEmpty()) {
+    entry.ParseFromArray(original.constData(), original.size());
   }
-  entry.set_key(std::move(reading));
-  entry.set_value(table.item(row, 1)->text().toStdString());
-  entry.set_comment(table.item(row, 3)->text().toStdString());
-  user_dictionary::SanitizeEntry(&entry);
+  const std::string pos = table.item(row, 2)->text().toStdString();
+  const bool korean = user_dictionary::IsKoreanPos(pos);
+  user_dictionary::ApplyEntryEdit(
+      entry, table.item(row, 0)->text().toStdString(),
+      table.item(row, 1)->text().toStdString(),
+      table.item(row, 3)->text().toStdString(), korean ? pos : std::string(),
+      korean ? UserDictionary::NO_POS : dictionary::UserPos::ToPosType(pos));
 }
 }  // namespace
 
@@ -374,8 +182,13 @@ DictionaryTool::DictionaryTool(QWidget* parent)
     is_available_ = false;
     return;
   }
-  if (!storage_->Load().ok()) {
-    LOG(WARNING) << "UserDictionaryStorage::Load() failed";
+  if (const auto status = storage_->Load();
+      !status.ok() && !absl::IsNotFound(status)) {
+    QMessageBox::critical(
+        this, window_title_,
+        tr("The dictionary could not be read. The file was preserved."));
+    is_available_ = false;
+    return;
   }
 
   // main window
@@ -572,13 +385,16 @@ void DictionaryTool::closeEvent(QCloseEvent* event) {
 
   absl::Status status = SaveAndReloadServer();
 
-  if (absl::IsResourceExhausted(status)) {
-    QMessageBox::warning(
-        this, window_title_,
-        tr("Making dangerously large user dictionary file. "
-           "If the dictionary file turns out to be larger than 256Mbyte, "
-           "the dictionary loader skips to handle all the words to prevent "
-           "the converter from being halted."));
+  if (!status.ok()) {
+    QMessageBox error(QMessageBox::Critical, window_title_,
+                      tr("The dictionary could not be saved. The previous file "
+                         "was preserved."),
+                      QMessageBox::Retry | QMessageBox::Discard, this);
+    error.setInformativeText(QUtf8(status.message()));
+    error.setDefaultButton(QMessageBox::Retry);
+    if (error.exec() != QMessageBox::Discard) {
+      event->ignore();
+    }
   }
 }
 
@@ -658,7 +474,10 @@ void DictionaryTool::SetupDicContentEditor(const DictionaryInfo& dic_info) {
 
     for (size_t i = 0; i < dic->entries_size(); ++i) {
       const UserDictionary::Entry& entry = dic->entries(i);
-      dic_content_->setItem(i, 0, new QTableWidgetItem(QUtf8(entry.key())));
+      auto* reading = new QTableWidgetItem(QUtf8(entry.key()));
+      reading->setData(Qt::UserRole,
+                       QByteArray::fromStdString(entry.SerializeAsString()));
+      dic_content_->setItem(i, 0, reading);
       dic_content_->setItem(i, 1, new QTableWidgetItem(QUtf8(entry.value())));
       dic_content_->setItem(
           i, 2,
@@ -730,6 +549,7 @@ void DictionaryTool::DeleteDictionary() {
   }
 
   modified_ = false;
+  storage_dirty_ = true;
   QListWidgetItem* item = dic_list_->takeItem(dic_info.row);
   delete item;
 
@@ -759,6 +579,7 @@ void DictionaryTool::RenameDictionary() {
   }
 
   dic_info.item->setText(dic_name);
+  storage_dirty_ = true;
 
   UpdateUIStatus();
 }
@@ -868,48 +689,97 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
     return;
   }
 
-  const std::string dic_name_str = dic_name.toStdString();
-  if (dic_id == 0) {
-    absl::StatusOr<uint64_t> s = storage_->CreateDictionary(dic_name_str);
-    if (!s.status().ok()) {
-      LOG(ERROR) << "Failed to create the dictionary.";
-      ReportError(s.status());
+  auto decoded = user_dictionary::ReadDictionaryTextFile(
+      file_name.toStdString(), ime_type, encoding_type);
+  if (!decoded.ok()) {
+    QMessageBox::warning(this, window_title_,
+                         QUtf8(decoded.status().message()));
+    return;
+  }
+
+  SyncToStorage();
+  UserDictionary* existing =
+      dic_id ? storage_->GetUserDictionary(dic_id) : nullptr;
+  if (dic_id != 0 && existing == nullptr) {
+    ReportError();
+    return;
+  }
+  UserDictionary staged;
+  if (existing) staged = *existing;
+  const int old_size = staged.entries_size();
+  user_dictionary::StringTextLineIterator iter(decoded->text);
+  user_dictionary::ImportSummary summary;
+  const auto status = user_dictionary::ImportFromTextLineIterator(
+      ime_type, &iter, &staged, &summary);
+  if (!status.ok() &&
+      status.raw_code() != user_dictionary::IMPORT_INVALID_ENTRIES) {
+    if (status.raw_code() == user_dictionary::IMPORT_TOO_MANY_WORDS) {
+      QMessageBox::warning(this, window_title_,
+                           tr("The file has more than 50,000 records or the "
+                              "dictionary is full."));
+    } else {
+      ReportImportError(status, dic_name, 0);
+    }
+    return;
+  }
+
+  const int added_entries_size = staged.entries_size() - old_size;
+  QString preview = tr("%1 with %2 encoding\n%3 new entries")
+                        .arg(DictionaryImportFormatName(summary.ime_type),
+                             DictionaryImportEncodingName(decoded->encoding))
+                        .arg(added_entries_size);
+  if (encoding_type == user_dictionary::ENCODING_AUTO_DETECT &&
+      (decoded->encoding == user_dictionary::CP949 ||
+       decoded->encoding == user_dictionary::SHIFT_JIS)) {
+    preview +=
+        tr("\nLegacy encoding was inferred. If the preview is garbled, "
+           "cancel and select the encoding explicitly.");
+  }
+  if (summary.invalid_rows > 0) {
+    preview += tr("\n%1 invalid records, first at line %2. Check the reading, "
+                  "candidate, category and column count.")
+                   .arg(summary.invalid_rows)
+                   .arg(summary.first_invalid_line);
+  }
+  for (int i = old_size; i < std::min(staged.entries_size(), old_size + 3);
+       ++i) {
+    const auto& entry = staged.entries(i);
+    preview += QStringLiteral("\n%1 → %2")
+                   .arg(QUtf8(entry.key()), QUtf8(entry.value()));
+  }
+  const QMessageBox::StandardButtons buttons =
+      added_entries_size > 0 ? QMessageBox::Ok | QMessageBox::Cancel
+                             : QMessageBox::StandardButtons(QMessageBox::Ok);
+  QMessageBox confirm(QMessageBox::Question, tr("Review dictionary import"),
+                      preview, buttons, this);
+  confirm.setTextFormat(Qt::PlainText);
+  if (added_entries_size > 0) confirm.setDefaultButton(QMessageBox::Cancel);
+  if (confirm.exec() != QMessageBox::Ok || added_entries_size == 0) {
+    return;
+  }
+  const bool create = existing == nullptr;
+  if (create) {
+    const auto created = storage_->CreateDictionary(dic_name.toStdString());
+    if (!created.ok()) {
+      ReportError(created.status());
       return;
     }
-    dic_id = s.value();
+    dic_id = *created;
+    existing = storage_->GetUserDictionary(dic_id);
   }
-
-  UserDictionary* dic = storage_->GetUserDictionary(dic_id);
-
-  if (dic == nullptr) {
-    LOG(ERROR) << "Cannot find dictionary id: " << dic_id;
-    ReportError();
+  existing->mutable_entries()->Swap(staged.mutable_entries());
+  if (const auto limits =
+          UserDictionaryStorage::CheckSaveLimits(storage_->GetProto());
+      !limits.ok()) {
+    existing->mutable_entries()->Swap(staged.mutable_entries());
+    if (create) {
+      storage_->DeleteDictionary(dic_id).IgnoreError();
+    }
+    QMessageBox::warning(this, window_title_, QUtf8(limits.message()));
     return;
   }
 
-  if (dic->name() != dic_name_str) {
-    LOG(ERROR) << "Dictionary name is inconsistent";
-    ReportError();
-    return;
-  }
-
-  // Everything looks Okey so far. Now starting import operation.
-  SyncToStorage();
-
-  // Open dictionary
-  std::unique_ptr<user_dictionary::TextLineIteratorInterface> iter(
-      CreateTextLineIterator(encoding_type, file_name.toStdString(), this));
-  if (iter == nullptr) {
-    LOG(ERROR) << "CreateTextLineIterator returns nullptr";
-    return;
-  }
-
-  const int old_size = dic->entries_size();
-  const absl::Status status =
-      user_dictionary::ImportFromTextLineIterator(ime_type, iter.get(), dic);
-
-  const int added_entries_size = dic->entries_size() - old_size;
-
+  storage_dirty_ = true;
   // Update window state.
   InitDictionaryList();
   for (int row = 0; row < dic_list_->count(); ++row) {
@@ -920,7 +790,7 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
 
   UpdateUIStatus();
 
-  ReportImportError(status, dic_name, added_entries_size);
+  ReportImportError(absl::OkStatus(), dic_name, added_entries_size);
 }
 
 void DictionaryTool::ImportFromDefaultIME() {
@@ -973,6 +843,7 @@ void DictionaryTool::ImportFromDefaultIME() {
   }
 
   const int added_entries_size = dic->entries_size() - old_size;
+  storage_dirty_ |= added_entries_size != 0;
 
   OnDictionarySelectionChanged();
   UpdateUIStatus();
@@ -991,12 +862,12 @@ void DictionaryTool::ExportDictionary() {
   }
 
   const QString tsv = tr("TSV (*.tsv *.txt)");
-  const QString ms = tr("Microsoft Korean IME text (two columns) (*.txt)");
-  const QString nalgaeset = QStringLiteral("날개셋 사용자 후보 (*.txt)");
+  const QString two_column = tr("Two-column UTF-16 exchange text (*.txt)");
+  const QString nalgaeset = tr("날개셋 (modern Hangul readings) (*.txt)");
   QString selected_filter;
   const QString file_name = QFileDialog::getSaveFileName(
       this, tr("Export dictionary"), QDir::homePath(),
-      QStringList{tsv, ms, nalgaeset}.join(QStringLiteral(";;")),
+      QStringList{tsv, two_column, nalgaeset}.join(QStringLiteral(";;")),
       &selected_filter);
   if (file_name.isEmpty()) {
     return;
@@ -1012,8 +883,8 @@ void DictionaryTool::ExportDictionary() {
   SyncToStorage();
 
   auto format = UserDictionaryTextFormat::kTsv;
-  if (selected_filter == ms) {
-    format = UserDictionaryTextFormat::kKoreanMsImeText;
+  if (selected_filter == two_column) {
+    format = UserDictionaryTextFormat::kKoreanTwoColumn;
   } else if (selected_filter == nalgaeset) {
     format = UserDictionaryTextFormat::kNalgaeset;
   }
@@ -1030,7 +901,7 @@ void DictionaryTool::ExportDictionary() {
   }
 
   QMessageBox::information(this, window_title_,
-                           tr("Dictionary export finished."));
+                           tr("Exported as %1.").arg(selected_filter));
 }
 
 void DictionaryTool::AddWord() {
@@ -1439,6 +1310,7 @@ void DictionaryTool::SyncToStorage() {
   }
 
   modified_ = false;
+  storage_dirty_ = true;
 }
 
 void DictionaryTool::CreateDictionaryHelper(const QString& dic_name) {
@@ -1451,6 +1323,7 @@ void DictionaryTool::CreateDictionaryHelper(const QString& dic_name) {
   }
 
   const uint64_t new_dic_id = s.value();
+  storage_dirty_ = true;
 
   QListWidgetItem* item = new QListWidgetItem(dic_list_);
   DCHECK(item);
@@ -1546,12 +1419,14 @@ void DictionaryTool::StopMonitoringUserEdit() {
 }
 
 absl::Status DictionaryTool::SaveAndReloadServer() {
+  if (!storage_dirty_) return absl::OkStatus();
   absl::Status status = storage_->Save();
 
-  if (!status.ok() && !absl::IsResourceExhausted(status)) {
+  if (!status.ok()) {
     LOG(ERROR) << "Cannot save dictionary: " << status;
     return status;
   }
+  storage_dirty_ = false;
 
   // If server is not running, we don't need to
   // execute Reload command.

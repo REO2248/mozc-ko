@@ -46,6 +46,10 @@ package(default_visibility = ["//gui:__subpackages__"])
 
 mozc_cc_library(
     name = "encoding_util",
+    visibility = [
+        "//client/user_dictionary:__pkg__",
+        "//gui:__subpackages__",
+    ],
     srcs = ["encoding_util.cc"],
     hdrs = [
         "encoding_util.h",

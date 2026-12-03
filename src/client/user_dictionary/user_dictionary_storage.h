@@ -75,7 +75,7 @@ namespace mozc {
 
 class ProcessMutex;
 
-enum class UserDictionaryTextFormat { kTsv, kKoreanMsImeText, kNalgaeset };
+enum class UserDictionaryTextFormat { kTsv, kKoreanTwoColumn, kNalgaeset };
 
 class UserDictionaryStorage {
  public:
@@ -115,6 +115,10 @@ class UserDictionaryStorage {
 
   // Returns the default user dictionary filename.
   static std::string GetDefaultUserDictionaryFileName();
+  static constexpr size_t kMaxSaveBytes = 256 << 20;
+  static absl::Status CheckSaveLimits(
+      const user_dictionary::UserDictionaryStorage& proto,
+      size_t max_bytes = kMaxSaveBytes);
 
   // Export a dictionary in UTF-8 TSV or one of the Korean UTF-16 formats.
   absl::Status ExportDictionary(
@@ -182,11 +186,12 @@ class UserDictionaryStorage {
   absl::Status IsValidDictionaryName(absl::string_view name) const;
 
   // Load the data from filename actually.
-  absl::Status LoadInternal();
+  absl::Status LoadInternal(user_dictionary::UserDictionaryStorage& loaded);
 
   user_dictionary::UserDictionaryStorage proto_;
   const std::string filename_;
   std::unique_ptr<ProcessMutex> process_mutex_;
+  bool load_failed_ = false;
 };
 
 }  // namespace mozc

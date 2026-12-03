@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/random/random.h"
@@ -63,11 +64,6 @@ namespace {
 // 512MByte
 // We expand the limit of serialized message from 64MB(default) to 512MB
 constexpr size_t kDefaultTotalBytesLimit = 512 << 20;
-
-// If the last file size exceeds kDefaultWarningTotalBytesLimit,
-// we show a warning dialog saying that "All words will not be
-// saved correctly. Please make the dictionary size smaller"
-constexpr size_t kDefaultWarningTotalBytesLimit = 256 << 20;
 
 // The limits of dictionary/entry size.
 constexpr size_t kMaxDictionarySize = 100;
@@ -123,7 +119,8 @@ absl::Status UserDictionaryStorage::Exists() const {
   return FileUtil::FileExists(filename_);
 }
 
-absl::Status UserDictionaryStorage::LoadInternal() {
+absl::Status UserDictionaryStorage::LoadInternal(
+    user_dictionary::UserDictionaryStorage& loaded) {
   InputFileStream ifs(filename_, std::ios::binary);
 
   if (!ifs) {
@@ -144,7 +141,7 @@ absl::Status UserDictionaryStorage::LoadInternal() {
   mozc::protobuf::io::IstreamInputStream zero_copy_input(&ifs);
   mozc::protobuf::io::CodedInputStream decoder(&zero_copy_input);
   decoder.SetTotalBytesLimit(kDefaultTotalBytesLimit);
-  if (!proto_.ParseFromCodedStream(&decoder) ||
+  if (!loaded.ParseFromCodedStream(&decoder) ||
       !decoder.ConsumedEntireMessage() || !ifs.eof()) {
     return absl::DataLossError(
         "ParseFromCodedStream failed. File seems broken");
@@ -154,7 +151,13 @@ absl::Status UserDictionaryStorage::LoadInternal() {
 }
 
 absl::Status UserDictionaryStorage::Load() {
-  absl::Status status = LoadInternal();
+  user_dictionary::UserDictionaryStorage loaded;
+  const absl::Status status = LoadInternal(loaded);
+  load_failed_ = !status.ok() && !absl::IsNotFound(status);
+  if (!status.ok()) {
+    return status;
+  }
+  proto_.Swap(&loaded);
 
   // Check dictionary id here. if id is 0, assign random ID.
   for (int i = 0; i < proto_.dictionaries_size(); ++i) {
@@ -164,7 +167,39 @@ absl::Status UserDictionaryStorage::Load() {
     }
   }
 
-  return status;
+  return absl::OkStatus();
+}
+
+absl::Status UserDictionaryStorage::CheckSaveLimits(
+    const user_dictionary::UserDictionaryStorage& proto, size_t max_bytes) {
+  if (proto.dictionaries_size() > kMaxDictionarySize) {
+    return absl::ResourceExhaustedError("Too many dictionaries.");
+  }
+  if (proto.ByteSizeLong() > std::min(max_bytes, kMaxSaveBytes)) {
+    return absl::ResourceExhaustedError(
+        "Dictionary exceeds the storage limit.");
+  }
+  for (const auto& dictionary : proto.dictionaries()) {
+    if (dictionary.entries_size() > kMaxEntrySize) {
+      return absl::ResourceExhaustedError("Too many dictionary entries.");
+    }
+    if (!strings::IsValidUtf8(dictionary.name())) {
+      return absl::InvalidArgumentError("Invalid dictionary name encoding.");
+    }
+    for (int i = 0; i < dictionary.entries_size(); ++i) {
+      const auto& entry = dictionary.entries(i);
+      const bool valid_fields = entry.has_korean_pos()
+                                    ? user_dictionary::ValidateEntry(entry).ok()
+                                    : strings::IsValidUtf8(entry.key()) &&
+                                          strings::IsValidUtf8(entry.value()) &&
+                                          strings::IsValidUtf8(entry.comment());
+      if (!valid_fields || !strings::IsValidUtf8(entry.locale())) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("Invalid dictionary entry at row ", i + 1, "."));
+      }
+    }
+  }
+  return absl::OkStatus();
 }
 
 absl::Status UserDictionaryStorage::Save() const {
@@ -172,10 +207,18 @@ absl::Status UserDictionaryStorage::Save() const {
     return absl::FailedPreconditionError(
         "Must be locked before saving the dictionary (SYNC_FAILURE)");
   }
+  if (load_failed_) {
+    return absl::FailedPreconditionError(
+        "Dictionary cannot be overwritten after a failed read.");
+  }
+  if (auto status = CheckSaveLimits(proto_); !status.ok()) {
+    return status;
+  }
 
   const std::string tmp_filename = absl::StrCat(filename_, ".tmp");
-  std::string size_error_msg;
-  bool too_big_file_bytes = false;
+  const absl::Cleanup clean_tmp = [&] {
+    FileUtil::UnlinkIfExists(tmp_filename).IgnoreError();
+  };
   {
     OutputFileStream ofs(tmp_filename,
                          std::ios::out | std::ios::binary | std::ios::trunc);
@@ -189,41 +232,14 @@ absl::Status UserDictionaryStorage::Save() const {
           "SerializeToOstream failed (SYNC_FAILURE); path = %s", tmp_filename));
     }
 
-    const size_t file_size = ofs.tellp();
-
     ofs.close();
     if (ofs.fail()) {
       return absl::PermissionDeniedError(
           absl::StrFormat("Failed to close %s (SYNC_FAILURE)", tmp_filename));
     }
-
-    if (file_size >= kDefaultWarningTotalBytesLimit) {
-      size_error_msg = absl::StrFormat(
-          "The file size exceeds the limit: size = %d, limit = %d", file_size,
-          kDefaultWarningTotalBytesLimit);
-      // Perform "AtomicRename" even if the size exceeded.
-      too_big_file_bytes = true;
-    }
   }
 
-  if (absl::Status s = FileUtil::AtomicRename(tmp_filename, filename_);
-      !s.ok()) {
-    std::string msg =
-        absl::StrFormat("%s; Atomic rename from %s to %s failed (SYNC_FAILURE)",
-                        s.message(), tmp_filename, filename_);
-    if (too_big_file_bytes) {
-      absl::StrAppend(&msg, "; ", size_error_msg);
-    }
-    return absl::PermissionDeniedError(msg);
-  }
-
-  if (too_big_file_bytes) {
-    return absl::ResourceExhaustedError(absl::StrFormat(
-        "Save was successful with error (TOO_BIG_FILE_BYTES): %s",
-        size_error_msg));
-  }
-
-  return absl::OkStatus();
+  return FileUtil::AtomicRename(tmp_filename, filename_);
 }
 
 bool UserDictionaryStorage::Lock() {
@@ -244,6 +260,12 @@ absl::Status UserDictionaryStorage::ExportDictionary(
 
   const UserDictionary& dic = proto_.dictionaries(index);
   std::vector<const UserDictionaryEntry*> grouped;
+  for (const auto& entry : dic.entries()) {
+    if (entry.has_korean_pos() && !user_dictionary::ValidateEntry(entry).ok()) {
+      return absl::InvalidArgumentError(
+          "The dictionary contains an invalid Korean entry.");
+    }
+  }
   if (format != UserDictionaryTextFormat::kTsv) {
     for (const auto& entry : dic.entries()) {
       if (!entry.has_korean_pos() ||
@@ -281,7 +303,7 @@ absl::Status UserDictionaryStorage::ExportDictionary(
     }
   } else {
     ofs.write("\xff\xfe", 2);
-    if (format == UserDictionaryTextFormat::kKoreanMsImeText) {
+    if (format == UserDictionaryTextFormat::kKoreanTwoColumn) {
       for (const auto& entry : dic.entries()) {
         WriteUtf16LE(ofs,
                      absl::StrCat(entry.key(), "\t", entry.value(), "\r\n"));

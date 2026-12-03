@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
@@ -46,12 +47,16 @@ struct RawEntry {
   std::string value;
   std::string pos;  // Mozc extension: pos can encode locale. e.g. 名詞:en
   std::string comment;
+  size_t line_number = 0;
+  bool malformed = false;
 
   void Clear() {
     key.clear();
     value.clear();
     pos.clear();
     comment.clear();
+    line_number = 0;
+    malformed = false;
   }
 };
 
@@ -123,7 +128,7 @@ enum IMEType {
   KOTOERI = 4,
   GBOARD_V1 = 5,
   KOREAN_TSV = 6,
-  KOREAN_MSIME_TEXT = 7,
+  KOREAN_TWO_COLUMN = 7,
   NALGAESET = 8,
   NUM_IMES = 9,
 };
@@ -141,14 +146,26 @@ enum EncodingType {
   UTF8 = 1,
   UTF16 = 2,
   SHIFT_JIS = 3,
-  NUM_ENCODINGS = 4
+  CP949 = 4,
+  UTF16_BE = 5,
+  NUM_ENCODINGS = 6
 };
 
 // Guess encoding type of a string.
 EncodingType GuessEncodingType(absl::string_view str);
 
-// Guess encoding type of a file.
-EncodingType GuessFileEncodingType(absl::string_view filename);
+inline constexpr size_t kMaxDictionaryImportBytes = 8 << 20;
+inline constexpr size_t kMaxDictionaryLineBytes = 32 << 10;
+
+struct DecodedDictionaryText {
+  std::string text;
+  EncodingType encoding;
+};
+
+// Read an import file with bounded size and validate the encoding before
+// parsing any records. UTF16 without a BOM means little endian.
+absl::StatusOr<DecodedDictionaryText> ReadDictionaryTextFile(
+    absl::string_view filename, IMEType ime_type, EncodingType encoding);
 
 // A special input iterator to read entries from TextLineIteratorInterface.
 class TextInputIterator : public InputIteratorInterface {
@@ -162,7 +179,7 @@ class TextInputIterator : public InputIteratorInterface {
  private:
   IMEType ime_type_;
   TextLineIteratorInterface* iter_;
-  std::string first_line_;
+  size_t line_number_ = 0;
   std::string korean_reading_;
   std::vector<std::string> korean_candidates_;
   size_t korean_candidate_index_ = 0;
@@ -178,10 +195,17 @@ bool ConvertEntry(const RawEntry& from,
 absl::Status ImportFromIterator(InputIteratorInterface* iter,
                                 user_dictionary::UserDictionary* dic);
 
+struct ImportSummary {
+  IMEType ime_type = NUM_IMES;
+  size_t invalid_rows = 0;
+  size_t first_invalid_line = 0;
+};
+
 // Import a dictionary from TextLineIterator.
 absl::Status ImportFromTextLineIterator(IMEType ime_type,
                                         TextLineIteratorInterface* iter,
-                                        user_dictionary::UserDictionary* dic);
+                                        user_dictionary::UserDictionary* dic,
+                                        ImportSummary* summary = nullptr);
 
 }  // namespace user_dictionary
 }  // namespace mozc

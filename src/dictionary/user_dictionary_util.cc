@@ -87,7 +87,9 @@ bool ContainsInvalidChars(absl::string_view str) {
 
 bool ContainsControlCharacter(std::string_view text) {
   for (char32_t c : Utf8AsChars32(text)) {
-    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x061c || c == 0x200e ||
+        c == 0x200f || (c >= 0x202a && c <= 0x202e) ||
+        (c >= 0x2066 && c <= 0x2069)) {
       return true;
     }
   }
@@ -156,6 +158,33 @@ std::string NormalizeKoreanReading(std::string_view reading) {
         *hangul::ComposeSyllable(syllable->l, syllable->v, syllable->t));
   }
   return strings::Utf32ToUtf8(normalized);
+}
+
+void ApplyEntryEdit(UserDictionary::Entry& entry, std::string reading,
+                    std::string value, std::string comment,
+                    std::string_view korean_pos,
+                    UserDictionary::PosType japanese_pos) {
+  if (!korean_pos.empty()) {
+    const bool converting = !entry.has_korean_pos();
+    if (converting || entry.korean_pos() != korean_pos) {
+      entry.set_korean_pos(korean_pos);
+      entry.clear_pos();
+    }
+    if (converting || reading != entry.key()) {
+      if (auto normalized = NormalizeKoreanReading(reading);
+          !normalized.empty()) {
+        reading = std::move(normalized);
+      }
+    }
+  } else if (entry.has_korean_pos() || entry.pos() != japanese_pos ||
+             (!entry.has_pos() && !entry.has_key())) {
+    entry.clear_korean_pos();
+    entry.set_pos(japanese_pos);
+  }
+  if (entry.key() != reading) entry.set_key(std::move(reading));
+  if (entry.value() != value) entry.set_value(std::move(value));
+  if (entry.comment() != comment) entry.set_comment(std::move(comment));
+  if (!entry.has_korean_pos()) SanitizeEntry(&entry);
 }
 
 std::string NormalizeReading(const absl::string_view input) {

@@ -228,6 +228,7 @@ class DictionaryTool : public QMainWindow, private Ui::DictionaryTool {
   // Whether any change has been made on the current dictionary and
   // not been saved.
   bool modified_;
+  bool storage_dirty_ = false;
 
   // See comment above StartMonitoringUserEdit() for role of the
   // variable.
