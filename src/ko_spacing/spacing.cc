@@ -24,7 +24,6 @@ constexpr uint32_t kCharBase = 11200;  // Larger than any Hangul syllable ID.
 constexpr size_t kTableOffset = 10;    // Bias and four little-endian int16s.
 static_assert(kSpacingModel.size == kTableOffset + kTableSize);
 constexpr int kImpossible = -1'000'000'000;
-constexpr size_t kPreviewRightSyllables = 5;
 constexpr size_t kFeatureRightSyllables = 3;
 using Scores = std::array<int, 2>;
 using Transitions = std::array<Scores, 2>;

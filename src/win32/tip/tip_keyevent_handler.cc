@@ -34,6 +34,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -69,11 +70,14 @@ using ::mozc::commands::Context;
 using ::mozc::commands::SessionCommand;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
-                                bool right_alt_toggles,
-                                bool right_ctrl_converts, bool down) {
+KoreanSession::Key GetKoreanKey(
+    WPARAM wparam, LPARAM lparam, bool right_alt_toggles,
+    bool right_ctrl_converts, bool down,
+    config::KoreanConfig::NoSpaceKeys no_space_keys,
+    config::KoreanConfig::NoSpaceToggle no_space_toggle) {
   using Kind = KoreanSession::Key::Kind;
   using Action = KoreanSession::Key::CandidateAction;
+  using Edit = KoreanSession::Key::SpacingEdit;
   if (!down) {
     return {.kind = Kind::kKeyUp};
   }
@@ -83,6 +87,7 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
   const bool extended = (flags & (1u << 24)) != 0;
   const bool repeat = (flags & (1u << 30)) != 0;
   const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
   const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
   if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
     return {.kind = Kind::kToggle, .repeat = repeat};
@@ -113,19 +118,52 @@ KoreanSession::Key GetKoreanKey(WPARAM wparam, LPARAM lparam,
     case VK_SCROLL:
       return {.kind = Kind::kModifier};
   }
-  const bool shortcut = control || (::GetKeyState(VK_MENU) & 0x8000) != 0 ||
-                        (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
-                        (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+  const bool win = (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+                   (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  const bool alt_or_win = alt || win;
+  if (control && shift && alt && !win &&
+      (::GetKeyState(VK_RMENU) & 0x8000) == 0) {
+    using Config = config::KoreanConfig;
+    if (vk == VK_F9) {
+      return {.kind = Kind::kHostShortcut};  // Excel full recalculation.
+    }
+    if (vk == VK_F6 || vk == VK_INSERT) {
+      const bool bound =
+          (vk == VK_F6 && no_space_toggle == Config::NO_SPACE_TOGGLE_F6) ||
+          (vk == VK_INSERT &&
+           no_space_toggle == Config::NO_SPACE_TOGGLE_INSERT);
+      return {.kind = bound ? Kind::kToggleNoSpace : Kind::kHostShortcut,
+              .repeat = repeat};
+    }
+    constexpr Edit kActions[] = {Edit::kCaretLeft, Edit::kCaretRight,
+                                 Edit::kSplit, Edit::kJoin};
+    constexpr UINT kFunctionKeys[] = {VK_F7, VK_F8, VK_F10, VK_F12};
+    constexpr UINT kNavigationKeys[] = {VK_HOME, VK_END, VK_PRIOR, VK_NEXT};
+    for (size_t i = 0; i < std::size(kActions); ++i) {
+      if (vk == kFunctionKeys[i] || vk == kNavigationKeys[i]) {
+        const bool bound = (vk == kFunctionKeys[i] &&
+                            no_space_keys == Config::NO_SPACE_FUNCTION_KEYS) ||
+                           (vk == kNavigationKeys[i] &&
+                            no_space_keys == Config::NO_SPACE_NAVIGATION_KEYS);
+        return {.kind = bound ? Kind::kBoundary : Kind::kHostShortcut,
+                .spacing_edit = bound ? kActions[i] : Edit::kNone};
+      }
+    }
+  }
+  if (!alt_or_win &&
+      ((control && shift && vk == VK_F11) ||
+       (control && !shift && (vk == VK_LEFT || vk == VK_RIGHT)) ||
+       (!control && !shift && (vk == VK_F8 || vk == VK_F9)))) {
+    return {.kind = Kind::kHostShortcut};
+  }
+  const bool shortcut = control || alt_or_win;
   if (shortcut) {
-    if (vk == VK_F12 && control && (::GetKeyState(VK_SHIFT) & 0x8000) != 0 &&
-        (::GetKeyState(VK_MENU) & 0x8000) == 0 &&
-        (::GetKeyState(VK_LWIN) & 0x8000) == 0 &&
-        (::GetKeyState(VK_RWIN) & 0x8000) == 0) {
+    if (control && !alt_or_win && shift && vk == VK_F12) {
       return {.kind = Kind::kRepair, .repeat = repeat};
     }
     return {.kind = Kind::kBoundary};
   }
-  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
   switch (vk) {
     case VK_BACK:
       return {.kind = Kind::kBackspace};
@@ -207,8 +245,14 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       text_service->PostUIUpdateMessage();
     }
   }
-  const auto key = GetKoreanKey(wparam, lparam, state->right_alt_toggles(),
-                                state->right_ctrl_converts(), is_key_down);
+  const auto key = GetKoreanKey(
+      wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
+      is_key_down, state->no_space_keys(), state->no_space_toggle());
+  if (key.kind == KoreanSession::Key::Kind::kHostShortcut ||
+      (key.spacing_edit != KoreanSession::Key::SpacingEdit::kNone &&
+       !korean->session.HasNoSpacePreedit())) {
+    return S_OK;
+  }
   TF_STATUS status = {};
   if (TipStatus::IsDisabledContext(context) ||
       TipStatus::IsEmptyContext(context) ||
