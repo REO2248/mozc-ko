@@ -1,0 +1,130 @@
+=== cold run 1/5 ===
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=33127171 send_return_tick_ms=33127171 accepted=1 visible=0 token=0
+renderer send_tick_ms=33127171 send_return_tick_ms=33127171 accepted=1 visible=0 token=0
+renderer send_tick_ms=33127171 send_return_tick_ms=33127171 accepted=1 visible=0 token=0
+renderer send_tick_ms=33127171 send_return_tick_ms=33127171 accepted=1 visible=0 token=0
+renderer send_tick_ms=33127171 send_return_tick_ms=33127171 accepted=1 visible=1 token=1
+renderer send_tick_ms=33127187 send_return_tick_ms=33127187 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=18.0586 peak_working_set_mib=18.0586 private_commit_mib=3.64453 affinity=3 priority=16384
+renderer receipt_message_tick_ms=33128578 receipt_processed_tick_ms=33128578 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=33128578 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=745.932 from_space_ms=743.323 within_4s=1
+renderer receipt_from_first_key_ms=1409.32
+renderer send_tick_ms=33128578 send_return_tick_ms=33128578 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (3490 ms)
+[----------] 1 test from KoreanTsfTest (3490 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (3490 ms total)
+[  PASSED  ] 1 test.
+exit=0
+=== cold run 2/5 ===
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=33133359 send_return_tick_ms=33133375 accepted=1 visible=0 token=0
+renderer send_tick_ms=33133406 send_return_tick_ms=33133406 accepted=1 visible=0 token=0
+renderer send_tick_ms=33133421 send_return_tick_ms=33133421 accepted=1 visible=0 token=0
+renderer send_tick_ms=33133453 send_return_tick_ms=33133468 accepted=1 visible=0 token=0
+renderer send_tick_ms=33133468 send_return_tick_ms=33133468 accepted=1 visible=1 token=1
+renderer send_tick_ms=33133531 send_return_tick_ms=33133531 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.5547 peak_working_set_mib=17.5547 private_commit_mib=3.67188 affinity=3 priority=16384
+renderer receipt_message_tick_ms=33135453 receipt_processed_tick_ms=33135453 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=33135453 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=1575 from_space_ms=1406.2 within_4s=1
+renderer receipt_from_first_key_ms=2158.89
+renderer send_tick_ms=33135453 send_return_tick_ms=33135453 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (4657 ms)
+[----------] 1 test from KoreanTsfTest (4657 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (4657 ms total)
+[  PASSED  ] 1 test.
+exit=0
+=== cold run 3/5 ===
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=33139593 send_return_tick_ms=33139593 accepted=1 visible=0 token=0
+renderer send_tick_ms=33139593 send_return_tick_ms=33139593 accepted=1 visible=0 token=0
+renderer send_tick_ms=33139593 send_return_tick_ms=33139593 accepted=1 visible=0 token=0
+renderer send_tick_ms=33139593 send_return_tick_ms=33139593 accepted=1 visible=0 token=0
+renderer send_tick_ms=33139593 send_return_tick_ms=33139609 accepted=1 visible=1 token=1
+renderer send_tick_ms=33139625 send_return_tick_ms=33139625 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=18.0508 peak_working_set_mib=18.0508 private_commit_mib=3.75 affinity=3 priority=16384
+renderer receipt_message_tick_ms=33140562 receipt_processed_tick_ms=33140562 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=33140562 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=432.789 from_space_ms=427.379 within_4s=1
+renderer receipt_from_first_key_ms=962.566
+renderer send_tick_ms=33140562 send_return_tick_ms=33140562 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (2589 ms)
+[----------] 1 test from KoreanTsfTest (2590 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2600 ms total)
+[  PASSED  ] 1 test.
+exit=0
+=== cold run 4/5 ===
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=0 token=0
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=0 token=0
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=0 token=0
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=0 token=0
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=1 token=1
+renderer send_tick_ms=33144062 send_return_tick_ms=33144062 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.5117 peak_working_set_mib=17.5117 private_commit_mib=3.67578 affinity=3 priority=16384
+renderer receipt_message_tick_ms=33144734 receipt_processed_tick_ms=33144734 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=33144734 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=380.593 from_space_ms=368.153 within_4s=1
+renderer receipt_from_first_key_ms=684.782
+renderer send_tick_ms=33144734 send_return_tick_ms=33144734 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (2141 ms)
+[----------] 1 test from KoreanTsfTest (2142 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2143 ms total)
+[  PASSED  ] 1 test.
+exit=0
+=== cold run 5/5 ===
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=33148609 send_return_tick_ms=33148609 accepted=1 visible=0 token=0
+renderer send_tick_ms=33148609 send_return_tick_ms=33148609 accepted=1 visible=0 token=0
+renderer send_tick_ms=33148609 send_return_tick_ms=33148609 accepted=1 visible=0 token=0
+renderer send_tick_ms=33148609 send_return_tick_ms=33148609 accepted=1 visible=0 token=0
+renderer send_tick_ms=33148609 send_return_tick_ms=33148609 accepted=1 visible=1 token=1
+renderer send_tick_ms=33148625 send_return_tick_ms=33148625 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.7344 peak_working_set_mib=17.7344 private_commit_mib=3.77734 affinity=3 priority=16384
+renderer receipt_message_tick_ms=33150531 receipt_processed_tick_ms=33150531 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=33150531 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=1374.05 from_space_ms=1372.12 within_4s=1
+renderer receipt_from_first_key_ms=1919.26
+renderer send_tick_ms=33150531 send_return_tick_ms=33150531 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (3837 ms)
+[----------] 1 test from KoreanTsfTest (3839 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (3839 ms total)
+[  PASSED  ] 1 test.
+exit=0

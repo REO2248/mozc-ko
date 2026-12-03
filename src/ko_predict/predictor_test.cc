@@ -278,18 +278,27 @@ TEST_F(PredictorTest, RejectsTruncationAtHistoryRecordBoundaries) {
 }
 
 TEST(PredictorModelTest, RejectsMalformedModels) {
-  EXPECT_EQ(Predictor::FromModel("KOP1"), nullptr);
-  EXPECT_EQ(Predictor::FromModel(fixture.substr(0, fixture.size() - 1)),
-            nullptr);
   auto bad = fixture;
   // First child edge offset of the root must be zero.
   bad[20] = 1;
-  EXPECT_EQ(Predictor::FromModel(std::move(bad)), nullptr);
+  const std::string_view malformed[] = {
+      "KOP1", std::string_view(fixture).substr(0, fixture.size() - 1),
+      std::string_view(bundled).substr(0, bundled.size() - 1), bad};
+  for (const std::string_view bytes : malformed) {
+    EXPECT_EQ(Predictor::FromModel(std::string(bytes)), nullptr) << bytes.size();
+    EXPECT_EQ(Predictor::FromModelView(bytes), nullptr) << bytes.size();
+  }
 }
 
 TEST(PredictorModelTest, BundledModelProducesCandidates) {
   const auto predictor = Predictor::FromModel(bundled);
+  const auto view = Predictor::FromModelView(bundled);
   ASSERT_NE(predictor, nullptr);
+  ASSERT_NE(view, nullptr);
+  EXPECT_EQ(view->Complete("확인", kStandard, kNow, 3),
+            predictor->Complete("확인", kStandard, kNow, 3));
+  EXPECT_EQ(view->NextAfterSpace("다음", kStandard, kNow, 1),
+            predictor->NextAfterSpace("다음", kStandard, kNow, 1));
   EXPECT_EQ(predictor->Complete("확인", kStandard, kNow, 3),
             (std::vector<std::string>{"확인해", "확인하겠습니다", "확인할"}));
   EXPECT_EQ(predictor->NextAfterSpace("다음", kStandard, kNow, 1),

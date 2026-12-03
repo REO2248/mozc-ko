@@ -1631,8 +1631,7 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
-      GetKoreanHanjaTables();
-      KoreanSession::PrepareHanjaModels();
+      // Explicit Hanja conversion initializes its tables and models on demand.
       // Initialize the system's grapheme data before the first TSF key.
       HasGraphemeBoundaries({}, L"가", {});
       WatchKoreanConfig();
@@ -1943,6 +1942,9 @@ wil::com_ptr_nothrow<TipTextService> TipTextServiceFactory::Create() {
 bool TipTextServiceFactory::OnDllProcessAttach(HINSTANCE module_handle,
                                                bool static_loading) {
   g_module = module_handle;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  SystemUtil::SetWindowsTipModule(module_handle);
+#endif
   g_tls_index = ::TlsAlloc();
   if (!TipTextServiceImpl::OnDllProcessAttach(module_handle)) {
     return false;

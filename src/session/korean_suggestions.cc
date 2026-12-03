@@ -37,8 +37,7 @@ struct PredictionState {
   std::mutex mutex;
   std::atomic<uint64_t> history_generation{0};
   std::unique_ptr<ko_predict::Predictor> predictor =
-      ko_predict::Predictor::FromModel(
-          std::string(LoadEmbeddedFile(kPredictionModel)));
+      ko_predict::Predictor::FromModelView(LoadEmbeddedFile(kPredictionModel));
 };
 
 PredictionState& Prediction() {

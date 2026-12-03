@@ -19,7 +19,7 @@ py_binary(
 
 mozc_run_build_tool(
     name = "model",
-    visibility = ["//session:__pkg__"],
+    visibility = ["//session:__pkg__", "//win32/tip:__pkg__"],
     srcs = {
         "--annotations": ANNOTATIONS,
         "--hanja-nouns": ["corpus/hanja_nouns.txt"],
@@ -43,7 +43,7 @@ cc_library(
 
 cc_library(
     name = "segmenter",
-    visibility = ["//session:__pkg__"],
+    visibility = ["//session:__pkg__", "//win32/tip:__pkg__"],
     srcs = ["segmenter.cc"],
     hdrs = [
         "pos.def",
