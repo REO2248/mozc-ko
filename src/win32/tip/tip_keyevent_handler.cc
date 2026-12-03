@@ -33,6 +33,7 @@
 #include <wil/com.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -44,6 +45,7 @@
 #include "absl/log/log.h"
 #include "base/win32/wide_char.h"
 #include "client/client_interface.h"
+#include "config/korean_config.h"
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/conversion_mode_util.h"
@@ -225,19 +227,30 @@ KoreanSession::Key GetKoreanKey(
 HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
                         bool is_key_down, WPARAM wparam, LPARAM lparam,
                         bool test, BOOL* eaten) {
+  using Action = KoreanNativeKey::Action;
+  using Kind = KoreanSession::Key::Kind;
   *eaten = FALSE;
   auto* state = text_service->GetPrivateContext(context);
   if (!state || (lparam & TipEditSession::kKoreanReplay)) {
     return S_OK;
   }
   auto korean = state->korean_state();
-  std::optional<KoreanContextState::TestedSuggestionKey> tested_key;
+  const int32_t focus_revision =
+      text_service->GetThreadContext()->GetFocusRevision();
+  std::optional<KoreanContextState::TestedKey> tested_key;
   if (is_key_down) {
-    tested_key = std::exchange(korean->tested_suggestion_key, std::nullopt);
+    tested_key = std::exchange(korean->tested_key, std::nullopt);
+  } else if (LOWORD(wparam) == VK_RETURN && korean->tested_key &&
+             LOWORD(korean->tested_key->wparam) == VK_RETURN) {
+    korean->tested_key.reset();
   }
   const bool already_tested = !test && tested_key &&
+                              tested_key->focus_revision == focus_revision &&
                               tested_key->wparam == wparam &&
                               tested_key->lparam == lparam;
+  if (already_tested && tested_key->consume_enter) {
+    *eaten = TRUE;
+  }
   if (is_key_down && !already_tested) {
     const bool had_suggestions = korean->session.HasSuggestions();
     state->ApplyKoreanInputSettings();
@@ -271,6 +284,25 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   const bool open = TipEditSession::KoreanModeForNewKey(text_service, context);
+  const bool forward_composition_enter =
+      already_tested
+          ? tested_key->forward_composition_enter
+          : key.kind == Kind::kEnter && !key.shift &&
+                config::ReadKoreanRegistryDword(L"KoreanEnterPassThrough")
+                        .value_or(0) != 0;
+  // A composition Enter belongs to TSF even if the composition ends during
+  // delivery. An earlier queued boundary can already commit the composition.
+  const bool consume_enter =
+      *eaten || (key.kind == Kind::kEnter && open &&
+                 !forward_composition_enter && korean->session.IsComposing() &&
+                 (korean->composition || korean->deferred_no_space) &&
+                 !korean->close.pending &&
+                 std::ranges::all_of(korean->keys, [](const auto& pending) {
+                   return pending.action == Action::kKey &&
+                          (pending.key.kind == Kind::kPhysical ||
+                           pending.key.kind == Kind::kModifier ||
+                           pending.key.kind == Kind::kKeyUp);
+                 }));
   uint32_t visible_token = korean->CheckSuggestionVisibility(
                                text_service->renderer_callback_window_handle())
                                ? korean->hanja_visibility_token
@@ -290,7 +322,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   }
   if (test) {
     if (is_key_down) {
-      korean->tested_suggestion_key = {wparam, lparam, visible_token};
+      korean->tested_key = {wparam, lparam, visible_token, focus_revision,
+                            consume_enter, forward_composition_enter};
     }
     *eaten = TRUE;
     return S_OK;
@@ -300,11 +333,13 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       .window = ::GetFocus(),
       .wparam = wparam,
       .lparam = lparam,
-      .focus_revision = text_service->GetThreadContext()->GetFocusRevision(),
+      .focus_revision = focus_revision,
       .input_revision = korean->input_revision,
       .suggestion_generation = korean->suggestion_generation,
       .visible_suggestion_token = visible_token,
-      .open = open};
+      .open = open,
+      .forward_composition_enter = forward_composition_enter,
+      .consumed = consume_enter};
   work.keyboard_valid = ::GetKeyboardState(work.keyboard.data());
   return TipEditSession::OnKoreanKey(text_service, context, work, eaten);
 }

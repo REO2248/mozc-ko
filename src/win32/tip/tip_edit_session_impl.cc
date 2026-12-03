@@ -1803,6 +1803,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                allow_suggestions && same_suggestion_context(),
                                WideToUtf8(repair_word),
                                /*defer_suggestions=*/true, allow_no_space);
+    // The compatibility setting applies to Hangul commits. Candidate
+    // acceptance still uses Enter itself.
+    if (work.forward_composition_enter && !still_has_hanja &&
+        !output.suggestion_original && !output.suggestion_ui_only) {
+      output.consumed = false;
+    }
     if (output.suggestion_ui_only) {
       state->session = std::move(next);
       state->hanja_visibility_token = 0;

@@ -1150,6 +1150,82 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsAndNextEnterPassesThrough) {
   EXPECT_EQ(store_->text, L"한글\n");
 }
 
+TEST_F(KoreanTsfTest, EnterStaysEatenIfCompositionEndsAfterTestKeyDown) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  constexpr LPARAM flags = 1 | (0x1c << 16);
+  BOOL eaten = FALSE;
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                            VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+
+  // A text-store notification can close the composition before the host
+  // delivers the already tested key to the sink.
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  service_.Pump();
+  ASSERT_FALSE(State().composition);
+  EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                        flags, &eaten),
+            S_OK);
+  EXPECT_TRUE(eaten);
+  EXPECT_EQ(store_->text, L"한글");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글\n");
+}
+
+TEST_F(KoreanTsfTest, QueuedCompositionEnterDoesNotRequireNativeReplay) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  // Model an outstanding edit-session request that still owns the queue.
+  State().key_requested = true;
+  Key('S', /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 1);
+  service_.can_defer_input = false;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 2);
+  State().key_requested = false;
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().keys.empty());
+  EXPECT_EQ(store_->text, L"한글ㄴ");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, HostEnterReplaysOnceAfterQueuedCommit) {
+  for (const UINT commit_key : {VK_RETURN, VK_SPACE}) {
+    SCOPED_TRACE(commit_key);
+    const std::wstring prefix = store_->text;
+    const int replays = service_.replays;
+    Type("gksrmf");
+    ASSERT_TRUE(State().composition);
+    store_->deny_sync = true;
+    store_->hold_async = true;
+    Key(commit_key, /*scan=*/0, /*pump=*/false);
+    ASSERT_TRUE(WaitForPendingLock());
+    Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+    FinishQueuedKeys();
+    ASSERT_TRUE(State().keys.empty());
+    EXPECT_EQ(store_->text,
+              prefix + (commit_key == VK_RETURN ? L"한글\n" : L"한글 \n"));
+    EXPECT_FALSE(State().composition);
+    EXPECT_EQ(service_.replays, replays + 1);
+  }
+}
+
+TEST_F(KoreanTsfTest, CompositionEnterIsEatenWhenSelectionIsUnavailable) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  store_->fail_selection = true;
+  Key(VK_RETURN);
+  store_->fail_selection = false;
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"한글");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
 TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   for (const UINT toggle : {VK_HANGUL, VK_RMENU}) {
     SCOPED_TRACE(toggle);
@@ -1175,7 +1251,7 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   }
 }
 
-TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
+TEST_F(KoreanTsfTest, RegistryInputSettingsChangeInTheSameContext) {
   // Redirect HKCU in this process so the test does not touch the user's
   // configuration. Set up the real TSF context before redirecting it.
   const std::wstring path =
@@ -1233,6 +1309,31 @@ TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
   EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
   Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"한글한글한글닭\u1100\u119E\u1100\u119E");
+
+  set_layout(0);
+  constexpr DWORD enabled = 1;
+  ASSERT_EQ(::RegSetValueExW(settings.get(), L"KoreanEnterPassThrough", 0,
+                            REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                            sizeof(enabled)), ERROR_SUCCESS);
+  Type("gksrmf");
+  Key(VK_RETURN);
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n"));
+  EXPECT_FALSE(State().composition);
+
+  Type("gksrmf");
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_TRUE(WaitForPendingLock());
+  FinishQueuedKeys();
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글\n"));
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 1);
+
+  Type("gksrmf");
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/true, /*shift=*/true);
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글"));
+  EXPECT_FALSE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, NoSpaceFocusedHanjaReplacesOnlyTheNoun) {
