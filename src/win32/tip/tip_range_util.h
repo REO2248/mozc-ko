@@ -32,8 +32,10 @@
 
 #include <inputscope.h>
 #include <msctf.h>
+#include <wil/com.h>
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,9 +81,18 @@ class TipRangeUtil {
 
   // Verify the scope of every part of a nonempty selection. Some text stores
   // return the first scope when GetValue is called over the whole selection.
+  // With require_single_run, a reported transition is rejected even when its
+  // values are unavailable.
+  // If max_fallback_units is positive and transitions are unavailable, verify
+  // an explicit scope at each position of a bounded range.
   static HRESULT VerifySelectionInputScopes(
       ITfRange* range, TfEditCookie cookie,
-      std::vector<InputScope>* input_scopes);
+      std::vector<InputScope>* input_scopes, bool require_single_run = false,
+      LONG max_fallback_units = 0);
+  static HRESULT VerifySelectionInputScopes(
+      ITfReadOnlyProperty* property, ITfRange* range, TfEditCookie cookie,
+      std::vector<InputScope>* input_scopes, bool require_single_run,
+      LONG max_fallback_units);
 
   static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
                                 TfEditCookie cookie);
@@ -91,6 +102,11 @@ class TipRangeUtil {
   // A failed enumeration must also invalidate a target.
   static bool EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
                                ITfRange* target);
+  // Collect one edit record's ranges for reuse across multiple targets.
+  static std::optional<std::vector<wil::com_ptr_nothrow<ITfRange>>>
+  GetTextUpdates(ITfEditRecord* record);
+  static bool RangesTouch(ITfRange* changed, ITfRange* target,
+                          TfEditCookie cookie);
 
   // Retrieves whether the specified |range| is for vertical writing or not.
   // Returns the general result code.

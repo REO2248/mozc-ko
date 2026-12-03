@@ -31,9 +31,14 @@
 #define MOZC_WIN32_TIP_TIP_EDIT_SESSION_IMPL_H_
 
 #include <msctf.h>
+#include <wil/com.h>
 #include <windows.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
@@ -45,6 +50,23 @@ namespace tsf {
 
 struct KoreanContextState;
 struct KoreanNativeKey;
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+struct KoreanReconversionTarget {
+  wil::com_ptr_nothrow<ITfRange> range;
+  bool valid = true;
+};
+
+struct KoreanReconversion {
+  std::shared_ptr<KoreanReconversionTarget> target;
+  std::wstring original;
+  LONG prefix_units = 0;
+  LONG suffix_units = 0;
+  int32_t focus_revision = 0;
+  std::weak_ptr<KoreanContextState> state;
+  std::vector<std::wstring> replacements;
+};
+#endif
 
 // A helper function to update the context based on the response from
 // mozc_server.
@@ -80,6 +102,17 @@ class TipEditSessionImpl {
   static HRESULT ApplyKoreanKey(TipTextService* text_service,
                                 ITfContext* context, TfEditCookie cookie,
                                 const KoreanNativeKey& work, BOOL* eaten);
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  // With a result, prepares a host-owned list. Otherwise opens the IME's UI.
+  static HRESULT ReconvertKorean(TipTextService* service, ITfContext* context,
+                                 TfEditCookie cookie, ITfRange* input,
+                                 KoreanReconversion* result);
+  static HRESULT FinalizeKoreanReconversion(TipTextService* service,
+                                            ITfContext* context,
+                                            TfEditCookie cookie,
+                                            const KoreanReconversion& result,
+                                            size_t index);
+#endif
   static bool CanShowKoreanSuggestion(TipTextService* service,
                                       ITfContext* context, TfEditCookie cookie);
   static void RefreshKoreanSuggestions(TipTextService* service,

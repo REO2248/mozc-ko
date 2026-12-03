@@ -177,6 +177,16 @@ void KoreanSession::MarkHanjaPresented() {
   }
 }
 
+KoreanSession::HanjaSpan KoreanSession::HanjaCandidateSpan() const {
+  const auto& conversion = *conversion_;
+  if (conversion.per_character) {
+    const size_t index = conversion.offset / kSyllableBytes;
+    return {conversion.original_offsets[index],
+            conversion.original_offsets[index + 1]};
+  }
+  return HanjaNounSpan().value_or(HanjaSpan{0, conversion.original.size()});
+}
+
 bool KoreanSession::DiscardStaleHanja() {
   // Once the conversion is presented, the session owns candidate keys
   // through page and syllable changes. The renderer can update asynchronously.

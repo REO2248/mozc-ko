@@ -71,8 +71,8 @@ STDMETHODIMP TipCandidateList::SetResult(ULONG index,
     return E_INVALIDARG;
   }
   if (candidate_result == CAND_FINALIZED && on_finalize_) {
-    std::move(on_finalize_)(index, candidates_[index]);
-    on_finalize_ = nullptr;
+    auto finalize = std::exchange(on_finalize_, nullptr);
+    std::move(finalize)(index, candidates_[index]);
   }
   return S_OK;
 }
