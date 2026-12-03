@@ -10,6 +10,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "base/embedded_file.h"
 #include "base/random.h"
@@ -374,10 +375,19 @@ int RunKoreanServer() {
   }
   const bool relaxed_test_timing = UseRelaxedTestTiming();
   KoreanServer server(relaxed_test_timing);
-  // Cold model loading can exceed the key IPC deadline. Prepare the
-  // shared resources for composition, suggestions and Hanja before listening.
-  Context(/*active=*/true).ApplySettings(config::Config::default_instance(),
-                                         relaxed_test_timing);
+  // Compile every supported layout and warm shared suggestion, typo, and Hanja
+  // models before accepting connections. Use the same layout enum as settings.
+  for (int value = config::KoreanConfig::Layout_MIN;
+       value <= config::KoreanConfig::Layout_MAX; ++value) {
+    if (!config::KoreanConfig::Layout_IsValid(value)) {
+      continue;
+    }
+    config::Config settings;
+    settings.mutable_korean_config()->set_layout(
+        static_cast<config::KoreanConfig::Layout>(value));
+    settings.mutable_korean_config()->set_typo(true);
+    Context(/*active=*/true).ApplySettings(settings, relaxed_test_timing);
+  }
   KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);

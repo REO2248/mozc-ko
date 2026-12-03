@@ -24,6 +24,7 @@
 #include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-utils/capabilityflags.h"
 #include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/event.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/fs.h"
 #include "fcitx-utils/log.h"
@@ -56,6 +57,7 @@ namespace mozc::fcitx5ko {
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
+constexpr uint64_t kHealthProbeIntervalUs = 25'000;
 
 // An empty result means a file could not be opened or was not a regular file.
 // A successful result with no descriptor means that the path did not exist.
@@ -248,6 +250,7 @@ struct PendingLearning {
 
 struct State : fcitx::InputContextProperty {
   uint64_t id = 0;
+  uint64_t composition_exit_count = 0;
   bool active = true;
   bool offer_invalidated = false;
   std::string preedit;
@@ -293,6 +296,13 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
     proto_settings_ = settings_.ToProto();
     history_dispatcher_.attach(&instance_.eventLoop());
+    health_retry_ = instance_.eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
+        [this](fcitx::EventSourceTime*, uint64_t) {
+          ProbeServer();
+          return true;
+        });
+    health_retry_->setEnabled(false);
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
     capability_watch_ = instance_.watchEvent(
         fcitx::EventType::InputContextCapabilityAboutToChange,
@@ -410,6 +420,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     auto& ic = *event.inputContext();
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
+    const bool focus_out = event.type() == fcitx::EventType::InputContextFocusOut;
     // Fcitx can deactivate the old IM before the capability watcher runs.
     // The old flags in that callback do not describe the new field.
     const bool switching =
@@ -420,13 +431,20 @@ class Addon final : public fcitx::InputMethodEngineV2 {
         ic.hasFocus();
     // Fcitx commits client preedit at focus-out. Panel-only preedit is ours.
     const bool owns_focus_out_commit =
-        event.type() == fcitx::EventType::InputContextFocusOut &&
-        !flags.test(Capability::Preedit);
-    if ((switching || owns_focus_out_commit) && !DirectInput(ic) &&
+        focus_out && !flags.test(Capability::Preedit);
+    const bool commit_on_exit = (focus_out || switching) && !DirectInput(ic);
+    if (commit_on_exit) {
+      ++state.composition_exit_count;
+    }
+    std::string commit;
+    if (commit_on_exit && (switching || owns_focus_out_commit) &&
         !state.preedit.empty()) {
-      ic.commitString(state.preedit);
+      commit = std::exchange(state.preedit, {});
     }
     reset(entry, event);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   std::string subModeLabelImpl(const fcitx::InputMethodEntry&,
@@ -515,13 +533,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
   void Close(fcitx::InputContext& ic, State& state) {
-    if (endpoint_ && state.id) {
-      Request request;
-      request.set_operation(Request::CLOSE);
-      request.set_session_id(state.id);
-      endpoint_->Exchange(request, nullptr);
-    }
-    state.id = 0;
+    const uint64_t id = std::exchange(state.id, 0);
     state.offer.reset();
     state.offer_invalidated = false;
     state.learning.reset();
@@ -530,13 +542,23 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     ic.inputPanel().reset();
     ic.updatePreedit();
     UpdatePanel(ic);
+    if (endpoint_ && id) {
+      Request request;
+      request.set_operation(Request::CLOSE);
+      request.set_session_id(id);
+      endpoint_->Exchange(request, nullptr);
+    }
   }
 
   void FinishComposition(fcitx::InputContext& ic, State& state) {
+    std::string commit;
     if (ic.hasFocus() && !DirectInput(ic) && !state.commit_preedit.empty()) {
-      ic.commitString(std::exchange(state.commit_preedit, {}));
+      commit = std::exchange(state.commit_preedit, {});
     }
     Close(ic, state);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   bool Visible(fcitx::InputContext& ic, const Offer& offer,
@@ -587,12 +609,45 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
   }
 
+  bool PollServerHealth() {
+    if (!server_healthy_ && health_probe_.isValid()) {
+      // Connecting to the listen queue does not establish server health.
+      if (const auto ready = Endpoint::PollHealthProbe(health_probe_.fd())) {
+        server_healthy_ = *ready;
+        health_probe_.reset();
+        if (server_healthy_) {
+          health_retry_->setEnabled(false);
+        }
+      }
+    }
+    return server_healthy_;
+  }
+
+  void ProbeServer() {
+    if (PollServerHealth()) {
+      return;
+    }
+    // Keep at most one PING outstanding and retry even when no keys arrive.
+    if (!health_probe_.isValid()) {
+      health_probe_.give(endpoint_->StartHealthProbe());
+    }
+    health_retry_->setNextInterval(kHealthProbeIntervalUs);
+    health_retry_->setOneShot();
+  }
+
   bool Send(fcitx::InputContext& ic, Key key, char digit = 0) {
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
     if (DirectInput(ic)) {
       if (state.id || !state.preedit.empty() || state.offer) {
         Close(ic, state);
+      }
+      return false;
+    }
+    if (!PollServerHealth()) {
+      if (state.id || !state.preedit.empty() || !state.commit_preedit.empty() ||
+          state.offer) {
+        FinishComposition(ic, state);
       }
       return false;
     }
@@ -666,14 +721,11 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
-      // The server might have changed its state after the deadline. Commit
-      // only the preedit we already own before forwarding a focus/boundary key.
-      if (request.key().kind() == Key::SPACE ||
-          request.key().action() == Key::TAB) {
-        FinishComposition(ic, state);
-      } else {
-        Close(ic, state);
-      }
+      // The server might already have applied the key. Keep the last preedit
+      // confirmed by the frontend and pass the current key through once.
+      server_healthy_ = false;
+      ProbeServer();
+      FinishComposition(ic, state);
       return false;
     }
 
@@ -713,13 +765,48 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
 
     DropOffer(ic, state, false);
-    state.id = response.session_id();
+    const uint64_t session_id = response.session_id();
+    const uint64_t composition_exit_count = state.composition_exit_count;
+    state.id = session_id;
     state.learning.reset();
+    const bool active_changed = state.active != response.active();
+    state.active = response.active();
+    if (context_edited) {
+      // A host callback can synchronously focus out. Withdraw the old
+      // preedit before editing, and publish the new one after the commit.
+      state.commit_preedit.clear();
+      UpdatePreedit(ic, state, {});
+    }
     if (deletion.size) {
       ic.deleteSurroundingText(deletion.offset, deletion.size);
     }
     if (!response.commit().empty()) {
       ic.commitString(response.commit());
+    }
+    const bool consumed = response.consumed();
+    if (state.id != session_id || !ic.hasFocus() || DirectInput(ic)) {
+      if (state.id == session_id) {
+        Close(ic, state);
+      }
+      // The old preedit was withdrawn before the host callback. A focus-out
+      // or explicit IM switch can only commit this remainder after the prefix.
+      if (state.composition_exit_count != composition_exit_count &&
+          !DirectInput(ic) &&
+          !response.commit_preedit().empty()) {
+        ic.commitString(response.commit_preedit());
+      }
+      return consumed;
+    }
+    state.commit_preedit = std::move(*response.mutable_commit_preedit());
+    UpdatePreedit(ic, state, response.preedit());
+    if (active_changed) {
+      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    }
+    if (state.id != session_id || !ic.hasFocus() || DirectInput(ic)) {
+      if (state.id == session_id) {
+        Close(ic, state);
+      }
+      return consumed;
     }
     if (response.acknowledge() && context_edited && document && expected &&
         *expected != *document) {
@@ -729,35 +816,33 @@ class Addon final : public fcitx::InputMethodEngineV2 {
                         : std::nullopt};
       ConfirmLearning(state, ReadDocument(ic));
     }
-
-    if (state.active != response.active()) {
-      state.active = response.active();
-      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
-    }
-    const bool consumed = response.consumed();
-    Present(ic, state, std::move(response), document, expected);
+    PresentCandidates(ic, state, std::move(response), document, expected);
     return consumed;
   }
 
-  void Present(fcitx::InputContext& ic, State& state, Response response,
-               const std::optional<Document>& before,
-               const std::optional<Document>& expected) {
-    state.commit_preedit = std::move(*response.mutable_commit_preedit());
-    const bool preedit_changed = state.preedit != response.preedit();
-    if (preedit_changed) {
-      state.preedit = response.preedit();
-      auto& panel = ic.inputPanel();
-      fcitx::Text text;
-      if (!state.preedit.empty()) {
-        text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
-        text.setCursor(static_cast<int>(state.preedit.size()));
-      }
-      const bool client = ic.capabilityFlags().test(Capability::Preedit);
-      panel.setClientPreedit(client ? text : fcitx::Text());
-      panel.setPreedit(client ? fcitx::Text() : text);
-      ic.updatePreedit();
-      UpdatePanel(ic);
+  void UpdatePreedit(fcitx::InputContext& ic, State& state,
+                     std::string_view next_preedit) {
+    if (state.preedit == next_preedit) {
+      return;
     }
+    state.preedit.assign(next_preedit);
+    auto& panel = ic.inputPanel();
+    fcitx::Text text;
+    if (!state.preedit.empty()) {
+      text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
+      text.setCursor(static_cast<int>(state.preedit.size()));
+    }
+    const bool client = ic.capabilityFlags().test(Capability::Preedit);
+    panel.setClientPreedit(client ? text : fcitx::Text());
+    panel.setPreedit(client ? fcitx::Text() : text);
+    ic.updatePreedit();
+    UpdatePanel(ic);
+  }
+
+  void PresentCandidates(fcitx::InputContext& ic, State& state,
+                         Response response,
+                         const std::optional<Document>& before,
+                         const std::optional<Document>& expected) {
     if (!response.candidates_size()) {
       return;
     }
@@ -818,6 +903,9 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
   fcitx::Instance& instance_;
   const std::optional<Endpoint> endpoint_;
+  bool server_healthy_ = true;
+  fcitx::UnixFD health_probe_;
+  std::unique_ptr<fcitx::EventSourceTime> health_retry_;
   Settings settings_;
   config::Config proto_settings_;
   ClearHistorySettings clear_history_settings_;

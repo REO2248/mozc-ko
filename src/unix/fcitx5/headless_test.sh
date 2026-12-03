@@ -18,13 +18,22 @@ fcitx_datadir="$prefix/share/fcitx5"
 fcitx_version=$(pkg-config --modversion Fcitx5Core)
 temp=$(mktemp -d)
 server_pid=
-cleanup() {
-  local status=$?
+restart_client_pid=
+stop_server() {
   if [[ -n "$server_pid" ]]; then
     kill -CONT "$server_pid" 2>/dev/null || true
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
+    server_pid=
   fi
+}
+cleanup() {
+  local status=$?
+  if [[ -n "$restart_client_pid" ]]; then
+    kill "$restart_client_pid" 2>/dev/null || true
+    wait "$restart_client_pid" 2>/dev/null || true
+  fi
+  stop_server
   if ((status != 0)) && [[ -f "$temp/server.log" ]]; then
     cat "$temp/server.log" >&2
   fi
@@ -87,29 +96,33 @@ export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share${stage:+:$data_dir}:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$addon_dir:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-# Keep functional checks independent of the production 5 ms IPC and candidate
-# budgets. The stopped-server probe below still uses the default IPC deadline.
-export MOZC_KO_TEST_RELAXED_TIMING=1
-"$server" --log_dir="$temp" > "$temp/server.log" 2>&1 &
-server_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
-  kill -0 "$server_pid"
-  if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log"; then
-    break
-  fi
-  sleep 0.02
-done
-if ! grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" ||
-   [[ ! -d "$MOZC_KO_PROFILE_DIR" ]]; then
+# Default to relaxed functional checks. Set to 0 to exercise the production
+# IPC and candidate budgets throughout the suite.
+export MOZC_KO_TEST_RELAXED_TIMING="${MOZC_KO_TEST_RELAXED_TIMING:-1}"
+start_server() {
+  : > "$temp/server.log"
+  "$server" --log_dir="$temp" >> "$temp/server.log" 2>&1 &
+  server_pid=$!
+  local attempt
+  for ((attempt = 0; attempt < 100; ++attempt)); do
+    kill -0 "$server_pid"
+    if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" &&
+       [[ -d "$MOZC_KO_PROFILE_DIR" ]]; then
+      return 0
+    fi
+    sleep 0.02
+  done
   echo 'Korean server failed to create a fresh profile and listen' >&2
-  exit 1
-fi
+  return 1
+}
+start_server
 echo 'PASS server starts with a fresh profile and missing parents'
 printf 'layout: DUBEOLSIK\nhanja_learning: false\nno_space_mode: true\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
-headless=("$temp/headless_test" -D --disable all
-          --enable mozc-ko,testfrontend,mozc-ko-test-ui,notifications
-          -u mozc-ko-test-ui)
+addons=mozc-ko,testfrontend,mozc-ko-test-ui,notifications
+headless=("$temp/headless_test" -D --disable all -u mozc-ko-test-ui)
+switch_headless=("${headless[@]}" --enable "$addons,testim")
+headless+=(--enable "$addons")
 kill -STOP "$server_pid"
 state=
 for ((attempt = 0; attempt < 100; ++attempt)); do
@@ -131,6 +144,14 @@ else
   exit 1
 fi
 kill -CONT "$server_pid"
+
+if MOZC_KO_TEST_RELAXED_TIMING=0 MOZC_KO_TEST_IPC_RACE=1 \
+    timeout 20 "${headless[@]}" > "$temp/race.log" 2>&1; then
+  grep '^PASS ' "$temp/race.log"
+else
+  cat "$temp/race.log" >&2
+  exit 1
+fi
 
 if timeout 20 "${headless[@]}" > "$temp/headless.log" 2>&1; then
   mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
@@ -179,3 +200,52 @@ printf '[\nIncognito True\nHanjaLearning False\nHistoryPolicy disabled\n' > "$ba
 check_bad_config_at_startup malformed
 printf 'Incognito=False\nHanjaLearning=True\n' > "$bad_config"
 check_bad_config_at_startup partial
+
+rm -- "$bad_config"
+printf 'layout: DUBEOLSIK\nhanja_learning: false\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+stop_server
+mkdir "$temp/restart"
+MOZC_KO_TEST_RESTART_DIR="$temp/restart" timeout 20 "${headless[@]}" > "$temp/restart.log" 2>&1 &
+restart_client_pid=$!
+for ((attempt = 0; attempt < 100; ++attempt)); do
+  if [[ -f "$temp/restart/request" ]]; then
+    break
+  fi
+  if ! kill -0 "$restart_client_pid" 2>/dev/null; then
+    break
+  fi
+  sleep 0.02
+done
+if [[ ! -f "$temp/restart/request" ]]; then
+  cat "$temp/restart.log" >&2
+  echo 'Headless client did not request a server restart' >&2
+  exit 1
+fi
+start_server
+touch "$temp/restart/ready"
+if wait "$restart_client_pid"; then
+  grep '^PASS ' "$temp/restart.log"
+else
+  cat "$temp/restart.log" >&2
+  exit 1
+fi
+restart_client_pid=
+
+mkdir -p "$temp/share/inputmethod"
+sed "s/@PROJECT_VERSION@/$fcitx_version/g" \
+  "$fcitx_datadir/testing/addon/testim.conf" > "$temp/share/addon/testim.conf"
+cat > "$temp/share/inputmethod/mozc-ko-test-im.conf" <<'EOF'
+[InputMethod]
+Name=Mozc Korean test switch target
+LangCode=en
+Label=T
+Addon=testim
+EOF
+printf '\n[Groups/0/Items/1]\nName=mozc-ko-test-im\n' >> "$temp/config/fcitx5/profile"
+if MOZC_KO_TEST_SWITCH_COMMIT=1 timeout 20 "${switch_headless[@]}" \
+    > "$temp/switch.log" 2>&1; then
+  grep '^PASS ' "$temp/switch.log"
+else
+  cat "$temp/switch.log" >&2
+  exit 1
+fi
