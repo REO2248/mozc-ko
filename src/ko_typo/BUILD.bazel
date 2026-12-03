@@ -18,6 +18,7 @@ py_binary(
         "build_typing_cases.py",
         "build_vocabulary.py",
     ],
+    imports = ["."],
 )
 
 mozc_run_build_tool(
@@ -156,10 +157,10 @@ cc_binary(
         "$(rlocationpath typing_data/typos.tsv)",
     ],
     data = [
-        ":data",
-        ":generate_typing_pool",
         "typing_data/NOTICE",
         "typing_data/typos.tsv",
+        ":data",
+        ":generate_typing_pool",
     ],
     deps = [
         ":corrector",

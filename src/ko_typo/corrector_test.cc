@@ -81,12 +81,12 @@ TEST(KeyboardEditsTest, ModelsFiveSingleKeyErrors) {
   EXPECT_FALSE(seen[Edit::kSubstitute].contains("zk"));
   EXPECT_TRUE(seen[Edit::kInsert].contains("rks"));
   EXPECT_TRUE(seen[Edit::kInsert].contains("ark"));
-  EXPECT_FALSE(seen[Edit::kInsert].contains("Ark"));  // Same jamo as A alone.
+  EXPECT_FALSE(seen[Edit::kInsert].contains("Ark"));  // Equivalent to ark.
   EXPECT_TRUE(seen[Edit::kDelete].contains("k"));
   EXPECT_TRUE(seen[Edit::kDelete].contains("r"));
   EXPECT_TRUE(seen[Edit::kTranspose].contains("kr"));
   EXPECT_TRUE(seen[Edit::kShift].contains("Rk"));
-  EXPECT_FALSE(seen[Edit::kShift].contains("rK"));  // Same jamo as K alone.
+  EXPECT_FALSE(seen[Edit::kShift].contains("rK"));  // Equivalent to rk.
 
   int visits = 0;
   EXPECT_FALSE(edits.Visit(Keys("rk"), [&](auto, Edit, size_t) {
@@ -304,6 +304,9 @@ TEST(CorrectorTest, TouchTypingCostPrefersSameFingerWithoutNewProposals) {
   const auto ranked = SuggestWithFixedClock(touch, keys);
   ASSERT_EQ(ranked.size(), 2);
   EXPECT_EQ(ranked.front().word, "바");
+  const Corrector strict(layout, vocabulary, hangul::Options(),
+                         {.original_margin_bits = 2.5});
+  EXPECT_TRUE(SuggestWithFixedClock(strict, keys).empty());
 }
 
 TEST(CorrectorTest, MixedTextStaysOutOfCorrection) {
