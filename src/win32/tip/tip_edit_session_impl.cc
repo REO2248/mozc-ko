@@ -281,9 +281,8 @@ std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
   std::wstring text;
   if (!ReadHanjaRange(range.get(), cookie, &text)) return {};
 
-  // A separator beyond the nearest word already proves that it is complete.
-  // Check the actual document edge only when the nearest word touches the far
-  // edge of our range. A region boundary or the read cap can clip a word.
+  // At the read cap, trim a potentially clipped outer word. For a short
+  // range, keep that word when the outer edge is also the document edge.
   constexpr std::wstring_view kSeparators = L" \t\r\n\u3000";
   const size_t outer = left ? text.find_first_of(kSeparators)
                             : text.find_last_of(kSeparators);
@@ -292,13 +291,17 @@ std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
   if (near_word == text.npos) return {};
   const bool observed_boundary =
       outer != text.npos && (left ? outer < near_word : outer > near_word);
-  if (observed_boundary) {
+  const auto trim_outer_word = [&]() {
+    if (!observed_boundary) return std::string();
     if (left) {
       text.erase(0, outer);
     } else {
       text.resize(outer + 1);
     }
     return WideToUtf8(text);
+  };
+  if (observed_boundary && shifted == (left ? -kContextUnits : kContextUnits)) {
+    return trim_outer_word();
   }
   wil::com_ptr_nothrow<ITfContext> context;
   wil::com_ptr_nothrow<ITfRange> edge;
@@ -314,8 +317,7 @@ std::string ReadHanjaContext(ITfRange* target, TfEditCookie cookie,
             : range->CompareEnd(cookie, edge.get(), TF_ANCHOR_END, &comparison);
     if (FAILED(compared)) comparison = 1;
   }
-  if (comparison != 0) return {};
-  return WideToUtf8(text);
+  return comparison == 0 ? WideToUtf8(text) : trim_outer_word();
 }
 
 bool HasHanjaBoundaries(ITfRange* range, TfEditCookie cookie,
