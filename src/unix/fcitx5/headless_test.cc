@@ -29,6 +29,7 @@
 #include "fcitx/candidatelist.h"
 #include "fcitx/inputcontext.h"
 #include "fcitx/inputcontextmanager.h"
+#include "fcitx/inputmethodengine.h"
 #include "fcitx/inputpanel.h"
 #include "fcitx/instance.h"
 #include "fcitx/surroundingtext.h"
@@ -109,6 +110,25 @@ class TestNotificationsFactory final : public fcitx::AddonFactory {
  public:
   fcitx::AddonInstance* create(fcitx::AddonManager*) override {
     return new Notifications;
+  }
+};
+
+// The fcitx5 binary links its built-in keyboard addon, which a standalone test
+// binary cannot load. Supply the keyboard-us entry that the test profile names.
+class TestKeyboard final : public fcitx::InputMethodEngine {
+ public:
+  std::vector<fcitx::InputMethodEntry> listInputMethods() override {
+    std::vector<fcitx::InputMethodEntry> entries;
+    entries.emplace_back("keyboard-us", "English (US)", "en", "keyboard");
+    return entries;
+  }
+  void keyEvent(const fcitx::InputMethodEntry&, fcitx::KeyEvent&) override {}
+};
+
+class TestKeyboardFactory final : public fcitx::AddonFactory {
+ public:
+  fcitx::AddonInstance* create(fcitx::AddonManager*) override {
+    return new TestKeyboard;
   }
 };
 
@@ -613,8 +633,10 @@ int main(int argc, char** argv) {
   std::cout << std::unitbuf;
   TestUiFactory ui;
   TestNotificationsFactory notifications;
-  fcitx::StaticAddonRegistry registry{
-      {"mozc-ko-test-ui", &ui}, {"mozc-ko-test-notifications", &notifications}};
+  TestKeyboardFactory keyboard;
+  fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui},
+                                      {"notifications", &notifications},
+                                      {"keyboard", &keyboard}};
   fcitx::Instance instance(argc, argv);
   instance.addonManager().registerDefaultLoader(&registry);
   if (std::getenv("MOZC_KO_TEST_CONFIG_DBUS")) return instance.exec();

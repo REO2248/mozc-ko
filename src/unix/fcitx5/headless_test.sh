@@ -43,7 +43,7 @@ cat > "$temp/share/addon/notifications.conf" <<'EOF'
 [Addon]
 Name=Mozc Korean test notifications
 Type=StaticLibrary
-Library=mozc-ko-test-notifications
+Library=notifications
 Category=Module
 OnDemand=True
 EOF
@@ -111,11 +111,21 @@ test_dbus_config() {
   controller=(busctl --user --timeout=3s call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1)
   get() { "${controller[@]}" GetConfig s "$config"; }
   set_layout() { "${controller[@]}" SetConfig sv "$config" "a{sv}" 1 Layout s "$1"; }
-  for ((attempt = 0; attempt < 100; ++attempt)); do
-    if get > "$temp/dbus-initial" 2>/dev/null; then break; fi
+  # Ask the bus itself so a premature call cannot activate the system fcitx5.
+  owned=false
+  for ((attempt = 0; attempt < 200; ++attempt)); do
+    if busctl --user --timeout=1s call org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner \
+        s org.fcitx.Fcitx5 2>/dev/null | grep -q 'b true'; then
+      owned=true
+      break
+    fi
     sleep 0.02
   done
-  grep -q "새 자판 (demo)" "$temp/dbus-initial"
+  [[ $owned == true ]]
+  get > "$temp/dbus-initial"
+  # busctl escapes non-ASCII strings, so match the stable layout ID.
+  grep -q 's "demo"' "$temp/dbus-initial"
   set_layout demo
   get > "$temp/dbus-saved"
   grep -q '"Layout" s "demo"' "$temp/dbus-saved"
@@ -142,7 +152,7 @@ test_dbus_config() {
 }
 export -f test_dbus_config
 if ! timeout 15 dbus-run-session -- bash -euo pipefail -c 'test_dbus_config "$1"' bash "$temp"; then
-  cat "$temp/dbus.log" "$temp/dbus-save-error" 2>/dev/null || true
+  cat "$temp"/dbus-* "$temp/dbus.log" 2>/dev/null || true
   echo 'Fcitx5 input method D-Bus configuration test failed' >&2
   exit 1
 fi

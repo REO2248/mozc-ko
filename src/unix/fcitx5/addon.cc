@@ -103,17 +103,22 @@ bool SaveConfig(const AddonConfig& config) {
       fcitx::StandardPath::Type::PkgConfig, kConfigPath);
   if (!file.isValid()) return false;
 
-  // Fcitx 5.1.12's safeSaveAsIni cannot report a failed final rename.
-  absl::Cleanup remove_temp = [&file] { file.removeTemp(); };
-  fcitx::UnixFD fd(file.fd());
+  // Fcitx 5.1.12's safeSaveAsIni cannot report a failed final rename. Take
+  // the descriptor so that error paths close it exactly once.
+  const int raw_fd = file.release();
+  bool saved = false;
+  const absl::Cleanup remove_temp = [&] {
+    if (!saved) unlink(file.tempPath().c_str());
+  };
+  fcitx::UnixFD fd(raw_fd);
   auto output = fcitx::fs::openFD(fd, "wb");
   if (!output || !fcitx::writeAsIni(raw, output.get()) ||
-      std::fflush(output.get()) != 0 || fsync(file.fd()) != 0 ||
+      std::fflush(output.get()) != 0 || fsync(raw_fd) != 0 ||
       std::fclose(output.release()) != 0 ||
       std::rename(file.tempPath().c_str(), file.path().c_str()) != 0) {
     return false;
   }
-  close(file.release());
+  saved = true;
   return true;
 }
 
