@@ -50,7 +50,7 @@ Examples for the same reading can be correlated.
 
 The context ranker leaves dictionary order intact on this cue-disjoint
 set. The cue regression tests separately exercise known matches and ties.
-The release session test measured a warm p95 of 17.7 µs over 5,421
+The release session test measured a warm p95 of 14.1 µs over 5,421
 conversion starts.
 
 `//win32/tip:korean_tsf_test` measures the first and warm Hanja presses
@@ -58,6 +58,13 @@ using a live TSF test store and captured renderer commands. The timed key
 path begins after activation has loaded those resources and ends after the
 TSF edit and renderer dispatch. The two arms use the same Hanja reading,
 dictionary, morphology model, and history policy.
+
+In five fresh release-build test processes, measured initialization of
+the dictionary, models, grapheme data, and seeded encrypted history took
+25.0–35.0 ms before timing began. The first key after activation took
+0.36–0.56 ms. Warm p95 with context was 0.08–0.20 ms, and the paired
+context overhead p95 was 0.031–0.071 ms across 200 pairs per run.
+The full TSF suite measured 0.163 ms warm p95 with context.
 
 ## Dictionary and symbol tables
 
