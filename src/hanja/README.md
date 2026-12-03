@@ -24,8 +24,10 @@ character layout is unavailable.
 `context_examples.tsv` and `context_expansion.tsv` contain 1,154 original
 CC0 sense-labelled sentences for 341 readings, with cues bracketed in the
 sentence. The ranker reads up to three complete Hangul words on each side.
-It scores surface and content-lemma matches from the Korean segmenter,
-with nearer words given more weight. When neither surface nor lemma scores
+It scores surface matches and content lemmas from the Korean segmenter
+on both the authored cue and the input word, requiring matching POS for a
+pair of analyzed lemmas. A surface cue next to the target outweighs two
+equally strong matches farther away on one side. When neither surface nor lemma scores
 fire, two different words in the lexical groups from `context_topics.txt`
 can jointly support a spelling. A weak margin leaves the candidates in
 their inherited order. User dictionary entries retain their precedence.
@@ -63,18 +65,18 @@ Both ranking arms use the same span analysis. The output includes
 95% Wilson intervals, which describe this authored set at row level.
 Examples for the same reading can be correlated.
 
-`session/testdata/hanja_document_eval.tsv` fixes 326 sense-labelled sentences
-from 11 independently authored CC0 source files by file and line number.
-Nine spacing documents supply 323 sentences. Two additional domains
-supply three independently written examples selected for surface cue
-coverage. The ranker training data uses separate documents. The test
-reports dictionary order, frequency alone, and combined ranking for
+`session/testdata/hanja_document_eval.tsv` fixes 323 sense-labelled sentences
+from nine independently authored CC0 spacing files by file and line number.
+The provenance test checks the source documents against the inputs of the
+morphology model and CC0 frequency table. The evaluation reports dictionary
+order, master's adjacent surface ranking, frequency alone, and combined ranking for
 each sentence, plus top-3 and first-key span outcomes. Run the following
 commands from `src` to reproduce the grouped report. A wrong promotion
 is any change of the top candidate to an incorrect spelling.
 
 ```sh
 bazelisk test --config release_build //session:korean_session_test
+bazelisk test --config release_build //session:hanja_eval_provenance_test
 python ../tools/ko/report_hanja_eval.py bazel-testlogs/session/korean_session_test/test.log
 ```
 
@@ -84,9 +86,11 @@ path begins after activation has loaded those resources and ends after the
 TSF edit and renderer dispatch. The two arms use the same Hanja reading,
 dictionary, morphology model, and history policy.
 
-Each run records the first press after activation and 200 alternating
-pairs of warm presses with and without surrounding text. The Hanja
-benchmark captures renderer dispatch in the TSF fixture.
+Each benchmark records the first press after activation and 200 alternating
+pairs of warm presses with and without surrounding text. The long-context
+test verifies that TSF reads a complete 38-syllable unknown word next to
+the target. Both tests measure through queued key handling and candidate
+updates in the TSF fixture.
 
 ## Dictionary and symbol tables
 

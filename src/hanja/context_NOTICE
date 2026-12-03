@@ -9,8 +9,8 @@ for mozc-ko with AI assistance.
 The supplemental CC0 frequency observations cite the independently authored
 training documents in src/ko_predict/corpus/cc0/authored/domains by file,
 one-based line and zero-based character offset. The document holdout is
-labelled from src/ko_predict/corpus/cc0/authored/spacing.tsv, spacing.d, and
-two additional independently authored domains. The vocabulary groups in
+labelled from src/ko_predict/corpus/cc0/authored/spacing.tsv and spacing.d.
+The vocabulary groups in
 context_topics.txt were written for mozc-ko and are dedicated under CC0 1.0.
 The CC0 corpus notice is in src/ko_predict/corpus/cc0/authored/NOTICE.
 

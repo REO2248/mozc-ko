@@ -43,11 +43,14 @@ def report(rows):
     print(f"{len(rows)} sentences, {len(docs)} source documents")
     if not rows:
         return
-    for idx, label in enumerate(("dictionary", "frequency", "context"), 1):
+    for idx, label in ((1, "dictionary"), (11, "master adjacent surface"),
+                       (2, "frequency"), (3, "context")):
         hits = sum(flags[idx] for _, flags in rows)
         print(f"{label} top-1: {hits}/{len(rows)} ({100 * hits / len(rows):.1f}%), "
               f"Wilson {wilson(hits, len(rows))}")
-    for base, changed, label in ((1, 4, "dictionary"), (2, 5, "frequency")):
+    for base, changed, label in ((1, 4, "dictionary"),
+                                 (11, 12, "master adjacent surface"),
+                                 (2, 5, "frequency")):
         promoted = sum(f[changed] for _, f in rows)
         wrong = sum(f[changed] and not f[3] for _, f in rows)
         lost = sum(f[base] and not f[3] for _, f in rows)
@@ -81,8 +84,8 @@ def main():
         ("Overall", rows),
         ("Known surface cue", [row for row in rows if row[1][0]]),
         ("Unknown surface cue", [row for row in rows if not row[1][0]]),
-        ("Known legacy cue", [row for row in rows if row[1][-1]]),
-        ("Unknown legacy cue", [row for row in rows if not row[1][-1]]),
+        ("Known legacy cue", [row for row in rows if row[1][10]]),
+        ("Unknown legacy cue", [row for row in rows if not row[1][10]]),
     ):
         print(label)
         report(group)

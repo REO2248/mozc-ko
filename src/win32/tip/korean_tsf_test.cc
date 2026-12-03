@@ -907,6 +907,9 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     return *service_.private_context.korean_state();
   }
 
+  void ReportHanjaKeyLatency(const std::wstring& surrounding_document,
+                             bool long_context);
+
   void TypeToNoSpaceRollover() {
     service_.private_context.ApplyKoreanInputSettings();
     State().session.SetNoSpaceMode(true);
@@ -1968,7 +1971,8 @@ TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
   }
 }
 
-TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
+void KoreanTsfTest::ReportHanjaKeyLatency(
+    const std::wstring& surrounding_document, bool long_context) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
   settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
@@ -1994,13 +1998,13 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   std::vector<double> with_context;
   std::vector<double> without_context;
   std::vector<double> added;
-  const auto sample = [&](bool surrounding) {
+  const auto sample = [&](bool surrounding, bool check_window = false) {
     const std::wstring document =
-        surrounding ? L"지금 이것이 진짜 사기라면 혐의를 먼저 확인하자"
-                    : L" 사기라면 ";
+        surrounding ? surrounding_document : L" 사기라면 ";
     const auto start = static_cast<LONG>(document.find(L"사기라면"));
     store_->SetDocument(document);
     store_->Select(start, start + 4);
+    store_->text_reads.clear();
     const auto begin = Clock::now();
     Key(VK_HANJA, 0, false);
     FinishQueuedKeys();
@@ -2010,12 +2014,20 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
     EXPECT_NE(candidates, nullptr);
     if (candidates) {
       EXPECT_EQ(candidates->front().text, surrounding ? "詐欺" : "士氣");
+      EXPECT_GT(candidates->size(), 20);
+    }
+    if (check_window) {
+      // The 38 Hangul syllables and separating space must reach the ranker
+      // through the 40 UTF-16 unit TSF window.
+      EXPECT_EQ(start, 39);
+      EXPECT_NE(std::ranges::find(store_->text_reads, std::pair{0L, start}),
+                store_->text_reads.end());
     }
     State().CancelHanja();
     service_.Pump();
     return elapsed;
   };
-  const double first_press = sample(true);
+  const double first_press = sample(true, long_context);
   for (int i = 0; i < kSamples; ++i) {
     // Alternate the order to limit the effect of unrelated system activity.
     const bool context_first = i % 2 == 0;
@@ -2037,7 +2049,17 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
             << " us, with context " << p95(with_context)
             << " us, context added " << p95(added) << " us across " << kSamples
             << " paired presses\n";
-  EXPECT_LT(p95(with_context), 5000.0);
+  EXPECT_LE(p95(with_context), 5000.0);
+}
+
+TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
+  ReportHanjaKeyLatency(L"지금 이것이 진짜 사기라면 혐의를 먼저 확인하자",
+                        false);
+}
+
+TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithLongUnknownContext) {
+  ReportHanjaKeyLatency(std::wstring(38, L'쀍') + L" 사기라면 혐의가 있다.",
+                        true);
 }
 
 TEST_F(KoreanTsfTest, HanjaSnapshotDoesNotSignalProfileWatch) {

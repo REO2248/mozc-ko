@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "base/embedded_file.h"
@@ -39,6 +40,7 @@ struct Cue {
   std::string_view word;
   bool legacy;
   uint64_t topics;
+  std::vector<ko_morph::Morpheme> lemmas;
 };
 
 struct Frequency {
@@ -74,6 +76,20 @@ struct Model {
   }
 };
 
+bool IsContent(ko_morph::Pos pos) {
+  using ko_morph::Pos;
+  switch (pos) {
+    case Pos::NNG:
+    case Pos::NNP:
+    case Pos::VV:
+    case Pos::VA:
+    case Pos::XR:
+      return true;
+    default:
+      return false;
+  }
+}
+
 Model LoadModel() {
   Model model;
   auto topics = LoadEmbeddedFile(kHanjaTopics);
@@ -91,6 +107,7 @@ Model LoadModel() {
     model.topics[line] |= bit;
     bit <<= 1;
   }
+  const auto* segmenter = GetHanjaSegmenter();
   const auto load_examples = [&](std::string_view data, bool legacy) {
     ForEachRow(data, [&](auto reading, auto spelling, auto sentence) {
       for (size_t open = sentence.find('['); open != sentence.npos;
@@ -98,8 +115,12 @@ Model LoadModel() {
         const size_t close = sentence.find(']', open + 1);
         if (close == sentence.npos) break;
         const auto word = sentence.substr(open + 1, close - open - 1);
+        auto lemmas = segmenter ? segmenter->Analyze(word).morphemes
+                                : std::vector<ko_morph::Morpheme>();
+        std::erase_if(lemmas,
+                      [](const auto& morph) { return !IsContent(morph.pos); });
         model.cues[reading].push_back(
-            {spelling, word, legacy, model.Topics(word)});
+            {spelling, word, legacy, model.Topics(word), std::move(lemmas)});
         sentence.remove_prefix(close + 1);
       }
     });
@@ -190,20 +211,6 @@ bool MatchesSurface(std::string_view word, std::string_view cue) {
          std::end(kParticles);
 }
 
-bool IsContent(ko_morph::Pos pos) {
-  using ko_morph::Pos;
-  switch (pos) {
-    case Pos::NNG:
-    case Pos::NNP:
-    case Pos::VV:
-    case Pos::VA:
-    case Pos::XR:
-      return true;
-    default:
-      return false;
-  }
-}
-
 struct TopicFeature {
   uint64_t mask = 0;
   std::string_view lemma;
@@ -232,14 +239,20 @@ TopicFeature FindTopic(const Model& model, std::string_view reading,
 
 int CueStrength(const HanjaContextWord& word,
                 const std::vector<ko_morph::Morpheme>& morphemes,
-                std::string_view cue) {
-  if (MatchesSurface(word.text, cue)) return 8;
+                const Cue& cue) {
+  if (MatchesSurface(word.text, cue.word)) return 8;
   for (const auto& morph : morphemes) {
+    if (!IsContent(morph.pos)) continue;
+    if (std::ranges::any_of(cue.lemmas, [&](const auto& lemma) {
+          return lemma.pos == morph.pos && lemma.lemma == morph.lemma;
+        })) {
+      return 6;
+    }
     // A predicate cue may be annotated in dictionary form (e.g. 오르다).
-    if (IsContent(morph.pos) &&
-        (morph.lemma == cue ||
-         (cue.ends_with("다") && morph.lemma == cue.substr(0, cue.size() - 3) &&
-          (morph.pos == ko_morph::Pos::VV || morph.pos == ko_morph::Pos::VA)))) {
+    if (morph.lemma == cue.word ||
+        (cue.word.ends_with("다") &&
+         morph.lemma == cue.word.substr(0, cue.word.size() - 3) &&
+         (morph.pos == ko_morph::Pos::VV || morph.pos == ko_morph::Pos::VA))) {
       return 6;
     }
   }
@@ -274,6 +287,35 @@ bool HasHanjaSurfaceCue(std::string_view reading,
                     MatchesSurface(word.text, cue.word);
            });
   });
+}
+
+void RankHanjaByLegacyContext(std::string_view reading,
+                              const std::vector<HanjaContextWord>& words,
+                              std::vector<KoreanSuggestion>& rows) {
+  const auto& cues = GetModel().cues;
+  const auto found = cues.find(reading);
+  if (found == cues.end()) return;
+  const auto start = FirstSystemRow(rows);
+  auto best = rows.end();
+  int best_score = 0;
+  bool tied = false;
+  for (auto row = start; row != rows.end(); ++row) {
+    const int score = std::ranges::count_if(words, [&](const auto& word) {
+      return word.distance == 1 &&
+             std::ranges::any_of(found->second, [&](const Cue& cue) {
+               return cue.legacy && cue.spelling == row->text &&
+                      MatchesSurface(word.text, cue.word);
+             });
+    });
+    if (score > best_score) {
+      best = row;
+      best_score = score;
+      tied = false;
+    } else if (score == best_score) {
+      tied = true;
+    }
+  }
+  if (best_score > 0 && !tied) std::rotate(start, best, best + 1);
 }
 
 void RankHanjaByFrequency(std::string_view reading,
@@ -343,13 +385,14 @@ void RankHanjaByContext(std::string_view reading,
         for (const auto& cue : found->second) {
           if (cue.spelling == row->text) {
             strength =
-                std::max(strength, CueStrength(words[i], features[i], cue.word));
+                std::max(strength, CueStrength(words[i], features[i], cue));
           }
         }
-        // Count a word once. An adjacent cue is worth more than a distant one.
+        // Count a word once. Two farther surface cues on the same side
+        // should not cancel one adjacent surface cue of equal strength.
         const int weight =
             static_cast<int>(kContextDepth + 1 - words[i].distance);
-        score += strength * weight;
+        score += strength * (words[i].distance == 1 ? 4 : weight);
         if ((sense_topics & topics[i].mask) != 0 &&
             std::none_of(topics.begin(), topics.begin() + i,
                          [&](const auto& topic) {

@@ -34,6 +34,11 @@ bool HasHanjaSurfaceCue(std::string_view reading,
                         const std::vector<HanjaContextWord>& words,
                         bool legacy_only);
 
+// Adjacent surface ranking from master, used as an evaluation baseline.
+void RankHanjaByLegacyContext(std::string_view reading,
+                              const std::vector<HanjaContextWord>& words,
+                              std::vector<KoreanSuggestion>& rows);
+
 // Promote one system spelling behind user dictionary rows. Keep incoming order
 // on unresolved evidence. An explicit history preference beats frequency.
 void RankHanjaByContext(std::string_view reading,

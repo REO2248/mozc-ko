@@ -811,6 +811,27 @@ TEST_F(KoreanHanjaTest, ContextUsesDistanceAndInflectedPredicates) {
   EXPECT_EQ(session.candidates()->front().text, "訪問");
 }
 
+TEST_F(KoreanHanjaTest, NearbySurfaceCueWinsOverTwoDistantCues) {
+  request.left_context = "연승과 패배 이후 ";
+  request.right_context = " 혐의가 제기됐다.";
+  Open("사기");
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "詐欺");
+}
+
+TEST_F(KoreanHanjaTest, ConjugatingAnAuthoredCuePreservesItsSense) {
+  request.left_context = "과거 ";
+  for (const std::string_view predicate : {" 확인했다.", " 확인했어요."}) {
+    SCOPED_TRACE(predicate);
+    request.right_context = predicate;
+    Open("병력을");
+    ASSERT_EQ(session.candidate_reading(), "병력");
+    ASSERT_NE(session.candidates(), nullptr);
+    EXPECT_EQ(session.candidates()->front().text, "病歷");
+    session.CancelHanja();
+  }
+}
+
 TEST_F(KoreanHanjaTest, ContextCanMatchTopicsWithoutRegisteredSurfaceCues) {
   request.right_context = " 경찰이 수사를 시작했다.";
   EXPECT_FALSE(HasHanjaSurfaceCue(
@@ -967,6 +988,8 @@ TEST_F(KoreanHanjaTest, MeasuresDocumentHoldoutRanking) {
                                          std::string_view(sentence).substr(close + 1));
     auto frequency = rows;
     RankHanjaByFrequency(reading, frequency);
+    auto legacy = rows;
+    RankHanjaByLegacyContext(reading, words, legacy);
     auto ranked = rows;
     RankHanjaByContext(reading, words, false, ranked);
     const auto top_three = [&](const auto& candidates) {
@@ -998,7 +1021,9 @@ TEST_F(KoreanHanjaTest, MeasuresDocumentHoldoutRanking) {
               << (frequency.front().text != ranked.front().text) << '\t'
               << top_three(rows) << '\t' << top_three(ranked) << '\t'
               << resolved << '\t' << key_hit << '\t'
-              << HasHanjaSurfaceCue(reading, words, true) << '\n';
+              << HasHanjaSurfaceCue(reading, words, true) << '\t'
+              << (legacy.front().text == spelling) << '\t'
+              << (legacy.front().text != ranked.front().text) << '\n';
     ++sentences;
     documents.insert(document);
   }
