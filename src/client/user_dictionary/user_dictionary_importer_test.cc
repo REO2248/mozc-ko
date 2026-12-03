@@ -187,7 +187,7 @@ TEST(UserDictionaryImporter, ReadsUnicodeFilesAndRejectsBrokenInput) {
   EXPECT_TRUE(absl::IsResourceExhausted(
       ReadDictionaryTextFile(file.path(), KOREAN_TSV, UTF8).status()));
   ASSERT_OK(FileUtil::SetContents(
-      file.path(), std::string(kMaxDictionaryImportBytes + 1, 'x')));
+      file.path(), std::string(kMaxDictionaryTextBytes + 1, 'x')));
   EXPECT_TRUE(absl::IsResourceExhausted(
       ReadDictionaryTextFile(file.path(), KOREAN_TSV, UTF8).status()));
 }
@@ -203,13 +203,45 @@ TEST(UserDictionaryImporter, KoreanFilesDetectAndSelectCp949) {
     EXPECT_EQ(decoded.encoding, CP949);
     EXPECT_EQ(decoded.text, "학교\t학교");
   }
-  ASSERT_OK_AND_ASSIGN(const auto guessed,
-                       ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT,
-                                              ENCODING_AUTO_DETECT));
-  EXPECT_EQ(guessed.encoding, CP949);
+  ASSERT_OK(FileUtil::SetContents(
+      file.path(), "# \xc1\xd6\xbc\xae\n\xc7\xd0\xb1\xb3\t\xc7\xd0\xb1\xb3"));
+  ASSERT_OK_AND_ASSIGN(
+      const auto korean,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, ENCODING_AUTO_DETECT,
+                             LegacyEncodingDefault::kKorean));
+  EXPECT_EQ(korean.encoding, CP949);
+  EXPECT_EQ(korean.text, "# 주석\n학교\t학교");
+  StringTextLineIterator lines(korean.text);
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(IME_AUTO_DETECT, &lines, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 1);
+  EXPECT_EQ(dictionary.entries(0).key(), "학교");
   ASSERT_OK(FileUtil::SetContents(file.path(), "\xc7"));
   EXPECT_TRUE(absl::IsInvalidArgument(
       ReadDictionaryTextFile(file.path(), KOREAN_TSV, CP949).status()));
+}
+
+TEST(UserDictionaryImporter, JapaneseModeUsesShiftJisForAmbiguousLegacyText) {
+  const auto file = testing::MakeTempFileOrDie();
+  ASSERT_OK(FileUtil::SetContents(file.path(),
+                                  "\x82\xaa\x82\xc1\x82\xb1\x82\xa4\t"
+                                  "\x8a\x77\x8d\x5a\t\x96\xbc\x8e\x8c"));
+  ASSERT_OK_AND_ASSIGN(
+      const auto japanese,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, ENCODING_AUTO_DETECT,
+                             LegacyEncodingDefault::kJapanese));
+  EXPECT_EQ(japanese.encoding, SHIFT_JIS);
+  EXPECT_EQ(japanese.text, "がっこう\t学校\t名詞");
+  ASSERT_OK_AND_ASSIGN(
+      const auto explicit_choice,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, SHIFT_JIS,
+                             LegacyEncodingDefault::kKorean));
+  EXPECT_EQ(explicit_choice.text, japanese.text);
+  StringTextLineIterator lines(japanese.text);
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(IME_AUTO_DETECT, &lines, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 1);
+  EXPECT_EQ(dictionary.entries(0).value(), "学校");
 }
 #endif
 

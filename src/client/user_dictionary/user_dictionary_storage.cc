@@ -37,6 +37,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -69,10 +70,26 @@ constexpr size_t kDefaultTotalBytesLimit = 512 << 20;
 constexpr size_t kMaxDictionarySize = 100;
 constexpr size_t kMaxEntrySize = 1000000;
 
-void WriteUtf16LE(std::ostream& out, std::string_view text) {
+using ReadingCounts = std::unordered_map<std::string, size_t>;
+
+absl::Status CheckKoreanReadingLimit(
+    const user_dictionary::UserDictionary::Entry& entry, int row,
+    ReadingCounts& counts) {
+  if (entry.has_korean_pos() &&
+      ++counts[user_dictionary::NormalizeKoreanReading(entry.key())] >
+          user_dictionary::kMaxKoreanEntriesPerReading) {
+    return absl::ResourceExhaustedError(
+        absl::StrCat("Korean readings support up to ",
+                     user_dictionary::kMaxKoreanEntriesPerReading,
+                     " entries across all dictionaries (row ", row, ")."));
+  }
+  return absl::OkStatus();
+}
+
+void AppendUtf16LE(std::string& out, std::string_view text) {
   const auto write_unit = [&out](char16_t unit) {
-    out.put(static_cast<char>(unit & 0xff));
-    out.put(static_cast<char>(unit >> 8));
+    out.push_back(static_cast<char>(unit & 0xff));
+    out.push_back(static_cast<char>(unit >> 8));
   };
   for (char32_t c : Utf8AsChars32(text)) {
     if (c > 0xffff) {
@@ -179,6 +196,7 @@ absl::Status UserDictionaryStorage::CheckSaveLimits(
     return absl::ResourceExhaustedError(
         "Dictionary exceeds the storage limit.");
   }
+  ReadingCounts korean_reading_counts;
   for (const auto& dictionary : proto.dictionaries()) {
     if (dictionary.entries_size() > kMaxEntrySize) {
       return absl::ResourceExhaustedError("Too many dictionary entries.");
@@ -196,6 +214,11 @@ absl::Status UserDictionaryStorage::CheckSaveLimits(
       if (!valid_fields || !strings::IsValidUtf8(entry.locale())) {
         return absl::InvalidArgumentError(
             absl::StrCat("Invalid dictionary entry at row ", i + 1, "."));
+      }
+      if (auto limit =
+              CheckKoreanReadingLimit(entry, i + 1, korean_reading_counts);
+          !limit.ok()) {
+        return limit;
       }
     }
   }
@@ -259,95 +282,128 @@ absl::Status UserDictionaryStorage::ExportDictionary(
   }
 
   const UserDictionary& dic = proto_.dictionaries(index);
-  std::vector<const UserDictionaryEntry*> grouped;
-  for (const auto& entry : dic.entries()) {
-    if (entry.has_korean_pos() && !user_dictionary::ValidateEntry(entry).ok()) {
+  if (dic.entries_size() > kMaxEntrySize) {
+    return absl::ResourceExhaustedError(
+        "Too many dictionary entries to export.");
+  }
+  const bool tsv = format == UserDictionaryTextFormat::kTsv;
+  const bool nalgaeset = format == UserDictionaryTextFormat::kNalgaeset;
+  std::vector<const UserDictionaryEntry*> entries;
+  entries.reserve(dic.entries_size());
+  ReadingCounts korean_reading_counts;
+  for (int i = 0; i < dic.entries_size(); ++i) {
+    const auto& entry = dic.entries(i);
+    if (!entry.has_korean_pos() && entry.key().empty() &&
+        entry.value().empty() && entry.comment().empty()) {
+      continue;  // Blank rows in the editor are drafts.
+    }
+    const auto validation = user_dictionary::ValidateEntry(entry);
+    const bool legacy_default_pos =
+        !entry.has_pos() && !entry.has_korean_pos() &&
+        validation.raw_code() == ExtendedErrorCode::INVALID_POS_TYPE;
+    if ((!validation.ok() && !legacy_default_pos) ||
+        (tsv && entry.key().starts_with('#')) ||
+        entry.key().find('\0') != std::string::npos ||
+        entry.value().find('\0') != std::string::npos ||
+        entry.comment().find('\0') != std::string::npos) {
       return absl::InvalidArgumentError(
-          "The dictionary contains an invalid Korean entry.");
+          "The dictionary contains an entry that cannot be imported.");
     }
-  }
-  if (format != UserDictionaryTextFormat::kTsv) {
-    for (const auto& entry : dic.entries()) {
-      if (!entry.has_korean_pos() ||
-          !user_dictionary::ValidateEntry(entry).ok()) {
-        return absl::InvalidArgumentError(
-            "This export format requires valid Korean entries.");
-      }
-      if (format == UserDictionaryTextFormat::kNalgaeset) {
-        if (entry.key().find(' ') != std::string::npos ||
-            entry.value().find(' ') != std::string::npos) {
-          return absl::InvalidArgumentError(
-              "Nalgaeset readings and candidates cannot contain spaces.");
-        }
-        grouped.push_back(&entry);
-      }
+    if (!tsv && !entry.has_korean_pos()) {
+      return absl::InvalidArgumentError(
+          "This export format requires Korean entries.");
     }
+    if (auto limit =
+            CheckKoreanReadingLimit(entry, i + 1, korean_reading_counts);
+        !limit.ok()) {
+      return limit;
+    }
+    if (nalgaeset && (entry.key().find(' ') != std::string::npos ||
+                      entry.value().find(' ') != std::string::npos)) {
+      return absl::InvalidArgumentError(
+          "Nalgaeset readings and candidates cannot contain spaces.");
+    }
+    entries.push_back(&entry);
   }
 
-  const auto mode = format == UserDictionaryTextFormat::kTsv
-                        ? std::ios::out
-                        : std::ios::out | std::ios::binary;
-  OutputFileStream ofs(filename, mode);
-  if (!ofs) {
-    return absl::PermissionDeniedError(
-        absl::StrCat("Cannot open export file: ", filename));
-  }
-
-  if (format == UserDictionaryTextFormat::kTsv) {
-    for (const auto& entry : dic.entries()) {
-      ofs << entry.key() << '\t' << entry.value() << '\t'
-          << (entry.has_korean_pos()
-                  ? absl::string_view(entry.korean_pos())
-                  : dictionary::UserPos::GetStringPosType(entry.pos()))
-          << '\t' << entry.comment() << '\n';
+  std::string output;
+  const absl::Status too_large = absl::ResourceExhaustedError(
+      "Dictionary text exceeds the 8 MiB exchange limit.");
+  const auto append_line = [&](std::string_view line,
+                               std::string_view newline) {
+    if (line.size() > kMaxDictionaryLineBytes) {
+      return false;
+    }
+    if (tsv) {
+      output.append(line).append(newline);
+    } else {
+      AppendUtf16LE(output, line);
+      AppendUtf16LE(output, newline);
+    }
+    return output.size() <= kMaxDictionaryTextBytes;
+  };
+  if (tsv) {
+#ifdef _WIN32
+    constexpr std::string_view kNewline = "\r\n";
+#else
+    constexpr std::string_view kNewline = "\n";
+#endif
+    for (const auto* entry : entries) {
+      const std::string_view pos =
+          entry->has_korean_pos()
+              ? std::string_view(entry->korean_pos())
+              : dictionary::UserPos::GetStringPosType(entry->pos());
+      if (!append_line(absl::StrCat(entry->key(), "\t", entry->value(), "\t",
+                                    pos, "\t", entry->comment()),
+                       kNewline)) {
+        return too_large;
+      }
     }
   } else {
-    ofs.write("\xff\xfe", 2);
-    if (format == UserDictionaryTextFormat::kKoreanTwoColumn) {
-      for (const auto& entry : dic.entries()) {
-        WriteUtf16LE(ofs,
-                     absl::StrCat(entry.key(), "\t", entry.value(), "\r\n"));
+    output.append("\xff\xfe", 2);
+    if (!nalgaeset) {
+      for (const auto* entry : entries) {
+        if (!append_line(absl::StrCat(entry->key(), "\t", entry->value()),
+                         "\r\n")) {
+          return too_large;
+        }
       }
     } else {
-      std::stable_sort(grouped.begin(), grouped.end(),
+      std::stable_sort(entries.begin(), entries.end(),
                        [](const auto* left, const auto* right) {
                          return left->key() < right->key();
                        });
-      for (auto it = grouped.begin(); it != grouped.end();) {
+      for (auto it = entries.begin(); it != entries.end();) {
         const auto& reading = (*it)->key();
         const auto end = std::find_if(
-            it, grouped.end(),
+            it, entries.end(),
             [&](const auto* entry) { return entry->key() != reading; });
         const bool compact = end - it <= kMaxNalgaesetCompactCandidates &&
                              std::all_of(it, end, [](const auto* entry) {
                                return entry->comment().empty() &&
                                       strings::CharsLen(entry->value()) == 1;
                              });
-        WriteUtf16LE(ofs, reading);
-        WriteUtf16LE(ofs, compact ? "\t" : "\r\n");
-        for (; it != end; ++it) {
-          const auto* entry = *it;
-          if (compact) {
-            WriteUtf16LE(ofs, entry->value());
-          } else {
-            WriteUtf16LE(ofs, absl::StrCat("\t", entry->value()));
-            if (!entry->comment().empty()) {
-              WriteUtf16LE(ofs, absl::StrCat("\t", entry->comment()));
-            }
-            WriteUtf16LE(ofs, "\r\n");
-          }
-        }
         if (compact) {
-          WriteUtf16LE(ofs, "\r\n");
+          std::string line = absl::StrCat(reading, "\t");
+          for (; it != end; ++it) {
+            line.append((*it)->value());
+          }
+          if (!append_line(line, "\r\n")) return too_large;
+        } else {
+          if (!append_line(reading, "\r\n")) return too_large;
+          for (; it != end; ++it) {
+            const auto* entry = *it;
+            std::string line = absl::StrCat("\t", entry->value());
+            if (!entry->comment().empty()) {
+              absl::StrAppend(&line, "\t", entry->comment());
+            }
+            if (!append_line(line, "\r\n")) return too_large;
+          }
         }
       }
     }
   }
-  ofs.close();
-  if (!ofs) {
-    return absl::UnavailableError("Failed to write dictionary export.");
-  }
-  return absl::OkStatus();
+  return FileUtil::SetContents(filename, output, std::ios::binary);
 }
 
 bool UserDictionaryStorage::IsStorageFull() const {

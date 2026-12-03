@@ -193,7 +193,7 @@ mozc_cc_qt_library(
         "//base:init_mozc",
         "//gui/base:gui_base",
         "@com_google_absl//absl/flags:flag",
-    ],
+    ] + mozc_select(windows = ["//base/win32:winmain"]),
 )
 
 mozc_cc_qt_binary(

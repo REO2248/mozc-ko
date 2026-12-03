@@ -245,8 +245,7 @@ static absl::Status ImportEntries(InputIteratorInterface* iter,
   RawEntry raw_entry;
   size_t rows = 0;
   while (iter->Next(&raw_entry)) {
-    if (++rows > max_rows ||
-        mozc::UserDictionaryStorage::IsDictionaryFull(*user_dic)) {
+    if (++rows > max_rows) {
       LOG(WARNING) << "Too many words in one dictionary";
       return ToStatus(ExtendedErrorCode::IMPORT_TOO_MANY_WORDS);
     }
@@ -272,6 +271,10 @@ static absl::Status ImportEntries(InputIteratorInterface* iter,
     if (existent_entries.contains(EntryKey(entry))) {
       continue;
     }
+    if (mozc::UserDictionaryStorage::IsDictionaryFull(*user_dic)) {
+      LOG(WARNING) << "Too many words in one dictionary";
+      return ToStatus(ExtendedErrorCode::IMPORT_TOO_MANY_WORDS);
+    }
 
     user_dic->mutable_entries()->Add(std::move(entry));
     existent_entries.insert(
@@ -291,6 +294,12 @@ absl::Status ImportFromTextLineIterator(IMEType ime_type,
                                         TextLineIteratorInterface* iter,
                                         UserDictionary* user_dic,
                                         ImportSummary* summary) {
+  if (iter && user_dic && !iter->IsAvailable()) {
+    if (summary) {
+      *summary = {.ime_type = ime_type == IME_AUTO_DETECT ? MOZC : ime_type};
+    }
+    return absl::OkStatus();
+  }
   TextInputIterator text_iter(ime_type, iter);
   if (summary) {
     *summary = {.ime_type = text_iter.ime_type()};
@@ -299,7 +308,8 @@ absl::Status ImportFromTextLineIterator(IMEType ime_type,
     return ToStatus(ExtendedErrorCode::IMPORT_NOT_SUPPORTED);
   }
 
-  return ImportEntries(&text_iter, user_dic, summary, 50000);
+  return ImportEntries(&text_iter, user_dic, summary,
+                       mozc::UserDictionaryStorage::max_entry_size());
 }
 
 StringTextLineIterator::StringTextLineIterator(absl::string_view data)
@@ -646,14 +656,14 @@ EncodingType GuessEncodingType(absl::string_view str) {
 }
 
 absl::StatusOr<DecodedDictionaryText> ReadDictionaryTextFile(
-    absl::string_view filename, IMEType ime_type, EncodingType encoding) {
+    absl::string_view filename, IMEType ime_type, EncodingType encoding,
+    LegacyEncodingDefault legacy_default) {
   InputFileStream input(filename, std::ios::binary | std::ios::ate);
   if (!input) {
     return absl::UnavailableError("Could not open the dictionary file.");
   }
   const std::streamoff size = input.tellg();
-  if (size < 0 ||
-      size > static_cast<std::streamoff>(kMaxDictionaryImportBytes)) {
+  if (size < 0 || size > static_cast<std::streamoff>(kMaxDictionaryTextBytes)) {
     return absl::ResourceExhaustedError("Dictionary import exceeds 8 MiB.");
   }
   std::string bytes(static_cast<size_t>(size), '\0');
@@ -686,17 +696,10 @@ absl::StatusOr<DecodedDictionaryText> ReadDictionaryTextFile(
       encoding = UTF8;
     } else {
 #ifdef _WIN32
-      encoding = IsKoreanTextFormat(ime_type) ? CP949 : SHIFT_JIS;
-      if (ime_type == IME_AUTO_DETECT) {
-        const size_t tab = data.find('\t');
-        const size_t end_of_first_line = data.find_first_of("\r\n");
-        if (tab < end_of_first_line && tab <= kMaxDictionaryLineBytes) {
-          if (auto reading = DecodeCp949(data.substr(0, tab));
-              reading.ok() && !NormalizeKoreanReading(*reading).empty()) {
-            encoding = CP949;
-          }
-        }
-      }
+      const bool korean = IsKoreanTextFormat(ime_type) ||
+                          ((ime_type == IME_AUTO_DETECT || ime_type == MOZC) &&
+                           legacy_default == LegacyEncodingDefault::kKorean);
+      encoding = korean ? CP949 : SHIFT_JIS;
 #else
       encoding = SHIFT_JIS;
 #endif

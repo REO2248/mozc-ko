@@ -196,10 +196,13 @@ std::vector<KoreanUserDictionary::Candidate> KoreanUserDictionary::Lookup(
   std::unordered_set<std::string_view> seen;
   // A short prefix can match a large imported dictionary, including entries
   // with the same replacement. Bound the number of rows visited on each key.
-  constexpr size_t kMaxScan = 256;
+  constexpr size_t kMaxPredictionScan = 256;
+  const size_t max_scan = match == Match::kExact
+                              ? user_dictionary::kMaxKoreanEntriesPerReading
+                              : kMaxPredictionScan;
   size_t scanned = 0;
   for (size_t i = first - rows.begin();
-       i < rows.size() && result.size() < limit && scanned < kMaxScan;
+       i < rows.size() && result.size() < limit && scanned < max_scan;
        ++scanned) {
     const Row& row = rows[i];
     if (match == Match::kPrefix ? !row.reading.starts_with(normalized)

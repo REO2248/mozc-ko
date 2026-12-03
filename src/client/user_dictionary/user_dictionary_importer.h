@@ -154,8 +154,7 @@ enum EncodingType {
 // Guess encoding type of a string.
 EncodingType GuessEncodingType(absl::string_view str);
 
-inline constexpr size_t kMaxDictionaryImportBytes = 8 << 20;
-inline constexpr size_t kMaxDictionaryLineBytes = 32 << 10;
+enum class LegacyEncodingDefault { kJapanese, kKorean };
 
 struct DecodedDictionaryText {
   std::string text;
@@ -165,7 +164,8 @@ struct DecodedDictionaryText {
 // Read an import file with bounded size and validate the encoding before
 // parsing any records. UTF16 without a BOM means little endian.
 absl::StatusOr<DecodedDictionaryText> ReadDictionaryTextFile(
-    absl::string_view filename, IMEType ime_type, EncodingType encoding);
+    absl::string_view filename, IMEType ime_type, EncodingType encoding,
+    LegacyEncodingDefault legacy_default = LegacyEncodingDefault::kJapanese);
 
 // A special input iterator to read entries from TextLineIteratorInterface.
 class TextInputIterator : public InputIteratorInterface {

@@ -689,8 +689,13 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
     return;
   }
 
+  using user_dictionary::LegacyEncodingDefault;
+  const auto legacy_default =
+      GuiUtil::ProductName() == QStringLiteral("mozc-ko")
+          ? LegacyEncodingDefault::kKorean
+          : LegacyEncodingDefault::kJapanese;
   auto decoded = user_dictionary::ReadDictionaryTextFile(
-      file_name.toStdString(), ime_type, encoding_type);
+      file_name.toStdString(), ime_type, encoding_type, legacy_default);
   if (!decoded.ok()) {
     QMessageBox::warning(this, window_title_,
                          QUtf8(decoded.status().message()));
@@ -714,9 +719,10 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
   if (!status.ok() &&
       status.raw_code() != user_dictionary::IMPORT_INVALID_ENTRIES) {
     if (status.raw_code() == user_dictionary::IMPORT_TOO_MANY_WORDS) {
-      QMessageBox::warning(this, window_title_,
-                           tr("The file has more than 50,000 records or the "
-                              "dictionary is full."));
+      QMessageBox::warning(
+          this, window_title_,
+          tr("The file or destination exceeds the limit of %1 entries.")
+              .arg(max_entry_size_));
     } else {
       ReportImportError(status, dic_name, 0);
     }
@@ -732,7 +738,8 @@ void DictionaryTool::ImportHelper(uint64_t dic_id, const QString& dic_name,
       (decoded->encoding == user_dictionary::CP949 ||
        decoded->encoding == user_dictionary::SHIFT_JIS)) {
     preview +=
-        tr("\nLegacy encoding was inferred. If the preview is garbled, "
+        tr("\nThis is the default legacy encoding for the selected mode. "
+           "If the preview is garbled, "
            "cancel and select the encoding explicitly.");
   }
   if (summary.invalid_rows > 0) {

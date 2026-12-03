@@ -46,6 +46,9 @@
 namespace mozc {
 namespace user_dictionary {
 
+// Bound an exact Hanja candidate list, including entries across dictionaries.
+inline constexpr size_t kMaxKoreanEntriesPerReading = 1024;
+
 std::span<const std::string_view> KoreanPosTags();
 bool IsKoreanPos(std::string_view tag);
 
