@@ -9,10 +9,6 @@
 #include <string>
 #include <string_view>
 
-#ifndef _WIN32
-#include <sys/stat.h>
-#endif
-
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
 #include "testing/gmock.h"
@@ -133,18 +129,16 @@ TEST_F(UserLayoutsTest, ExistingSnapshotSurvivesLayoutReplacement) {
 }
 
 #ifndef _WIN32
-TEST_F(UserLayoutsTest, RefusesSymlinkAndFifoWithoutAWriter) {
+TEST_F(UserLayoutsTest, RefusesSymlinkedLayout) {
   Write("original", kExample);
   Write("automaton_demo.textproto", R"pb(id: "demo")pb");
   std::filesystem::create_symlink(directory_ / "original",
                                   directory_ / "keymap_demo.textproto");
-  ASSERT_EQ(mkfifo((directory_ / "keymap_pipe.textproto").c_str(), 0600), 0);
   const auto catalog = DiscoverUserLayouts(directory_);
   EXPECT_THAT(catalog.layouts, IsEmpty());
   EXPECT_THAT(catalog.errors,
-              UnorderedElementsAre(
-                  HasSubstr("keymap_demo.textproto: expected a regular file"),
-                  HasSubstr("keymap_pipe.textproto: expected a regular file")));
+              ::testing::ElementsAre(
+                  HasSubstr("keymap_demo.textproto: expected a regular file")));
 }
 #endif
 

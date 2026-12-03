@@ -100,13 +100,13 @@ cat > "$temp/old.xml" <<'EOF'
 EOF
 python3 ../tools/ko/import_layout.py "$temp/old.xml" --id old --output "$layouts" >/dev/null
 
-if ! timeout 15 dbus-run-session -- bash -euc '
-  temp=$1
+test_dbus_config() {
+  local temp=$1
   MOZC_KO_PROFILE_DIR="$temp/dbus-profile" MOZC_KO_TEST_CONFIG_DBUS=1 \
     "$temp/headless_test" -D --disable all \
     --enable mozc-ko,dbus,keyboard,notifications > "$temp/dbus.log" 2>&1 &
   pid=$!
-  trap '\''kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true'\'' EXIT
+  trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
   config=fcitx://config/inputmethod/mozc-ko
   controller=(busctl --user --timeout=3s call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1)
   get() { "${controller[@]}" GetConfig s "$config"; }
@@ -118,28 +118,30 @@ if ! timeout 15 dbus-run-session -- bash -euc '
   grep -q "새 자판 (demo)" "$temp/dbus-initial"
   set_layout demo
   get > "$temp/dbus-saved"
-  grep -q '\''"Layout" s "demo"'\'' "$temp/dbus-saved"
+  grep -q '"Layout" s "demo"' "$temp/dbus-saved"
   file="$XDG_CONFIG_HOME/fcitx5/conf/mozc-ko.conf"
   grep -Fxq "Layout=demo" "$file"
   printf "Layout=old\n" > "$file"
   "${controller[@]}" ReloadAddonConfig s mozc-ko
   get > "$temp/dbus-reloaded"
-  grep -q '\''"Layout" s "old"'\'' "$temp/dbus-reloaded"
+  grep -q '"Layout" s "old"' "$temp/dbus-reloaded"
 
   rm "$file"
   mkdir "$file" # Blocks the final rename even when running as root.
   if set_layout demo > "$temp/dbus-save-error" 2>&1; then exit 1; fi
   grep -q "Could not save the Hangul layout selection" "$temp/dbus-save-error"
   get > "$temp/dbus-after-failure"
-  grep -q '\''"Layout" s "old"'\'' "$temp/dbus-after-failure"
+  grep -q '"Layout" s "old"' "$temp/dbus-after-failure"
   grep -q "Could not save the Hangul layout selection" "$temp/dbus-after-failure"
   grep -q "Test desktop notification: Could not save the Hangul layout selection" "$temp/dbus.log"
   rmdir "$file"
   set_layout @settings
   get > "$temp/dbus-after-recovery"
-  grep -q '\''"Layout" s "@settings"'\'' "$temp/dbus-after-recovery"
+  grep -q '"Layout" s "@settings"' "$temp/dbus-after-recovery"
   if grep -q "Could not save the Hangul layout selection" "$temp/dbus-after-recovery"; then exit 1; fi
-' bash "$temp"; then
+}
+export -f test_dbus_config
+if ! timeout 15 dbus-run-session -- bash -euo pipefail -c 'test_dbus_config "$1"' bash "$temp"; then
   cat "$temp/dbus.log" "$temp/dbus-save-error" 2>/dev/null || true
   echo 'Fcitx5 input method D-Bus configuration test failed' >&2
   exit 1
