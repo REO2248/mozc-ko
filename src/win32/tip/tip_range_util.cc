@@ -283,8 +283,8 @@ HRESULT TipRangeUtil::GetUniformInputScopes(
 }
 
 HRESULT TipRangeUtil::VerifySelectionInputScopes(
-    ITfRange* range, TfEditCookie cookie,
-    std::vector<InputScope>* input_scopes) {
+    ITfRange* range, TfEditCookie cookie, std::vector<InputScope>* input_scopes,
+    bool require_single_run) {
   input_scopes->clear();
   wil::com_ptr_nothrow<ITfContext> context;
   wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
@@ -312,6 +312,7 @@ HRESULT TipRangeUtil::VerifySelectionInputScopes(
     BOOL empty = FALSE;
     wil::unique_variant value;
     if (next != S_OK || fetched != 1 || !part ||
+        (require_single_run && previous) ||
         FAILED(part->IsEmpty(cookie, &empty)) || empty ||
         FAILED(part->CompareStart(cookie, previous ? previous.get() : range,
                                   previous ? TF_ANCHOR_END : TF_ANCHOR_START,

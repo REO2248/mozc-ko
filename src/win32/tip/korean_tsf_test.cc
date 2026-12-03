@@ -223,7 +223,8 @@ class TextStore final
       deny_sync = false;
       ++refused;
       *session = TS_E_SYNCHRONOUS;
-    } else if (locked || (refused && hold_async && !(flags & TS_LF_SYNC))) {
+    } else if (locked || ((refused || hold_host_reconversion) && hold_async &&
+                          !(flags & TS_LF_SYNC))) {
       if (flags & TS_LF_SYNC) {
         *session = TS_E_SYNCHRONOUS;
       } else {
@@ -253,7 +254,7 @@ class TextStore final
   }
   STDMETHODIMP GetAttribute(REFGUID id, VARIANT* value) override {
     ::VariantInit(value);
-    if (id == kInputScope && !scope_split) {
+    if (id == kInputScope && !scope_split && expose_scope) {
       value->vt = VT_UNKNOWN;
       value->punkVal = MakeComPtr<InputScopeValue>(scope).detach();
     }
@@ -490,6 +491,7 @@ class TextStore final
   HWND window = nullptr;
   bool deny_sync = false;
   bool hold_async = false;
+  bool hold_host_reconversion = false;
   bool no_layout = false;
   bool layout_from_caret = false;
   LONG layout_preedit_length = 0;
@@ -497,6 +499,7 @@ class TextStore final
   bool fail_selection = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
+  bool expose_scope = true;
   int locks = 0;
   int refused = 0;
   ULONG max_text_read = 0;
@@ -1871,6 +1874,27 @@ TEST_F(KoreanTsfTest, HostReconvertOpensImeCandidatesFromCaret) {
   EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 3}}));
 }
 
+TEST_F(KoreanTsfTest, HostReconversionWritesOnlyTheConvertibleSyllable) {
+  store_->expose_scope = false;
+  store_->SetScope(IS_DEFAULT);
+  store_->SetDocument(L"똠학똠");
+  store_->Select(0, 3);
+  auto range = ReadSelection();
+  ASSERT_TRUE(range);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(range.get(), &candidates), S_OK);
+  wil::com_ptr_nothrow<ITfCandidateString> first;
+  ASSERT_EQ(candidates->GetCandidate(0, &first), S_OK);
+  wil::unique_bstr text;
+  ASSERT_EQ(first->GetString(text.addressof()), S_OK);
+  EXPECT_STREQ(text.get(), L"똠學똠");
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"똠學똠");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 2}}));
+}
+
 TEST_F(KoreanTsfTest, HostReconversionRejectsProtectedAndSplitGraphemes) {
   auto function = MakeComPtr<TipReconvertFunction>(&service_);
   const auto expect_rejected = [&] {
@@ -1916,6 +1940,7 @@ TEST_F(KoreanTsfTest, DeferredHostReconversionRechecksScopeAndText) {
     wil::com_ptr_nothrow<ITfCandidateList> candidates;
     ASSERT_EQ(function->GetReconversion(input.get(), &candidates), S_OK);
     store_->deny_sync = true;
+    store_->hold_host_reconversion = true;
     store_->hold_async = true;
     ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
     ASSERT_TRUE(WaitForPendingLock());
@@ -1931,6 +1956,7 @@ TEST_F(KoreanTsfTest, DeferredHostReconversionRechecksScopeAndText) {
     EXPECT_TRUE(store_->text_writes.empty());
     if (protect) EXPECT_TRUE(store_->text_reads.empty());
     store_->deny_sync = false;
+    store_->hold_host_reconversion = false;
     store_->hold_async = false;
   }
 }

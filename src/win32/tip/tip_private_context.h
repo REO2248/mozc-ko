@@ -85,6 +85,7 @@ struct KoreanContextState {
     hanja_selection.reset();
     hanja_original.clear();
     hanja_visibility_token = 0;
+    hanja_from_host = false;
   }
 
   bool InvalidateHanjaHistory(bool allowed, const hanja::History* current) {
@@ -167,6 +168,7 @@ struct KoreanContextState {
   std::wstring hanja_original;
   uint32_t hanja_visibility_token = 0;
   int32_t hanja_focus_revision = 0;
+  bool hanja_from_host = false;
   wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
   std::wstring recent_hangul;
   wil::com_ptr_nothrow<ITfRange> committed_prefix_range;

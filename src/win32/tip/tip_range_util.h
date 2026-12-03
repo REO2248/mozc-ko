@@ -79,9 +79,11 @@ class TipRangeUtil {
 
   // Verify the scope of every part of a nonempty selection. Some text stores
   // return the first scope when GetValue is called over the whole selection.
+  // With require_single_run, a reported transition is rejected even when its
+  // values are unavailable.
   static HRESULT VerifySelectionInputScopes(
       ITfRange* range, TfEditCookie cookie,
-      std::vector<InputScope>* input_scopes);
+      std::vector<InputScope>* input_scopes, bool require_single_run = false);
 
   static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
                                 TfEditCookie cookie);
