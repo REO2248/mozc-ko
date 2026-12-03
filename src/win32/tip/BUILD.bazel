@@ -545,6 +545,7 @@ mozc_cc_test(
         "//config:config_handler",
         "//protocol:config_cc_proto",
         "//protocol:renderer_cc_proto",
+        "//renderer:renderer_client",
         "//renderer/win32:text_renderer",
         "//renderer/win32:window_manager",
         "//testing:gunit",

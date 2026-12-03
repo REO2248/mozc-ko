@@ -988,9 +988,10 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
       *update_ui = true;
     }
     BOOL selection_changed = FALSE;
+    // A selection notification can follow the text notification for the
+    // same edit. The focused-context checks below compare the actual caret.
     if (current->session.HasSuggestions() &&
         (FAILED(edit_record->GetSelectionStatus(&selection_changed)) ||
-         selection_changed ||
          (current->suggestion_range &&
           TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
                                          current->suggestion_range.get())))) {
@@ -1138,6 +1139,10 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
           if (!SetSuggestionTarget(*state, caret.get(), target.get(),
                                    write_cookie)) {
             state->CancelSuggestions();
+          } else {
+            // Text stores can report the caret separately after the text
+            // edit. The follow-up notification can describe the same caret.
+            state->last_caret = std::move(caret);
           }
           *update_ui = true;
         }
@@ -1632,6 +1637,18 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   const auto& output = edit->output;
   using Step = KoreanEdit::Step;
   using Result = KoreanEdit::Result;
+  const auto end_composition = [&]() {
+    auto old = state->composition;
+    TipCompositionUtil::ClearDisplayAttributes(context, old.get(), cookie);
+    if (!is_current()) return Result::kInvalidated;
+    state->ending = true;
+    const HRESULT ended = old->EndComposition(cookie);
+    state->ending = false;
+    if (!is_current()) return Result::kInvalidated;
+    if (FAILED(ended)) return Result::kRetry;
+    state->composition.reset();
+    return Result::kApplied;
+  };
   const auto result = edit->Run(
       [&](Step step) -> Result {
         if (!is_current()) {
@@ -1670,42 +1687,37 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               return Result::kRetry;
             }
           }
-          if (state->composition) {
-            auto old = state->composition;
-            TipCompositionUtil::ClearDisplayAttributes(context, old.get(),
-                                                       cookie);
-            if (!is_current()) {
-              return Result::kInvalidated;
-            }
-            state->ending = true;
-            const HRESULT ended = old->EndComposition(cookie);
-            state->ending = false;
-            if (!is_current()) {
-              return Result::kInvalidated;
-            }
-            if (FAILED(ended)) {
-              return Result::kRetry;
-            }
-            state->composition.reset();
-          }
-          return Result::kApplied;
+          return state->composition ? end_composition() : Result::kApplied;
         }
 
         if (output.suggestion_original && step == Step::kReplace) {
-          wil::com_ptr_nothrow<ITfRange> selection;
-          TfActiveSelEnd end = TF_AE_NONE;
           const auto target = state->suggestion_range;
-          if (FAILED(TipRangeUtil::GetDefaultSelection(context, cookie,
-                                                       &selection, &end)) ||
-              !AllowsSuggestionsAt(service, context, selection.get(), cookie) ||
-              !same_suggestion_presentation() ||
-              !IsSuggestionTargetCurrent(*state, selection.get(), cookie,
-                                         *output.suggestion_original) ||
-              !can_edit_suggestion() || !is_current()) {
+          const auto can_replace = [&] {
+            wil::com_ptr_nothrow<ITfRange> selection;
+            TfActiveSelEnd end = TF_AE_NONE;
+            return SUCCEEDED(TipRangeUtil::GetDefaultSelection(
+                       context, cookie, &selection, &end)) &&
+                   AllowsSuggestionsAt(service, context, selection.get(), cookie) &&
+                   IsSuggestionTargetCurrent(*state, selection.get(), cookie,
+                                             *output.suggestion_original) &&
+                   can_edit_suggestion() && is_current();
+          };
+          if (!same_suggestion_presentation() || !can_replace()) {
             return Result::kInvalidated;
           }
           const std::wstring text = Utf8ToWide(output.commit);
-          if (FAILED(target->SetText(cookie, 0, text.data(), text.size()))) {
+          HRESULT replaced =
+              target->SetText(cookie, 0, text.data(), text.size());
+          if (replaced == TF_E_RANGE_NOT_COVERED && state->composition) {
+            // Earlier syllables of the same eojeol are already committed.
+            // TSF only allows this replacement after the active syllable's
+            // composition has ended.
+            const Result ended = end_composition();
+            if (ended != Result::kApplied) return ended;
+            if (!can_replace()) return Result::kInvalidated;
+            replaced = target->SetText(cookie, 0, text.data(), text.size());
+          }
+          if (FAILED(replaced)) {
             return Result::kRetry;
           }
           *eaten = TRUE;

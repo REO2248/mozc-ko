@@ -229,8 +229,10 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   const auto korean = private_context->korean_state();
+  // The replacement range can start in committed text. Hosts such as Chrome
+  // only expose geometry at the caret or inside the active composition.
   auto range = korean->session.HasHanja() ? korean->hanja_range
-                                          : korean->suggestion_range;
+                                          : korean->suggestion_caret;
 #else
   wil::com_ptr_nothrow<ITfRange> range =
       has_composition ? GetCompositionRange(context, read_cookie)
@@ -263,8 +265,7 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   }
   if (
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-      !(korean->session.HasSuggestions() &&
-        korean->session.candidate_reading().empty()) &&
+      korean->session.HasHanja() &&
 #endif
       FAILED(target_range->ShiftEnd(read_cookie, target_pos + 1, &shifted,
                                     nullptr))) {
