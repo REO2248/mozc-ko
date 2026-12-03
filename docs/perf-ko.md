@@ -75,6 +75,29 @@ CPU クロック、RAM 容量、ストレージには制限を加えない。
 それぞれのファイルのパスを渡すと、両テーブルの mmap と検証の内訳も出力する。
 スクリプトは所有版と共有版の先行順を交互にして各 `-Runs` 回を起動する。
 
+### master との比較と集計
+
+同じ作業ツリーで master のリビジョンを取り出し、計測ブランチの
+`src/win32/tip/BUILD.bazel`、`korean_tsf_test.cc`、`korean_model_probe.cc`、
+`tools/ko/measure_perf.ps1` だけを重ねる。master 側でも同じリリース設定で
+TSF 試験、TIP、レンダラー、サーバーをビルドし、同じ `-Runs 5 -ContentionPercent 50`
+に `-ComparisonOnly` を加えて実行する。共有ビュー API を必要とする単体プローブは
+比較対象から外れ、両側の製品コードはそれぞれのリビジョンのままになる。
+ログの先頭にはリビジョンと CPU 条件、末尾には実行ファイルと入力の SHA-256 が出る。
+
+各回の p95／p99 をまとめて中央値と最大値を算出する。次は同期追加 p99 の集計例。
+本文が一致しない回も生ログに残し、時間だけで合格扱いにしない。
+
+```powershell
+$values = @(Get-Content D:/bz/perf/feature.log | ForEach-Object {
+  if ($_ -match '^TSF sync added ms,.* p99=(\S+)') { [double]$Matches[1] }
+} | Sort-Object)
+if (!$values.Count) { throw 'No sync p99 samples' }
+$lo = [math]::Floor(($values.Count - 1) / 2)
+$hi = [math]::Floor($values.Count / 2)
+[pscustomobject]@{ MedianMs = ($values[$lo] + $values[$hi]) / 2; MaxMs = $values[-1] }
+```
+
 ## 旧バンドルでのモデル単体の測定
 
 Windows 11 Pro 26300、Core Ultra 7 265KF、約 64 GiB の開発機で、
@@ -108,7 +131,7 @@ release の TSF ホストでの辞書単体区間は中央値 36.803 ms
 最初の漢字キーでは同期ロードが残る。初回変換をさらに短縮するには、
 ホストの DLL 寿命と TSF 編集ロックを含めた初期化の設計が必要になる。
 
-## TSF の打鍵と漢字変換
+## 旧バンドルでの TSF の打鍵と漢字変換
 
 Windows x64 の release ビルドで別プロセス 5 回。テスト内のシステム CPU 使用率は
 97.6–99.8% で、各テストプロセスの affinity は `0x3`、優先度は Below Normal だった。
@@ -153,7 +176,7 @@ DirectWrite／Direct2D とテストホストも含む Working Set が中央値 3
 登録済みプロファイルからの OS 起動、
 実アプリでの初回フォーカス、物理ストレージのコールドキャッシュは別条件。
 
-## 別プロセスの候補窓と常駐メモリ
+## 旧バンドルでの別プロセスの候補窓と常駐メモリ
 
 毎回新しく起動した配布レンダラーの候補窓が、5 回すべてで可視になった。
 レンダラーでも affinity `0x3` と Below Normal を確認した。
