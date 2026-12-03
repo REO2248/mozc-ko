@@ -45,6 +45,7 @@
 //            | "last" ("==" | "!=") (SLOT | "none")
 //            | "last_key" ("==" | "!=") (KEY | "none")
 //            | "repeat" | "last_repeat"
+//            | "T_combined"              -- final was composed from strokes
 //   SLOT    := "L" | "V" | "T"
 //   JAMO    := a compatibility jamo (ㅗ), a conjoining jamo, or U+XXXX
 //
@@ -70,6 +71,7 @@ struct ConditionInput {
   std::optional<uint32_t> last_key;
   bool repeat = false;
   bool last_repeat = false;
+  bool final_combined = false;
 };
 
 class Condition {
@@ -90,6 +92,7 @@ class Condition {
     kLastKeyIs,
     kRepeat,
     kLastRepeat,
+    kFinalCombined,
     kNot,
     kAnd,
     kOr

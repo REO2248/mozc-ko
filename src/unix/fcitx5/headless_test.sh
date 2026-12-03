@@ -148,6 +148,21 @@ fi
 bad_config="$temp/config/fcitx5/conf/mozc-ko.conf"
 rm -- "$bad_config"
 
+while IFS='|' read -r layout label; do
+  printf 'layout: %s\n' "$layout" > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+  if MOZC_KO_TEST_LEGACY_LAYOUT="$label" timeout 20 "${headless[@]}" > "$temp/migration.log" 2>&1; then
+    grep '^PASS ' "$temp/migration.log"
+  else
+    cat "$temp/migration.log" >&2
+    exit 1
+  fi
+  rm -- "$bad_config"
+done <<'EOF'
+SHIN_SEBEOLSIK_P2|신세벌식 P2
+SHIN_SEBEOLSIK_2012|신세벌식 2012
+SEBEOLSIK_2014|갈마들이 공세벌식 3-2014
+EOF
+
 check_bad_config_at_startup() {
   if MOZC_KO_BAD_CONFIG_AT_STARTUP="$1" timeout 20 "${headless[@]}" > "$temp/startup.log" 2>&1; then
     grep '^PASS ' "$temp/startup.log"

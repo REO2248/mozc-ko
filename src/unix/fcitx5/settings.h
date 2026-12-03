@@ -20,16 +20,24 @@ inline constexpr char kSettingsPath[] = "conf/mozc-ko.conf";
 inline constexpr char kClearHistoryPath[] = "clear-history";
 
 enum class Layout {
-  Dubeolsik,
-  Sebeolsik390,
-  SebeolsikFinal,
-  DubeolsikOld,
-  SebeolsikOld
+  Dubeolsik = config::KoreanConfig::DUBEOLSIK,
+  Sebeolsik390 = config::KoreanConfig::SEBEOLSIK_390,
+  SebeolsikFinal = config::KoreanConfig::SEBEOLSIK_FINAL,
+  DubeolsikOld = config::KoreanConfig::DUBEOLSIK_OLD,
+  SebeolsikOld = config::KoreanConfig::SEBEOLSIK_OLD,
+  ShinSebeolsikP2 = config::KoreanConfig::SHIN_SEBEOLSIK_P2,
+  ShinSebeolsik2012 = config::KoreanConfig::SHIN_SEBEOLSIK_2012,
+  Sebeolsik2014 = config::KoreanConfig::SEBEOLSIK_2014,
+  Count,
 };
 enum class Order { LayoutDefault, Strict, Fill };
 enum class HistoryPolicy { Enabled, HanjaReadOnly, Disabled };
 FCITX_CONFIG_ENUM_NAME(Layout, "두벌식", "세벌식 390", "세벌식 최종",
-                       "두벌식 옛한글", "세벌식 최종 옛한글")
+                       "두벌식 옛한글", "세벌식 최종 옛한글", "신세벌식 P2",
+                       "신세벌식 2012", "갈마들이 공세벌식 3-2014")
+static_assert(std::size(_Layout_Names) == static_cast<size_t>(Layout::Count));
+static_assert(config::KoreanConfig::Layout_MAX + 1 ==
+              static_cast<int>(Layout::Count));
 FCITX_CONFIG_ENUM_NAME(Order, "Layout default", "Initial, vowel, final",
                        "Fill empty positions (모아치기)")
 
@@ -190,7 +198,11 @@ class Settings : public fcitx::Configuration {
   }
 
   void Import(const config::KoreanConfig& korean) {
-    layout.setValue(static_cast<Layout>(korean.layout()));
+    // Fcitx serializes the layout by indexing its name table.
+    const int index = korean.layout();
+    layout.setValue(index >= 0 && index < static_cast<int>(Layout::Count)
+                        ? static_cast<Layout>(index)
+                        : Layout::Dubeolsik);
     const auto& engine = korean.engine_options();
     order.setValue(static_cast<Order>(engine.order()));
     isolated_jamo.setValue(static_cast<PreeditJamo>(engine.isolated_jamo()));

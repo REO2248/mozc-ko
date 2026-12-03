@@ -1,0 +1,203 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Pat-Al, 3-2014 basic layout and the published Shift/repeated-key
+# compound-final options. Independently implemented from the author's
+# chart and examples (https://pat.im/1088, https://pat.im/1373).
+
+id: "sebeolsik-2014"
+name: "갈마들이 공세벌식 3-2014"
+automaton: "sebeolsik-2014"
+
+# Fixed initials and right-hand number and symbol row.
+key { key: "KeyY" jamo: "Lㄹ" }
+key { key: "KeyU" jamo: "Lㄷ" }
+key { key: "KeyI" jamo: "Lㅁ" }
+key { key: "KeyO" jamo: "Lㅊ" }
+key { key: "KeyP" jamo: "Lㅍ" }
+key { key: "KeyH" jamo: "Lㄴ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyL" jamo: "Lㅈ" }
+key { key: "Semicolon" jamo: "Lㅂ" }
+key { key: "Quote" jamo: "Lㅌ" }
+key { key: "KeyN" jamo: "Lㅅ" }
+key { key: "KeyM" jamo: "Lㅎ" }
+key { key: "Shift+KeyY" text: "5" }
+key { key: "Shift+KeyU" text: "6" }
+key { key: "Shift+KeyI" text: "7" }
+key { key: "Shift+KeyO" text: "8" }
+key { key: "Shift+KeyP" text: "9" }
+key { key: "Shift+KeyH" text: "0" }
+key { key: "Shift+KeyJ" text: "1" }
+key { key: "Shift+KeyK" text: "2" }
+key { key: "Shift+KeyL" text: "3" }
+key { key: "Shift+Semicolon" text: "4" }
+key { key: "Shift+KeyG" text: ":" }
+key { key: "Shift+KeyB" text: ";" }
+key { key: "Shift+KeyN" text: "'" }
+key { key: "Shift+KeyM" text: "\"" }
+key { key: "Shift+Quote" text: "/" }
+
+# Vowels and finals on the number row and slash.
+key { key: "Digit1" jamo: "Tㅎ" }
+key { key: "Digit2" jamo: "Tㅆ" }
+key { key: "Digit3" jamo: "Tㅂ" }
+key { key: "Digit4" jamo: "Vㅛ" }
+key { key: "Digit5" jamo: "Vㅠ" }
+key { key: "Digit6" jamo: "Vㅑ" }
+key { key: "Digit7" jamo: "Vㅖ" }
+key { key: "Digit8" jamo: "Vㅢ" }
+key { key: "Digit9" jamo: "Vㅜ" }
+key { key: "Digit0" jamo: "Lㅋ" }
+key { key: "Slash" jamo: "Vㅗ" }
+
+# Letters that always produce the same role.
+key { key: "KeyQ" jamo: "Tㅅ" }
+key { key: "KeyW" jamo: "Tㄹ" }
+key { key: "KeyA" jamo: "Tㅇ" }
+key { key: "KeyS" jamo: "Tㄴ" }
+key { key: "KeyZ" jamo: "Tㅁ" }
+key { key: "KeyX" jamo: "Tㄱ" }
+key { key: "Shift+KeyQ" jamo: "Tㅀ" }
+key { key: "Shift+KeyW" jamo: "Tㄺ" }
+key { key: "Shift+KeyA" jamo: "Tㅄ" }
+key { key: "Shift+KeyS" jamo: "Tㄶ" }
+key { key: "Shift+KeyZ" jamo: "Tㄻ" }
+key { key: "Shift+KeyX" jamo: "Tㄲ" }
+key { key: "KeyT" jamo: "Vㅐ" }
+key { key: "KeyG" jamo: "Vㅡ" }
+key { key: "KeyB" jamo: "Vㅜ" }
+key { key: "Shift+KeyT" jamo: "Vㅒ" }
+key { key: "BracketLeft"
+  case { when: "L && !V && !T" jamo: "VU+119E" }
+  case { when: "L && !T && last == V && V == U+119E" jamo: "VU+119E" }
+  case { text: "[" }
+}
+
+# A left-hand vowel key becomes a final after the medial, except when it
+# can complete a compound begun on the right or just followed two finals.
+key { key: "KeyE"
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅈ" }
+  case { jamo: "Vㅕ" }
+}
+key { key: "Shift+KeyE"
+  case { when: "L && V && !T" jamo: "Tㄵ" }
+  case { jamo: "Tㅈ" }
+}
+key { key: "KeyR"
+  case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅓ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅊ" }
+  case { jamo: "Vㅓ" }
+}
+key { key: "Shift+KeyR"
+  case { when: "L && V && !T" jamo: "Tㄽ" }
+  case { jamo: "Tㅊ" }
+}
+key { key: "KeyD"
+  case { when: "last == V && V == ㅗ && (!L || last_key == Slash)" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅣ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㄷ" }
+  case { jamo: "Vㅣ" }
+}
+key { key: "Shift+KeyD"
+  case { when: "L && V && !T" jamo: "Tㄼ" }
+  case { jamo: "Tㄷ" }
+}
+key { key: "KeyF"
+  case { when: "last == V && V == ㅗ && (!L || last_key == Slash)" jamo: "Vㅏ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅌ" }
+  case { jamo: "Vㅏ" }
+}
+key { key: "Shift+KeyF"
+  case { when: "L && V && !T" jamo: "Tㄾ" }
+  case { jamo: "Tㅌ" }
+}
+key { key: "KeyC"
+  case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅔ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅋ" }
+  case { jamo: "Vㅔ" }
+}
+key { key: "Shift+KeyC"
+  case { when: "L && V && !T" jamo: "Tㄳ" }
+  case { jamo: "Tㅋ" }
+}
+key { key: "KeyV"
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅍ" }
+  case { jamo: "Vㅗ" }
+}
+key { key: "Shift+KeyV"
+  case { when: "L && V && !T" jamo: "Tㄿ" }
+  case { jamo: "Tㅍ" }
+}
+
+test { name: "Pat-Al: 밑 with alternate final"
+       keys: "i d f"
+       expect: "–｜ㅁ → –｜미 → –｜밑" }
+test { name: "Pat-Al: 옆"
+       keys: "j e v"
+       expect: "–｜ㅇ → –｜여 → –｜옆" }
+test { name: "Pat-Al: 잊"
+       keys: "j d e"
+       expect: "–｜ㅇ → –｜이 → –｜잊" }
+test { name: "Pat-Al: 앉 via two finals"
+       keys: "j f s e"
+       expect: "–｜ㅇ → –｜아 → –｜안 → –｜앉" }
+test { name: "Pat-Al: 앉 via shifted final"
+       keys: "j f E"
+       expect: "–｜ㅇ → –｜아 → –｜앉" }
+test { name: "Pat-Al rule 3-③: a dual-role key after two finals starts a medial"
+       keys: "j f s e f"
+       expect: "–｜ㅇ → –｜아 → –｜안 → –｜앉 → 앉｜ㅏ" }
+test { name: "Pat-Al rule 3-③ counts the shifted cluster as one stroke"
+       keys: "j f E f"
+       expect: "–｜ㅇ → –｜아 → –｜앉 → 앉｜ㅌ" }
+test { name: "Pat-Al: ᄒᆢᆫ from two bracket strokes"
+       keys: "m [ [ s"
+       expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+11A2} → –｜{Lㅎ,VU+11A2,Tㄴ}" }
+test { name: "Pat-Al: 앉 by repeating ㅈ"
+       keys: "j f e e"
+       expect: "–｜ㅇ → –｜아 → –｜앚 → –｜앉" }
+test { name: "Pat-Al: 않 by repeating ㄴ"
+       keys: "j f s s"
+       expect: "–｜ㅇ → –｜아 → –｜안 → –｜않" }
+test { name: "Pat-Al: ㅒ via ㅐ then ㅐ"
+       keys: "j t t"
+       expect: "–｜ㅇ → –｜애 → –｜얘" }
+test { name: "Right ㅜ followed by left ㅓ"
+       keys: "j 9 r"
+       expect: "–｜ㅇ → –｜우 → –｜워" }
+test { name: "Left ㅜ followed by final ㅊ"
+       keys: "j b r"
+       expect: "–｜ㅇ → –｜우 → –｜웇" }
+test { name: "FILL: a fixed final arrives before the initial"
+       options { order: FILL }
+       keys: "s m f BS f"
+       expect: "–｜ㄴ → –｜{Lㅎ,Tㄴ} → –｜한 → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in L V T order"
+       options { order: FILL }
+       keys: "m f s"
+       expect: "–｜ㅎ → –｜하 → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in L T V order"
+       options { order: FILL }
+       keys: "m s f"
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in V L T order"
+       options { order: FILL }
+       keys: "f m s"
+       expect: "–｜ㅏ → –｜하 → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in V T L order"
+       options { order: FILL }
+       keys: "f s m"
+       expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in T V L order"
+       options { order: FILL }
+       keys: "s f m"
+       expect: "–｜ㄴ → –｜{Vㅏ,Tㄴ} → –｜한" }
+test { name: "STRICT: a fixed final arrives before the initial"
+       keys: "s m f"
+       expect: "–｜ㄴ → ㄴ｜ㅎ → –｜하" }
+test { name: "STRICT: a medial and final arrive before the initial"
+       keys: "f s m"
+       expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → {Vㅏ,Tㄴ}｜ㅎ" }
