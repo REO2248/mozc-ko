@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <iterator>
+#include <random>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -9,6 +12,7 @@
 #include "base/embedded_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "hangul/jamo.h"
 #include "ko_spacing/model_checksum.h"
 
 namespace mozc::ko_spacing {
@@ -75,6 +79,65 @@ TEST(SpacingTest, Accepts64SyllablesWithSpacesAndIsDeterministic) {
     EXPECT_GE(boundary.confidence, 0);
   }
   EXPECT_FALSE(SuggestBoundaries(text + ".가"));
+}
+
+TEST(SpacingTest, SeededMixedInputAndConstraints) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kCallBudget = std::chrono::milliseconds(250);
+  constexpr unsigned kSeed = 0x53504143;
+  constexpr std::string_view kParts[] = {
+      "오늘", "밥을", "먹었어요",         "학교에", "갑니다", "12kg",
+      " ",    "🙂",   "name@example.org", "/",      "한",   "ㄱ",
+  };
+  std::mt19937 random(kSeed);
+  for (int trial = 0; trial < 512; ++trial) {
+    SCOPED_TRACE(kSeed);
+    SCOPED_TRACE(trial);
+    std::string text = "한국어";
+    const std::array spans{ProtectedSpan{0, text.size()}};
+    const std::array fixed{std::string_view("한국어학").size()};
+    text += "학교에";
+    const size_t terms = random() % 24;
+    for (size_t i = 0; i < terms; ++i) {
+      text += kParts[random() % std::size(kParts)];
+    }
+    // Make all well-formed generated samples fit both the byte and syllable
+    // limits. Alternate malformed UTF-8 and spans that bisect a code point.
+    std::array invalid_spans{ProtectedSpan{0, 1}};
+    SpacingOptions options{
+        .protected_spans = spans,
+        .fixed_joins = fixed,
+        .mode = trial % 2 == 0 ? SpacingMode::kComplete : SpacingMode::kPreview,
+        .max_syllables = kMaxCompositionSyllables,
+    };
+    if (trial % 8 == 0) text += "\xed\xa0\x80";
+    if (trial % 8 == 1) options.protected_spans = invalid_spans;
+    const auto start = Clock::now();
+    const auto boundaries = SuggestBoundaries(text, options);
+    ASSERT_LT(Clock::now() - start, kCallBudget);
+    if (trial % 8 < 2) {
+      ASSERT_FALSE(boundaries);
+      continue;
+    }
+    ASSERT_TRUE(boundaries);
+    size_t previous = 0;
+    std::string spaced;
+    for (const auto& [offset, confidence] : *boundaries) {
+      ASSERT_GT(offset, previous);
+      ASSERT_LT(offset, text.size());
+      ASSERT_GE(offset, spans.front().end);
+      ASSERT_NE(offset, fixed.front());
+      ASSERT_GE(confidence, 0);
+      ASSERT_TRUE(hangul::DecodeUtf8(
+          std::string_view(text).substr(previous, offset - previous)));
+      spaced.append(text, previous, offset - previous);
+      spaced.push_back(' ');
+      previous = offset;
+    }
+    spaced.append(text, previous);
+    ASSERT_TRUE(hangul::DecodeUtf8(spaced));
+    ASSERT_TRUE(spaced.starts_with("한국어"));
+  }
 }
 
 TEST(SpacingTest, LongerCompositionWindowRequiresOptIn) {

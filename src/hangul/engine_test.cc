@@ -29,17 +29,18 @@
 
 #include "hangul/engine.h"
 
+#include <chrono>
 #include <cstddef>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/random/random.h"
 #include "absl/strings/str_cat.h"
 #include "hangul/jamo.h"
 #include "hangul/keycode.h"
@@ -708,10 +709,10 @@ TEST(EngineTest, OldHangulIntentionallyOverridesShiftedKeys) {
 // Random key sequences: no crash, valid UTF-8 / Unicode, bounded preedit, and
 // Backspace always gets back to empty.
 
-// Random user settings, so every switch combination gets fuzzed.
-Options RandomOptions(absl::BitGen& gen) {
+// Include unset fields to exercise inheritance of the automaton defaults.
+Options RandomOptions(std::mt19937& gen) {
   Options o;
-  auto coin = [&] { return absl::Bernoulli(gen, 0.5); };
+  auto coin = [&] { return gen() % 2 == 0; };
   if (coin()) o.set_order(coin() ? Options::FILL : Options::STRICT);
   if (coin()) o.set_move_final(coin());
   if (coin()) o.set_isolated_jamo(coin() ? Options::CONJOINING : Options::COMPAT);
@@ -721,12 +722,55 @@ Options RandomOptions(absl::BitGen& gen) {
   if (coin()) o.set_non_choseong_combine(coin());
   if (coin()) o.set_lone_vowel_takes_final(coin());
   if (coin()) o.set_backspace_by_syllable(coin());
+  if (coin()) {
+    o.set_commit_isolated_jamo(coin() ? Options::CONJOINING : Options::COMPAT);
+  }
   return o;
 }
 
+bool IsSyllablePreedit(std::u32string_view text, bool allow_compat) {
+  if (text.empty()) return true;
+  const bool tone = text.back() == 0x302E || text.back() == 0x302F;
+  if (tone) text.remove_suffix(1);
+  if (text.size() == 1) {
+    const char32_t c = text.front();
+    return (c >= kSBase && c < kSBase + kSCount) ||
+           (!tone && allow_compat &&
+            (CompatToRole(c, Role::kL) != 0 || CompatToRole(c, Role::kV) != 0 ||
+             CompatToRole(c, Role::kT) != 0));
+  }
+  return (text.size() == 2 || text.size() == 3) &&
+         RoleOf(text[0]) == Role::kL && RoleOf(text[1]) == Role::kV &&
+         (text.size() == 2 || RoleOf(text[2]) == Role::kT) &&
+         !ComposeSyllable(text[0], text[1], text.size() == 3 ? text[2] : 0);
+}
+
+bool IsSyllableCommit(std::u32string_view text, const Options& options) {
+  auto policy = options.commit_isolated_jamo();
+  if (policy == Options::ISOLATED_JAMO_UNSPECIFIED) {
+    policy = options.isolated_jamo();
+  }
+  if (text.size() == 5) {
+    // A missing medial between L and T renders as two filled units.
+    return RoleOf(text[0]) == Role::kL && text[0] != kLFiller &&
+           text[1] == kVFiller && text[2] == kLFiller && text[3] == kVFiller &&
+           RoleOf(text[4]) == Role::kT;
+  }
+  if (text == std::u32string_view(U"\u115F\u1160") ||
+      (text.size() == 3 && text[1] == kVFiller && RoleOf(text[2]) == Role::kT &&
+       text[0] != kLFiller)) {
+    return false;
+  }
+  return IsSyllablePreedit(text, policy != Options::CONJOINING);
+}
+
 TEST(EngineTest, RandomSequences) {
-  absl::BitGen gen;
+  using Clock = std::chrono::steady_clock;
+  constexpr unsigned kSeed = 0x48414E47;
+  constexpr auto kCallBudget = std::chrono::milliseconds(250);
   for (const auto& layout : AllLayouts()) {
+    SCOPED_TRACE(layout->id + " / " + layout->automaton_id);
+    std::mt19937 gen(kSeed);
     std::vector<KeyStroke> pool;  // every key, mapped or not, both layers
     for (char32_t c = 0x20; c < 0x7F; ++c) pool.push_back(*FromUsChar(c));
     for (const char* code : {"IntlRo", "IntlYen", "Lang1", "NonConvert"}) {
@@ -734,50 +778,76 @@ TEST(EngineTest, RandomSequences) {
       pool.push_back({code, kShift});
     }
     pool.push_back({"NoSuchKey", 0});
-    for (int run = 0; run < 3000; ++run) {
-      Engine e(layout, RandomOptions(gen));
-      const int len = absl::Uniform(gen, 1, 40);
-      std::string trace;
-      for (int i = 0; i < len; ++i) {
+    for (int run = 0; run < 512; ++run) {
+      const Options options = RandomOptions(gen);
+      Engine e(layout, options);
+      SCOPED_TRACE(absl::StrCat("seed=", kSeed, " run=", run, " ",
+                                options.ShortDebugString()));
+      constexpr int kLength = 128;
+      for (int i = 0; i < kLength; ++i) {
+        const int what = gen() % 20;
+        KeyStroke key = pool[gen() % pool.size()];
+        key.is_repeat = gen() % 8 == 0;
+        SCOPED_TRACE(absl::StrCat("step=", i, " op=", what, " ", KeyName(key),
+                                  " repeat=", key.is_repeat));
+        const std::string before = e.Preedit();
+        const auto start = Clock::now();
         Result r;
-        const int what = absl::Uniform(gen, 0, 20);
         if (what == 0) {
           r = e.Backspace();
-          trace += "<BS>";
         } else if (what == 1) {
           r = e.Flush();
-          trace += "<F>";
         } else if (what == 2) {
           r = e.DeleteSyllable();
-          trace += "<D>";
         } else {
-          const KeyStroke& k = pool[absl::Uniform<size_t>(gen, 0, pool.size())];
-          r = e.ProcessKey(k);
-          trace += KeyName(k) + " ";
+          r = e.ProcessKey(key);
+        }
+        ASSERT_LT(Clock::now() - start, kCallBudget);
+        if (what == 0) {
+          ASSERT_TRUE(r.commit.empty());
+          ASSERT_EQ(r.consumed, !before.empty());
+          if (e.options().backspace_by_syllable()) {
+            ASSERT_TRUE(r.preedit.empty());
+          }
         }
         const auto commit = DecodeUtf8(r.commit);
+        ASSERT_TRUE(commit);
+        if (what == 1) {
+          ASSERT_TRUE(IsSyllableCommit(*commit, e.options())) << r.commit;
+        }
         const auto preedit = DecodeUtf8(r.preedit);
-        ASSERT_TRUE(commit.has_value()) << layout->id << " " << trace;
-        ASSERT_TRUE(preedit.has_value()) << layout->id << " " << trace;
-        ASSERT_LE(preedit->size(), 4u) << layout->id << " " << trace;
-        ASSERT_EQ(r.preedit, e.Preedit()) << layout->id << " " << trace;
-        for (char32_t c : *preedit) {
-          ASSERT_TRUE(c == 0x302E || c == 0x302F ||
-                      RoleOf(c) != Role::kNone || c == kLFiller ||
-                      c == kVFiller || (c >= kSBase && c < kSBase + kSCount) ||
-                      ToCompat(CompatToRole(c, Role::kL)) == c ||
-                      ToCompat(CompatToRole(c, Role::kV)) == c ||
-                      ToCompat(CompatToRole(c, Role::kT)) == c)
-              << layout->id << " " << trace;
+        ASSERT_TRUE(preedit);
+        ASSERT_TRUE(IsSyllablePreedit(
+            *preedit, e.options().isolated_jamo() != Options::CONJOINING))
+            << r.preedit;
+        ASSERT_EQ(r.preedit, e.Preedit());
+        if (what >= 3 && r.consumed && r.commit.empty() && e.IsComposing() &&
+            !e.options().backspace_by_syllable()) {
+          const auto previous = DecodeUtf8(before);
+          ASSERT_TRUE(previous);
+          // A completed modern syllable cannot have flushed silently.
+          if (previous->empty() ||
+              (previous->size() == 1 && previous->front() >= kSBase &&
+               previous->front() < kSBase + kSCount)) {
+            Engine snapshot = e;
+            const auto undo_start = Clock::now();
+            const Result undone = snapshot.Backspace();
+            ASSERT_LT(Clock::now() - undo_start, kCallBudget);
+            ASSERT_TRUE(undone.consumed);
+            ASSERT_TRUE(undone.commit.empty());
+            ASSERT_EQ(undone.preedit, before);
+          }
         }
       }
       // Backspacing everything returns to empty, never touching commits.
-      for (int i = 0; i <= len + 1 && e.IsComposing(); ++i) {
+      for (int i = 0; i < kLength && e.IsComposing(); ++i) {
+        const auto start = Clock::now();
         const Result r = e.Backspace();
+        ASSERT_LT(Clock::now() - start, kCallBudget);
         ASSERT_TRUE(r.consumed);
         ASSERT_EQ(r.commit, "");
       }
-      ASSERT_FALSE(e.IsComposing()) << layout->id << " " << trace;
+      ASSERT_FALSE(e.IsComposing());
       ASSERT_EQ(e.Preedit(), "");
       ASSERT_FALSE(e.Backspace().consumed);
     }

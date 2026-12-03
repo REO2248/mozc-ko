@@ -1,14 +1,21 @@
 #include "ko_predict/predictor.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <iterator>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "hangul/jamo.h"
 #include "ko_predict/benchmark_support.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
 
@@ -64,6 +71,53 @@ TEST_F(PredictorTest, RejectsInvalidOrEmptyPrefixes) {
   }
   EXPECT_TRUE(predictor->Complete("학", kStandard, kNow, 0).empty());
   EXPECT_TRUE(predictor->NextAfterSpace("학교", kStandard, kNow, 0).empty());
+}
+
+TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kCallBudget = std::chrono::milliseconds(250);
+  constexpr unsigned kSeed = 0x50524544;
+  constexpr std::string_view kParts[] = {
+      "학",   "학", "교", "하",   "ㄱ",       "ㅎ",
+      "에서", " ",    "🙂", "\x80", "\xf0\x9f", "\xed\xa0\x80",
+  };
+  constexpr FieldMode kModes[] = {kStandard, kPersonalized, kSensitive};
+  std::mt19937 random(kSeed);
+  for (int trial = 0; trial < 512; ++trial) {
+    SCOPED_TRACE(kSeed);
+    SCOPED_TRACE(trial);
+    std::string input;
+    const unsigned count = trial % 4 == 0 ? random() % 128 : random() % 5;
+    for (unsigned i = 0; i < count; ++i) {
+      input += kParts[random() % std::size(kParts)];
+    }
+    const auto mode = kModes[random() % std::size(kModes)];
+    const size_t limit = random() % 10;
+    for (const bool next : {false, true}) {
+      const auto start = Clock::now();
+      const auto rows =
+          next ? predictor->NextAfterSpace(input, mode, kNow, limit)
+               : predictor->Complete(input, mode, kNow, limit);
+      ASSERT_LT(Clock::now() - start, kCallBudget);
+      ASSERT_LE(rows.size(), std::min(limit, Predictor::kMaxCandidates));
+      if (mode == kSensitive || (!next && !hangul::DecodeUtf8(input))) {
+        ASSERT_TRUE(rows.empty());
+      }
+      for (auto row = rows.begin(); row != rows.end(); ++row) {
+        const auto text = hangul::DecodeUtf8(*row);
+        ASSERT_TRUE(text && !text->empty());
+        EXPECT_TRUE(std::ranges::all_of(*text, [](char32_t c) {
+          return c >= hangul::kSBase && c < hangul::kSBase + hangul::kSCount;
+        }));
+        EXPECT_EQ(std::find(rows.begin(), row, *row), row);
+      }
+    }
+    std::string model = fixture;
+    model.resize(random() % model.size());
+    const auto start = Clock::now();
+    EXPECT_FALSE(Predictor::FromModel(std::move(model)));
+    ASSERT_LT(Clock::now() - start, kCallBudget);
+  }
 }
 
 TEST_F(PredictorTest, PrunesBigramAndFillsFromUnigrams) {

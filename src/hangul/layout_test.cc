@@ -29,17 +29,69 @@
 
 #include "hangul/layout.h"
 
+#include <chrono>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "hangul/jamo.h"
 #include "testing/gunit.h"
 
 namespace mozc::hangul {
 namespace {
+
+TEST(LayoutTest, SeededLayoutFiles) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kCallBudget = std::chrono::milliseconds(250);
+  constexpr unsigned kSeed = 0x4C41594F;
+  std::mt19937 random(kSeed);
+  for (const auto kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
+    for (const std::string& id : BuiltinIds(kind)) {
+      const auto original = BuiltinText(kind, id);
+      ASSERT_TRUE(original && !original->empty()) << id;
+      for (int trial = 0; trial < 64; ++trial) {
+        SCOPED_TRACE(absl::StrCat(id, " seed=", kSeed, " trial=", trial));
+        std::string input = *original;
+        if (trial % 4 == 0) {
+          input += "\n# additional comment\n";
+        } else if (trial % 4 == 1) {
+          input.resize(random() % input.size());
+        } else if (trial % 4 == 2) {
+          const size_t offset = random() % input.size();
+          input[offset] = static_cast<char>(random() % 256);
+        } else {
+          input += "\nunknown_field: true\n";
+        }
+        const DataResolver resolver =
+            [&](DataKind requested_kind,
+                std::string_view requested_id) -> std::optional<std::string> {
+          if (kind == DataKind::kAutomaton && requested_kind == kind &&
+              requested_id == id) {
+            return input;
+          }
+          return BuiltinText(requested_kind, requested_id);
+        };
+        const auto start = Clock::now();
+        const auto layout = kind == DataKind::kKeymap
+                                ? LoadLayout(input)
+                                : LoadLayout("id: \"test\"", resolver, id);
+        ASSERT_LT(Clock::now() - start, kCallBudget);
+        if (trial % 4 == 0) ASSERT_TRUE(layout.ok()) << layout.status();
+        if (trial % 4 == 3) ASSERT_FALSE(layout.ok());
+        if (!layout.ok()) continue;
+        for (const auto& entry : (*layout)->keys) {
+          for (const auto& output : entry.second) {
+            if (output.is_text) ASSERT_TRUE(DecodeUtf8(output.text));
+          }
+        }
+      }
+    }
+  }
+}
 
 // Loads a keymap on the 두벌식 automaton; returns the error ("" if none).
 std::string KeymapError(std::string_view keymap) {

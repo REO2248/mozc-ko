@@ -455,6 +455,30 @@ void Run(fcitx::Instance& instance, bool& draw) {
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
+  ga();
+  const char* restart_dir = std::getenv("MOZC_KO_TEST_RESTART_DIR");
+  Require(restart_dir, "missing restart control directory");
+  const std::filesystem::path restart(restart_dir);
+  {
+    std::ofstream marker(restart / "requested");
+    Require(marker.good(), "could not request converter restart");
+  }
+  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  while (!std::filesystem::exists(restart / "ready")) {
+    Require(Clock::now() < deadline, "replacement converter did not start");
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  Require(preedit() == "가", "restart changed frontend preedit without a key");
+  expect_commit("가");
+  Require(!send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
+          "stale session must commit cached preedit and forward Space");
+  ga();
+  expect_commit("가 ");
+  Require(
+      send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
+      "replacement converter did not accept composition in the same context");
+  std::cout << "PASS converter restart during composition recovers in place\n";
+
   const auto start = Clock::now();
   constexpr int kEvents = 100;
   int sent = 0;

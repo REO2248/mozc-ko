@@ -11,15 +11,22 @@ fcitx_datadir=$(pkg-config --variable=prefix Fcitx5Core)/share/fcitx5
 fcitx_version=$(pkg-config --modversion Fcitx5Core)
 temp=$(mktemp -d)
 server_pid=
+test_pid=
 cleanup() {
   local status=$?
+  if [[ -n "$test_pid" ]]; then
+    kill "$test_pid" 2>/dev/null || true
+    wait "$test_pid" 2>/dev/null || true
+  fi
   if [[ -n "$server_pid" ]]; then
     kill -CONT "$server_pid" 2>/dev/null || true
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
   fi
-  if ((status != 0)) && [[ -f "$temp/server.log" ]]; then
-    cat "$temp/server.log" >&2
+  if ((status != 0)); then
+    for log in "$temp/server.log" "$temp/replacement.log" "$temp/headless.log"; do
+      [[ ! -f "$log" ]] || cat "$log" >&2
+    done
   fi
   rm -rf -- "$temp"
 }
@@ -60,33 +67,48 @@ export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$temp/lib:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-"$server" --fcitx5_korean --log_dir="$temp" > "$temp/server.log" 2>&1 &
-server_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
-  kill -0 "$server_pid"
-  if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log"; then
-    break
-  fi
-  sleep 0.02
-done
-if ! grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" ||
-   [[ ! -d "$MOZC_KO_PROFILE_DIR" ]]; then
+start_server() {
+  local log=$1
+  "$server" --fcitx5_korean --log_dir="$temp" > "$log" 2>&1 &
+  server_pid=$!
+  for ((attempt = 0; attempt < 100; ++attempt)); do
+    kill -0 "$server_pid" || return 1
+    if grep -q "Korean Fcitx5 endpoint ready" "$log"; then
+      return 0
+    fi
+    sleep 0.02
+  done
+  return 1
+}
+if ! start_server "$temp/server.log" || [[ ! -d "$MOZC_KO_PROFILE_DIR" ]]; then
   echo 'Korean server failed to create a fresh profile and listen' >&2
   exit 1
 fi
 echo 'PASS server starts with a fresh profile and missing parents'
 echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
-if timeout 20 "$temp/headless_test" -D --disable all \
-  --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1; then
-  mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
-  if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then
-    cat "$temp/headless.log" >&2
-    echo 'Unexpected surrounding-text deletions' >&2
-    exit 1
-  fi
-  grep -E '^(PASS |Warm key-to-Fcitx)' "$temp/headless.log"
-else
-  cat "$temp/headless.log" >&2
+export MOZC_KO_TEST_RESTART_DIR="$temp/restart"
+mkdir "$MOZC_KO_TEST_RESTART_DIR"
+timeout 25 "$temp/headless_test" -D --disable all \
+  --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1 &
+test_pid=$!
+while kill -0 "$test_pid" 2>/dev/null && [[ ! -f "$MOZC_KO_TEST_RESTART_DIR/requested" ]]; do
+  sleep 0.02
+done
+if [[ ! -f "$MOZC_KO_TEST_RESTART_DIR/requested" ]]; then
+  echo 'The test exited before requesting a converter restart' >&2
   exit 1
 fi
+kill -KILL "$server_pid"
+wait "$server_pid" 2>/dev/null || true
+server_pid=
+start_server "$temp/replacement.log"
+touch "$MOZC_KO_TEST_RESTART_DIR/ready"
+wait "$test_pid"
+test_pid=
+mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
+if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then
+  echo 'Unexpected surrounding-text deletions' >&2
+  exit 1
+fi
+grep -E '^(PASS |Warm key-to-Fcitx)' "$temp/headless.log"
