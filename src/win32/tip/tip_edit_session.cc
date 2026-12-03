@@ -105,6 +105,8 @@ void FinishKoreanKey(TipTextService* service, ITfContext* context,
   if (key.action == KoreanNativeKey::Action::kKey && !key.consumed &&
       key.window && key.window == ::GetFocus() &&
       state->input_revision == key.input_revision &&
+      (!key.selection_revision ||
+       state->selection_revision == *key.selection_revision) &&
       MatchesKoreanFocus(service, context, key)) {
     state->replay_pending = service->PostKoreanReplay(context, key);
   }
@@ -206,6 +208,9 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
         key.key.kind == KoreanSession::Key::Kind::kModifier ||
         key.key.kind == KoreanSession::Key::Kind::kKeyUp ||
         (!state_->edit && (state_->input_revision != key.input_revision ||
+                           (key.selection_revision &&
+                            state_->selection_revision !=
+                                *key.selection_revision) ||
                            (!focused && !state_->composition)))) {
       return S_OK;
     }

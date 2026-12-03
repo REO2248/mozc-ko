@@ -132,6 +132,9 @@ HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
       start > std::numeric_limits<LONG>::max() - length) {
     return E_FAIL;
   }
+  if (length == 1) {
+    return S_OK;
+  }
   std::vector<InputScope> unit_scopes;
   for (LONG offset = 0; offset < length; ++offset) {
     unit_scopes.clear();

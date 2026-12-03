@@ -1273,6 +1273,8 @@ class TipTextServiceImpl
       const auto* context = GetPrivateContext(replay.context.get());
       auto state = context ? context->korean_state() : nullptr;
       if (!state || state->input_revision != replay.key.input_revision ||
+          (replay.key.selection_revision &&
+           state->selection_revision != *replay.key.selection_revision) ||
           replay.key.window != ::GetFocus() ||
           replay.key.focus_revision != GetThreadContext()->GetFocusRevision() ||
           !TipEditSession::IsFocusedContext(this, replay.context.get())) {

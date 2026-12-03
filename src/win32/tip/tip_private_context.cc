@@ -167,7 +167,7 @@ class TipPrivateContext::InternalState {
   bool right_alt_toggles_ = true;
   std::optional<bool> korean_no_space_pending_;
   config::KoreanConfig::NoSpaceKeys no_space_keys_ =
-      config::KoreanConfig::NO_SPACE_FUNCTION_KEYS;
+      config::KoreanConfig::NO_SPACE_NAVIGATION_KEYS;
   config::KoreanConfig::NoSpaceToggle no_space_toggle_ =
       config::KoreanConfig::NO_SPACE_TOGGLE_DISABLED;
   bool right_ctrl_converts_ = true;

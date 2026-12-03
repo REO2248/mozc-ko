@@ -185,6 +185,7 @@ def evaluate_respace(binary, lines):
   ).stdout.decode('utf-8')
   wrong = 0
   exact = [0, 0]
+  either = 0
   for (text, gaps), reply in zip(cases, output.splitlines(), strict=True):
     committed, *candidates = reply.split('\t')
     if (any(value.replace(' ', '') != text for value in [committed, *candidates])
@@ -194,13 +195,15 @@ def evaluate_respace(binary, lines):
     if boundary_offsets(committed) == gold:
       continue
     wrong += 1
-    for index, candidate in enumerate(candidates):
-      exact[index] += boundary_offsets(candidate) == gold
+    matched = [boundary_offsets(candidate) == gold for candidate in candidates]
+    for index, hit in enumerate(matched):
+      exact[index] += hit
+    either += any(matched)
   print(f'Held-out reconversion: {len(lines)} sentences, {len(cases)} Hangul runs, '
         f'{wrong} runs with spacing errors after Enter')
   for label, count in [('First', exact[0]), ('Second', exact[1]),
-                       ('Either', sum(exact))]:
-    print(f'  {label}: {count}/{wrong} exact repairs ({count / max(1, wrong):.2%})')
+                       ('Either', either)]:
+    print(f'  {label}: {count}/{wrong} boundary repairs ({count / max(1, wrong):.2%})')
 
 
 def main():

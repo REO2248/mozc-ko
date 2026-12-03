@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -235,9 +236,11 @@ class TextStore final
         *session = TS_S_ASYNC;
       }
     } else {
+      BeginUndoGroup();
       locked = true;
       *session = sink_->OnLockGranted(flags);
       locked = false;
+      EndUndoGroup();
     }
     return S_OK;
   }
@@ -245,9 +248,11 @@ class TextStore final
     hold_async = false;
     if (!pending) return;
     const DWORD flags = std::exchange(pending, 0);
+    BeginUndoGroup();
     locked = true;
     sink_->OnLockGranted(flags);
     locked = false;
+    EndUndoGroup();
   }
   bool HasPending() const { return pending != 0; }
   STDMETHODIMP GetStatus(TS_STATUS* status) override {
@@ -308,8 +313,18 @@ class TextStore final
                        ULONG size, TS_TEXTCHANGE* change) override {
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     if (writable_end && end > *writable_end) return TS_E_READONLY;
+    if (writable_start && start < *writable_start) return TS_E_READONLY;
+    if (!undo_group_active && locked) BeginUndoGroup();
+    if (undo_group_active && !undo_dirty) {
+      undo_snapshot = {text, styles, selection};
+      undo_dirty = true;
+    }
     text_writes.emplace_back(start, end);
     text.replace(start, end - start, value, size);
+    if (!styles.empty()) {
+      styles.erase(styles.begin() + start, styles.begin() + end);
+      styles.insert(styles.begin() + start, size, 0);
+    }
     ++writes;
     const LONG new_end = start + size;
     if (change) *change = {start, end, new_end};
@@ -460,11 +475,26 @@ class TextStore final
     sink_->OnTextChange(0, &change);
     sink_->OnSelectionChange();
   }
-  void SetDocument(std::wstring next) {
+  void SetDocument(std::wstring next, std::vector<int> next_styles = {}) {
     const LONG previous_end = End();
     text = std::move(next);
+    styles = std::move(next_styles);
+    undo_stack.clear();
     const TS_TEXTCHANGE change{0, previous_end, End()};
     sink_->OnTextChange(0, &change);
+  }
+  bool Undo() {
+    if (undo_stack.empty()) return false;
+    auto entry = std::move(undo_stack.back());
+    undo_stack.pop_back();
+    const LONG previous_end = End();
+    text = std::move(entry.text);
+    styles = std::move(entry.styles);
+    selection = entry.selection;
+    const TS_TEXTCHANGE change{0, previous_end, End()};
+    sink_->OnTextChange(0, &change);
+    sink_->OnSelectionChange();
+    return true;
   }
   void ReplaceFromHost(LONG position, wchar_t value) {
     text[position] = value;
@@ -489,8 +519,8 @@ class TextStore final
     scope_split = split;
     sink_->OnAttrsChange(0, End(), 1, &kInputScope);
   }
-  void SetReadOnly() {
-    read_only = true;
+  void SetReadOnly(bool enabled = true) {
+    read_only = enabled;
     sink_->OnStatusChange(TS_SD_READONLY);
   }
 
@@ -516,13 +546,35 @@ class TextStore final
   ULONG max_text_read = 0;
   std::vector<std::pair<LONG, LONG>> text_reads;
   std::vector<std::pair<LONG, LONG>> text_writes;
+  std::optional<LONG> writable_start;
   std::optional<LONG> writable_end;
+  std::vector<int> styles;
   int denied_compositions = 0;
   int writes = 0;
 
  private:
+  struct UndoEntry {
+    std::wstring text;
+    std::vector<int> styles;
+    TS_SELECTION_ACP selection;
+  };
+  void BeginUndoGroup() {
+    undo_group_active = true;
+    undo_dirty = false;
+  }
+  void EndUndoGroup() {
+    if (undo_dirty) {
+      undo_stack.push_back(std::move(undo_snapshot));
+    }
+    undo_group_active = false;
+    undo_dirty = false;
+  }
   wil::com_ptr_nothrow<ITextStoreACPSink> sink_;
   bool locked = false;
+  bool undo_group_active = false;
+  bool undo_dirty = false;
+  UndoEntry undo_snapshot;
+  std::vector<UndoEntry> undo_stack;
   DWORD pending = 0;
   bool want_scope = false;
   std::optional<LONG> attr_position;
@@ -1095,7 +1147,7 @@ TEST_F(KoreanTsfTest, NoSpaceShortcutsPreserveHostKeysAndFollowSettings) {
   EXPECT_EQ(store_->text, L"ㄱ");
   EXPECT_TRUE(State().composition);
   settings.set_no_space_toggle(config::KoreanConfig::NO_SPACE_TOGGLE_F6);
-  settings.set_no_space_keys(config::KoreanConfig::NO_SPACE_NAVIGATION_KEYS);
+  settings.set_no_space_keys(config::KoreanConfig::NO_SPACE_FUNCTION_KEYS);
   ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
   EXPECT_EQ(Shortcut(VK_F6, kChord), host);  // Applies after this composition.
   Key(VK_RETURN);
@@ -1103,13 +1155,13 @@ TEST_F(KoreanTsfTest, NoSpaceShortcutsPreserveHostKeysAndFollowSettings) {
   EXPECT_EQ(Shortcut(VK_F6, kChord, /*repeat=*/true), std::pair(true, true));
   EXPECT_TRUE(State().session.NoSpaceMode());
   Type("rksk");
-  EXPECT_EQ(Shortcut(VK_F7, kChord), host);
+  EXPECT_EQ(Shortcut(VK_HOME, kChord), host);
   EXPECT_EQ(Shortcut(VK_F9, kChord), host);
   EXPECT_TRUE(State().session.HasNoSpacePreedit());
-  EXPECT_EQ(Shortcut(VK_HOME, kChord), std::pair(true, true));
-  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_F7, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_F10, kChord), std::pair(true, true));
   EXPECT_EQ(State().session.Preedit(), "가 나");
-  EXPECT_EQ(Shortcut(VK_NEXT, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_F12, kChord), std::pair(true, true));
   EXPECT_EQ(State().session.Preedit(), "가나");
   EXPECT_EQ(Shortcut(VK_F6, kChord), std::pair(true, true));
   EXPECT_EQ(Shortcut(VK_F6, kChord, /*repeat=*/true), std::pair(true, true));
@@ -2071,7 +2123,7 @@ TEST_F(KoreanTsfTest, SpacingShortcutReplacesOnlyTheSelectedText) {
   Key('1');
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"앞:학교!");
-  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{2, 5}}));
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{3, 4}}));
 }
 
 TEST_F(KoreanTsfTest, SpacingShortcutExpandsCaretAndCanBeCancelled) {
@@ -2120,17 +2172,49 @@ TEST_F(KoreanTsfTest, HostReconversionProvidesSpacingInNoSpaceMode) {
 }
 
 TEST_F(KoreanTsfTest, SpacingKeysEditAnAdjacentGapInCommittedText) {
+  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_MENU, VK_SHIFT};
+  store_->SetDocument(L"학 교");
+  store_->PlaceCaret(2);
+  // Visual Studio's Tools.ForceGC chord passes through under default settings.
+  EXPECT_EQ(Shortcut(VK_F12, kChord), std::make_pair(false, false));
+  EXPECT_EQ(store_->text, L"학 교");
+
   store_->SetDocument(L"학교");
   store_->PlaceCaret(1);
-  EXPECT_EQ(Shortcut(VK_F10, {VK_CONTROL, VK_MENU, VK_SHIFT}),
-            std::make_pair(true, true));
+  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::make_pair(true, true));
+  EXPECT_EQ(store_->text, L"학 교");
+  EXPECT_TRUE(store_->Undo());
+  EXPECT_EQ(store_->text, L"학교");
+  store_->PlaceCaret(1);
+  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::make_pair(true, true));
   EXPECT_EQ(store_->text, L"학 교");
   store_->PlaceCaret(2);
-  EXPECT_EQ(Shortcut(VK_F12, {VK_CONTROL, VK_MENU, VK_SHIFT}),
-            std::make_pair(true, true));
+  EXPECT_EQ(Shortcut(VK_NEXT, kChord), std::make_pair(true, true));
+  EXPECT_EQ(store_->text, L"학교");
+  EXPECT_TRUE(store_->Undo());
+  EXPECT_EQ(store_->text, L"학 교");
+
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_no_space_keys(config::KoreanConfig::NO_SPACE_FUNCTION_KEYS);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  store_->SetDocument(L"학교");
+  store_->PlaceCaret(1);
+  store_->text_writes.clear();
+  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::make_pair(false, false));
+  EXPECT_EQ(Shortcut(VK_F10, kChord), std::make_pair(true, true));
+  EXPECT_EQ(store_->text, L"학 교");
+  store_->PlaceCaret(2);
+  EXPECT_EQ(Shortcut(VK_F12, kChord), std::make_pair(true, true));
   EXPECT_EQ(store_->text, L"학교");
   EXPECT_EQ(store_->text_writes,
             (std::vector<std::pair<LONG, LONG>>{{1, 1}, {1, 2}}));
+
+  settings.set_no_space_keys(config::KoreanConfig::NO_SPACE_KEYS_DISABLED);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  store_->PlaceCaret(1);
+  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::make_pair(false, false));
+  EXPECT_EQ(Shortcut(VK_F10, kChord), std::make_pair(false, false));
+  EXPECT_EQ(store_->text, L"학교");
 }
 
 TEST_F(KoreanTsfTest, SpacingShortcutsCannotReadOrChangePrivateText) {
@@ -2139,10 +2223,383 @@ TEST_F(KoreanTsfTest, SpacingShortcutsCannotReadOrChangePrivateText) {
   store_->SetScope(IS_PRIVATE);
   store_->text_reads.clear();
   Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
-  Shortcut(VK_F10, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_PRIOR, {VK_CONTROL, VK_MENU, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
   EXPECT_TRUE(store_->text_reads.empty());
   EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest,
+       DeferredHostReconversionRejectsMovedSelectionForSpacingAndHanja) {
+  // Host selection A -> queue finalization -> move to B -> do not overwrite A.
+  for (const bool spacing : {true, false}) {
+    for (const bool move_back : {false, true}) {
+      SCOPED_TRACE(spacing ? "spacing" : "hanja");
+      SCOPED_TRACE(move_back ? "move_back" : "stay_away");
+      State().session.SetNoSpaceMode(spacing);
+      store_->SetDocument(spacing ? L"학교에갑니다 학교에갑니다"
+                                  : L"학교 학교");
+      const LONG first_end = spacing ? 6 : 2;
+      const LONG second_start = spacing ? 7 : 3;
+      const LONG second_end = spacing ? 13 : 5;
+      store_->Select(0, first_end);
+      auto input = ReadSelection();
+      ASSERT_TRUE(input);
+      auto function = MakeComPtr<TipReconvertFunction>(&service_);
+      wil::com_ptr_nothrow<ITfRange> target;
+      BOOL convertible = FALSE;
+      ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+      ASSERT_TRUE(convertible && target);
+      wil::com_ptr_nothrow<ITfCandidateList> candidates;
+      ASSERT_EQ(function->GetReconversion(target.get(), &candidates), S_OK);
+      store_->deny_sync = true;
+      store_->hold_host_reconversion = true;
+      store_->hold_async = true;
+      ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+      ASSERT_TRUE(WaitForPendingLock());
+      store_->Select(second_start, second_end);
+      if (move_back) {
+        store_->Select(0, first_end);
+      }
+      const std::wstring expected = store_->text;
+      store_->text_writes.clear();
+      store_->GrantPending();
+      service_.Pump();
+      EXPECT_EQ(store_->text, expected);
+      EXPECT_TRUE(store_->text_writes.empty());
+      store_->deny_sync = false;
+      store_->hold_host_reconversion = false;
+      store_->hold_async = false;
+    }
+  }
+  // Collapsed caret expanded by QueryRange also binds to the originating caret.
+  State().session.SetNoSpaceMode(true);
+  store_->SetDocument(L"학교에갑니다. 학교에갑니다");
+  store_->PlaceCaret(2);
+  auto caret = ReadSelection();
+  ASSERT_TRUE(caret);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(caret.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  store_->PlaceCaret(10);
+  EXPECT_EQ(function->GetReconversion(target.get(), &candidates), E_FAIL);
+  EXPECT_FALSE(candidates);
+  store_->PlaceCaret(2);
+  ASSERT_EQ(function->QueryRange(caret.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  ASSERT_EQ(function->GetReconversion(target.get(), &candidates), S_OK);
+  store_->deny_sync = true;
+  store_->hold_host_reconversion = true;
+  store_->hold_async = true;
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->PlaceCaret(10);
+  store_->text_writes.clear();
+  store_->GrantPending();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"학교에갑니다. 학교에갑니다");
+  EXPECT_TRUE(store_->text_writes.empty());
+  store_->deny_sync = false;
+  store_->hold_host_reconversion = false;
+  store_->hold_async = false;
+}
+
+TEST_F(KoreanTsfTest,
+       QueuedSpacingKeyDoesNotEditAfterUnreadableSelectionNotification) {
+  class FailedStatusNotification final
+      : public ComImplements<ComImplementsTraits, ITfEditSession,
+                             ITfEditRecord> {
+   public:
+    FailedStatusNotification(TestService* service, TextStore* store,
+                             bool fail_get_selection)
+        : service_(service),
+          store_(store),
+          fail_get_selection_(fail_get_selection) {}
+    STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+      store_->fail_selection = fail_get_selection_;
+      const HRESULT result =
+          service_->OnEndEdit(service_->context, cookie, this);
+      store_->fail_selection = false;
+      return result;
+    }
+    STDMETHODIMP GetSelectionStatus(BOOL* changed) override {
+      if (!fail_get_selection_) return E_FAIL;
+      *changed = TRUE;
+      return S_OK;
+    }
+    STDMETHODIMP GetTextAndPropertyUpdates(DWORD, const GUID**, ULONG,
+                                           IEnumTfRanges**) override {
+      return E_NOTIMPL;
+    }
+
+   private:
+    TestService* service_;
+    TextStore* store_;
+    bool fail_get_selection_;
+  };
+  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_MENU, VK_SHIFT};
+  for (const UINT vk : {UINT{VK_PRIOR}, UINT{VK_NEXT}, UINT{VK_F11}}) {
+    for (const bool fail_get_selection : {false, true}) {
+      SCOPED_TRACE(vk);
+      SCOPED_TRACE(fail_get_selection);
+      const std::wstring initial =
+          vk == VK_NEXT ? L"학 교 다 라" : L"학교 다라";
+      store_->SetDocument(initial);
+      store_->PlaceCaret(vk == VK_NEXT ? 2 : 1);
+      store_->deny_sync = true;
+      store_->hold_async = true;
+      std::array<BYTE, 256> actual{};
+      ASSERT_TRUE(::GetKeyboardState(actual.data()));
+      const auto restore =
+          wil::scope_exit([&] { ::SetKeyboardState(actual.data()); });
+      std::array<BYTE, 256> keyboard{};
+      for (UINT mod : kChord) keyboard[mod] = 0x80;
+      ASSERT_TRUE(::SetKeyboardState(keyboard.data()));
+      BOOL eaten = FALSE;
+      ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                                  1, &eaten),
+                S_OK);
+      ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk, 1,
+                                              &eaten),
+                S_OK);
+      ASSERT_TRUE(WaitForPendingLock());
+
+      // Move the caret silently and emit an unreadable selection notification.
+      store_->selection.acpStart = store_->selection.acpEnd =
+          vk == VK_NEXT ? 6 : 4;
+      auto notification = MakeComPtr<FailedStatusNotification>(
+          &service_, store_.get(), fail_get_selection);
+      const uint64_t revision = State().selection_revision;
+      HRESULT result = E_UNEXPECTED;
+      ASSERT_EQ(context_->RequestEditSession(service_.client_id,
+                                             notification.get(),
+                                             TF_ES_SYNC | TF_ES_READWRITE,
+                                             &result),
+                S_OK);
+      EXPECT_EQ(FAILED(result), fail_get_selection);
+      ASSERT_GT(State().selection_revision, revision);
+      store_->text_writes.clear();
+      const int replays = service_.replays;
+      FinishQueuedKeys();
+      service_.Pump();
+      EXPECT_EQ(store_->text, initial);
+      EXPECT_TRUE(store_->text_writes.empty());
+      EXPECT_FALSE(State().session.HasSpacingCandidates());
+      EXPECT_EQ(service_.replays, replays);
+      store_->deny_sync = false;
+      store_->hold_async = false;
+    }
+  }
+}
+
+TEST_F(KoreanTsfTest,
+       SpacingCandidatePreservesFormattingAndRollsBackPartialReadOnly) {
+  // Delete the gap inside 학교 and insert a gap before 갑니다.
+  const std::vector<int> rich_styles = {11, 0, 22, 33, 44, 55, 66};
+  const std::vector<int> expected_styles = {11, 22, 33, 0, 44, 55, 66};
+  store_->SetDocument(L"학 교에갑니다", rich_styles);
+  store_->Select(0, store_->End());
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  ASSERT_EQ(State().session.candidates()->front().text, "학교에 갑니다");
+  store_->text_writes.clear();
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학교에 갑니다");
+  EXPECT_EQ(store_->styles, expected_styles);
+  EXPECT_EQ(store_->text_writes,
+            (std::vector<std::pair<LONG, LONG>>{{4, 4}, {1, 2}}));
+  ASSERT_TRUE(store_->Undo());
+  EXPECT_EQ(store_->text, L"학 교에갑니다");
+  EXPECT_EQ(store_->styles, rich_styles);
+
+  // Same preservation and single-step Undo through host reconversion.
+  State().session.SetNoSpaceMode(true);
+  store_->SetDocument(L"학 교에갑니다", rich_styles);
+  store_->Select(0, store_->End());
+  auto input = ReadSelection();
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(input.get(), &candidates), S_OK);
+  store_->text_writes.clear();
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"학교에 갑니다");
+  EXPECT_EQ(store_->styles, expected_styles);
+  EXPECT_EQ(store_->text_writes,
+            (std::vector<std::pair<LONG, LONG>>{{4, 4}, {1, 2}}));
+  ASSERT_TRUE(store_->Undo());
+  EXPECT_EQ(store_->text, L"학 교에갑니다");
+  EXPECT_EQ(store_->styles, rich_styles);
+  State().session.SetNoSpaceMode(false);
+
+  // Partial read-only: higher-offset edit succeeds, lower-offset edit fails -> rolled back.
+  store_->SetDocument(L"학 교에갑니다", rich_styles);
+  store_->Select(0, store_->End());
+  store_->writable_start = 2;
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학 교에갑니다");
+  EXPECT_EQ(store_->styles, rich_styles);
+  store_->writable_start.reset();
+}
+
+TEST_F(KoreanTsfTest,
+       SpacingReconversionRejectsReadOnlyTransitionAndBoundaryEdgeCases) {
+  store_->SetDocument(L"학교에갑니다");
+  store_->PlaceCaret(2);
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  store_->SetReadOnly();
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학교에갑니다");
+  EXPECT_TRUE(store_->text_writes.empty());
+
+  store_->SetReadOnly(false);
+  store_->SetDocument(L"😀학교가😀");
+  store_->Select(2, 5);
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  // Surrogate-pair split selection and combining mark adjacency must be rejected.
+  store_->Select(1, 5);
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+
+  store_->SetDocument(L"학교\u0301");
+  store_->Select(0, 2);
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+
+  store_->SetDocument(L"학교");
+  store_->Select(1, 4);
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+}
+
+BOOL CALLBACK FindVisibleCandidateWindow(HWND window, LPARAM result) {
+  wchar_t name[64]{};
+  if (::IsWindowVisible(window) &&
+      ::GetClassNameW(window, name, std::size(name)) &&
+      std::wstring_view(name) == kCandidateWindowClassName) {
+    *reinterpret_cast<HWND*>(result) = window;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+TEST_F(KoreanTsfTest, ReportsSpacingReconversionLatencyAndEnforcesLengthLimit) {
+  // Exceeding the upper length limit must fail cleanly without unbounded reads.
+  std::wstring too_long(260, L'가');
+  store_->SetDocument(too_long);
+  store_->PlaceCaret(130);
+  store_->text_reads.clear();
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_LE(store_->text_reads.size(), 260);
+
+  store_->Select(0, 258);
+  store_->text_reads.clear();
+  store_->max_text_read = 0;
+  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_LE(store_->text_reads.size(), 1);
+  EXPECT_LE(store_->max_text_read, 257);
+
+  const auto make_phrase = [](size_t syllables) {
+    constexpr std::wstring_view kUnit = L"학교에갑니다";
+    std::wstring text;
+    while (text.size() < syllables) text += kUnit;
+    text.resize(syllables);
+    return text;
+  };
+  const auto percentile = [](std::vector<double>& times, size_t pct) {
+    std::ranges::sort(times);
+    return times[(times.size() * pct + 99) / 100 - 1];
+  };
+  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_MENU, VK_SHIFT};
+  const auto measure = [&](size_t syllables, bool acp_fallback, bool refuse_sync,
+                           size_t samples, std::vector<double>& ms) {
+    store_->expose_attr_transitions = !acp_fallback;
+    const std::wstring doc = make_phrase(syllables);
+    ms.clear();
+    ms.reserve(samples);
+    int interrupted = 0;
+    for (size_t i = 0; i < samples + 20 && ms.size() < samples; ++i) {
+      ::SetFocus(store_->window);
+      ASSERT_EQ(service_.manager->SetFocus(document_.get()), S_OK);
+      store_->SetDocument(doc);
+      store_->PlaceCaret(static_cast<LONG>(syllables / 2));
+      service_.Pump();
+      const int refused = store_->refused;
+      store_->deny_sync = refuse_sync;
+      store_->hold_async = refuse_sync;
+      std::array<BYTE, 256> saved{};
+      ASSERT_TRUE(::GetKeyboardState(saved.data()));
+      const auto restore =
+          wil::scope_exit([&] { ::SetKeyboardState(saved.data()); });
+      std::array<BYTE, 256> keyboard{};
+      for (UINT mod : kChord) keyboard[mod] = 0x80;
+      ASSERT_TRUE(::SetKeyboardState(keyboard.data()));
+      BOOL tested = FALSE;
+      BOOL eaten = FALSE;
+      const auto begin = Clock::now();
+      EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                                  VK_F11, 1, &tested),
+                S_OK);
+      EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(),
+                                              VK_F11, 1, &eaten),
+                S_OK);
+      FinishQueuedKeys();
+      service_.Pump();
+      // Paint the visible candidate window on this thread before stopping.
+      HWND candidate = nullptr;
+      if (State().session.HasSpacingCandidates()) {
+        ::EnumThreadWindows(::GetCurrentThreadId(), FindVisibleCandidateWindow,
+                            reinterpret_cast<LPARAM>(&candidate));
+      }
+      if (candidate && ::RedrawWindow(candidate, nullptr, nullptr,
+                                      RDW_INVALIDATE | RDW_UPDATENOW)) {
+        ms.push_back(
+            std::chrono::duration<double, std::milli>(Clock::now() - begin)
+                .count());
+        if (refuse_sync) EXPECT_GT(store_->refused, refused);
+      } else {
+        // Desktop activity can dismiss the candidate before it is painted.
+        ++interrupted;
+      }
+      State().CancelHanja();
+      renderer_->HideAllWindows();
+      store_->deny_sync = false;
+      store_->hold_async = false;
+    }
+    store_->expose_attr_transitions = true;
+    ASSERT_EQ(ms.size(), samples);
+    std::cout << "TSF F11 interrupted requests: " << interrupted << '\n';
+  };
+  std::vector<double> ms;
+  ASSERT_NO_FATAL_FAILURE(measure(128, false, false, 1, ms));
+  std::cout << "TSF F11 spacing latency (ms), first 128=" << ms.front() << '\n';
+  for (const auto& [length, fallback, refuse] :
+       {std::tuple{64, false, false}, std::tuple{64, true, false},
+        std::tuple{128, false, false}, std::tuple{128, true, false},
+        std::tuple{128, true, true}}) {
+    SCOPED_TRACE(length);
+    SCOPED_TRACE(fallback);
+    SCOPED_TRACE(refuse);
+    ASSERT_NO_FATAL_FAILURE(measure(length, fallback, refuse, 100, ms));
+    std::cout << "TSF F11 spacing latency (ms), length=" << length
+              << " fallback=" << fallback << " refuse=" << refuse
+              << " p95=" << percentile(ms, 95) << " p99=" << percentile(ms, 99)
+              << '\n';
+  }
 }
 
 TEST_F(KoreanTsfTest, HostReconvertOpensImeCandidatesFromCaret) {

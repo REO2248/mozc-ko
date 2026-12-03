@@ -68,6 +68,7 @@ struct KoreanNativeKey {
   LPARAM lparam = 0;
   int32_t focus_revision = 0;
   uint64_t input_revision = 0;
+  std::optional<uint64_t> selection_revision;
   uint64_t suggestion_generation = 0;
   uint32_t visible_suggestion_token = 0;
   bool open = false;
@@ -135,6 +136,7 @@ struct KoreanContextState {
     LPARAM lparam;
     uint32_t visible_token;
     int32_t focus_revision;
+    uint64_t selection_revision;
     bool consume_enter;
     bool forward_composition_enter;
   };
@@ -193,6 +195,7 @@ struct KoreanContextState {
   std::deque<KoreanNativeKey> keys;
   uint64_t revision = 0;
   uint64_t input_revision = 0;
+  uint64_t selection_revision = 0;
   bool editing = false;
   bool starting = false;
   bool ending = false;

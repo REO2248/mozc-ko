@@ -112,6 +112,7 @@ class KoreanSession {
     std::optional<HanjaSpan> span;
     std::string span_replacement;
     bool personalized = false;
+    bool spacing = false;
   };
 
   struct Output : hangul::Result {

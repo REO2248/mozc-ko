@@ -42,6 +42,18 @@ class EvaluateTest(unittest.TestCase):
     self.assertIn('Second: 1/2', output.getvalue())
     self.assertIn('Either: 2/2', output.getvalue())
 
+  def test_respace_does_not_double_count_same_boundary_candidates(self):
+    lines = ['가 나.']
+    output = io.StringIO()
+    with mock.patch.object(evaluate.subprocess, 'run') as run:
+      run.return_value.stdout = '가나\t가 나\t가  나\n'.encode()
+      with redirect_stdout(output):
+        evaluate.evaluate_respace(Path('bench'), lines)
+    self.assertIn('1 runs with spacing errors after Enter', output.getvalue())
+    self.assertIn('First: 1/1', output.getvalue())
+    self.assertIn('Second: 1/1', output.getvalue())
+    self.assertIn('Either: 1/1', output.getvalue())
+
 
 if __name__ == '__main__':
   unittest.main()
