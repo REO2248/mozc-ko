@@ -67,6 +67,7 @@
 #include <versionhelpers.h>
 // clang-format on
 
+#include <atomic>
 #include <memory>  // for unique_ptr
 #include <optional>
 
@@ -278,6 +279,23 @@ void SystemUtil::SetUserProfileDirectory(const std::string& path) {
 
 #ifdef _WIN32
 namespace {
+constinit std::atomic<HMODULE> tip_module{nullptr};
+
+std::string GetTipDirectory(HMODULE module) {
+  std::wstring path(MAX_PATH, L'\0');
+  while (path.size() <= 65536) {
+    const DWORD length = ::GetModuleFileNameW(module, path.data(),
+                                              static_cast<DWORD>(path.size()));
+    if (length == 0) return "";
+    if (length < path.size()) {
+      path.resize(length);
+      return FileUtil::Dirname(win32::WideToUtf8(path));
+    }
+    path.resize(path.size() * 2);
+  }
+  return "";
+}
+
 constexpr wchar_t kMozcTipClsid[] =
     L"SOFTWARE\\Classes\\CLSID\\"
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
@@ -310,6 +328,10 @@ std::string GetMozcInstallDirFromRegistry() {
 }
 
 }  // namespace
+
+void SystemUtil::SetWindowsTipModule(void* module) {
+  tip_module.store(static_cast<HMODULE>(module), std::memory_order_relaxed);
+}
 #endif  // _WIN32
 
 std::string SystemUtil::GetServerDirectory() {
@@ -318,6 +340,10 @@ std::string SystemUtil::GetServerDirectory() {
   }
 
 #ifdef _WIN32
+  if (const HMODULE module = tip_module.load(std::memory_order_relaxed)) {
+    static const std::string tip_directory = GetTipDirectory(module);
+    if (!tip_directory.empty()) return tip_directory;
+  }
   const std::string install_dir_from_registry = GetMozcInstallDirFromRegistry();
   if (!install_dir_from_registry.empty()) {
     return install_dir_from_registry;

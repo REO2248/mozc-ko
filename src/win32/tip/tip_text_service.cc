@@ -1942,6 +1942,9 @@ wil::com_ptr_nothrow<TipTextService> TipTextServiceFactory::Create() {
 bool TipTextServiceFactory::OnDllProcessAttach(HINSTANCE module_handle,
                                                bool static_loading) {
   g_module = module_handle;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  SystemUtil::SetWindowsTipModule(module_handle);
+#endif
   g_tls_index = ::TlsAlloc();
   if (!TipTextServiceImpl::OnDllProcessAttach(module_handle)) {
     return false;
