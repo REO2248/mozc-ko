@@ -18,6 +18,7 @@ Bazel のキャッシュを同じ Windows ユーザー内で共有できる。
 | Bazelisk / Bazel | 1.29.0 / 9.0.2 (`src/.bazeliskrc` で固定) |
 | CMake | 4.0.3 |
 | PowerShell | 7 以降 |
+| WSL | x64 または ARM64 の Linux ディストリビューションと Windows からの localhost 転送 |
 | `update_deps.py` が取得 | LLVM (clang-cl) 23.1.6, MSYS2, Ninja 1.11.0, Qt 6.9.1 |
 
 Visual Studio Installer の「C++ によるデスクトップ開発」に加え、
@@ -34,7 +35,7 @@ output base を使う。既存の `local_config_cc` には ATL 導入前の `INC
 `src` から未使用のパスを指定してビルドする。
 
 ```powershell
-bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" "--output_base=$env:LOCALAPPDATA\mozc-ko\bazel-after-atl" build //:package --config release_build
+& D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" "--output_base=$env:MOZC_BAZEL_STORAGE/after-atl" build //:package --config release_build
 ```
 
 ## 共有依存関係の初期化
@@ -57,12 +58,14 @@ Anaconda を PATH から外して構築した、動作確認済みの依存関�
 
 ## 新しい worktree をセットアップしてビルド
 
-PowerShell 7 で worktree のルートから実行する。
+PowerShell 7 で worktree のルートから実行する。既に旧制御スクリプトを使っている開発機では、
+初回のみ `-InstallSlotWrapper` を付けて `D:/bz/with-slot.ps1` を更新する。WSL の既定ディストリビューションを
+使う。明示的に選ぶ場合は `-CacheDistro Debian` のように指定する。
 
 ```powershell
 .\tools\ko\setup_worktree.ps1
 Set-Location src
-bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" build //:package --config release_build
+& D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" build //:package --config release_build
 ```
 
 セットアップは `src/third_party` に共有依存関係へのジャンクションを作成し、そのシェルの
@@ -74,11 +77,20 @@ PATH から Anaconda を外す。`BAZEL_VC` が未設定なら、ATL が入っ�
 ジャンクションを作成した worktree で `update_deps.py` や `build_qt.py` を直接実行すると、
 共有依存関係に影響する。
 
-ユーザー別の `%LOCALAPPDATA%\mozc-ko\shared.bazelrc` を `--bazelrc` で読み込むと、
-`--disk_cache` と `--repository_cache` が `%LOCALAPPDATA%\mozc-ko\bazel` 以下を使う。
-1 ビルドあたりの既定値は `--jobs=4`。20 論理コアの開発機で同時に多数をビルドする場合は、
-ワーカー数に合わせてコマンド行から `--jobs` を調整する。
-Bazel の output base には worktree ごとの既定パスが割り当てられる。
+セットアップは [bazel-remote v2.6.4](https://github.com/buchgr/bazel-remote/releases/tag/v2.6.4)
+（Apache-2.0）の公開バイナリを SHA-256 で照合し、WSL 上で起動する。Windows 上の Bazel は
+`http://127.0.0.1:17691` を使う。WSL 停止後はセットアップを再実行する。
+`remote.bazelrc` は worktree ごとに独立した output base を共有 output user root の下に割り当てる。
+`--remote_download_toplevel` により、キャッシュヒット時に MSI やテストの成果物とローカル実行に
+必要な入力を取得する。テスト用の Windows runfiles は有効のまま使う。1 ビルドあたり `--jobs=4`、
+Bazel サーバーのヒープ上限は 3 GiB、ローカルアクションのスケジューリング上のメモリは 4096 MiB。
+
+同時実行は最大 3 本。新規実行時、起動枠を 1 本追加するために、空き RAM が 8 GiB、
+output root とキャッシュの各ドライブの空きが 20 GiB 必要になる。使用中の枠 1 本ごとに
+RAM 4 GiB とディスク 3 GiB を基準に加える。古いスロットスクリプトを読み込んだプロセスは
+従来の 1 枠を使用する。スロット更新後の設定を使うには、新版でコマンドを起動し直す。
+別のラッパースクリプトで Bazel を起動する場合は、設定済みシェルの
+`MOZC_BAZEL_STORAGE` を引き継ぎ、そのドライブに出力とキャッシュを置く。
 [Bazel の出力ディレクトリ](https://bazel.build/remote/output-directories)
 
 ## ディスク使用量と掃除
@@ -87,8 +99,12 @@ Bazel の output base には worktree ごとの既定パスが割り当てられ
   Phase 0 の output base (`%USERPROFILE%\_bazel_<user>\<hash>`) は約 1.9 GB。
 - 共有領域に取り込んだビルド済み依存関係は約 1.44 GiB。
   ソースから初回構築する場合は Qt ソースやダウンロードアーカイブの容量も必要。
-- 共有ディスクキャッシュの掃除は 12 GiB を目安に Bazel がアイドル時に行う。
-  リポジトリキャッシュと worktree の出力は別途容量を確保する。
+- 初回セットアップは 32 GiB 以上空いているローカルの C: または D: のうち、空きが多い方の
+  `bz/mk` を選ぶ。選択は `%LOCALAPPDATA%\mozc-ko\cache-v2.location` に保存して再利用する。
+  bazel-remote は 11 GiB で削除を始め、削除待ちのファイルを含めた 12 GiB のハード上限で
+  書き込みを拒否する。共有リポジトリキャッシュには同一ドライブのハードリンクを使う。
+  上限はアクションキャッシュに適用される。リポジトリ展開、ローカルで生成した出力、
+  必要なダウンロードには別途容量が必要になる。
 
 ```powershell
 .\tools\ko\clean_bazel_outputs.ps1         # 削除候補とサイズを表示
