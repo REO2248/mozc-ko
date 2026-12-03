@@ -38,6 +38,9 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
   COPY_IF_EDITED(emoji)
   COPY_IF_EDITED(repair)
   COPY_IF_EDITED(spacing)
+  COPY_IF_EDITED(no_space_mode)
+  COPY_IF_EDITED(no_space_keys)
+  COPY_IF_EDITED(no_space_toggle)
   COPY_IF_EDITED(learning)
   COPY_IF_EDITED(hanja_learning)
 #undef COPY_IF_EDITED

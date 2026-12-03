@@ -43,6 +43,7 @@
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
+#include "protocol/config.pb.h"
 #include "session/korean_edit.h"
 #include "session/korean_session.h"
 #include "win32/base/config_snapshot.h"
@@ -52,10 +53,6 @@
 #include "win32/base/surrogate_pair_observer.h"
 
 namespace mozc {
-namespace config {
-class KoreanConfig;
-}  // namespace config
-
 namespace win32 {
 namespace tsf {
 
@@ -148,6 +145,7 @@ struct KoreanContextState {
     ClearCommittedPrefix();
     edit.reset();
     preedit_start.reset();
+    deferred_no_space.reset();
     pending_caret.reset();
     last_caret.reset();
     session.Reset();
@@ -176,6 +174,9 @@ struct KoreanContextState {
   wil::com_ptr_nothrow<ITfComposition> composition;
   wil::com_ptr_nothrow<ITfComposition> ended_during_start;
   wil::com_ptr_nothrow<ITfRange> preedit_start;
+  // The host refused to reopen a composition after a partial commit. The
+  // remaining text belongs to the session until this caret can be composed.
+  wil::com_ptr_nothrow<ITfRange> deferred_no_space;
   wil::com_ptr_nothrow<ITfRange> last_caret;
   wil::com_ptr_nothrow<ITfRange> pending_caret;
   std::shared_ptr<KoreanEdit> edit;
@@ -213,6 +214,8 @@ class TipPrivateContext {
 
   std::shared_ptr<KoreanContextState> korean_state() const;
   bool right_alt_toggles() const;
+  config::KoreanConfig::NoSpaceKeys no_space_keys() const;
+  config::KoreanConfig::NoSpaceToggle no_space_toggle() const;
   bool right_ctrl_converts() const;
 
   const commands::Output& last_output() const;

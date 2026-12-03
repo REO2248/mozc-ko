@@ -77,6 +77,12 @@ class TipRangeUtil {
                                        ITfRange* range, TfEditCookie cookie,
                                        std::vector<InputScope>* input_scopes);
 
+  // Verify the scope of every part of a nonempty selection. Some text stores
+  // return the first scope when GetValue is called over the whole selection.
+  static HRESULT VerifySelectionInputScopes(
+      ITfRange* range, TfEditCookie cookie,
+      std::vector<InputScope>* input_scopes);
+
   static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
                                 TfEditCookie cookie);
   static bool ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,
