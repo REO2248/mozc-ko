@@ -61,6 +61,14 @@
         <translation>3ボル式 最終（세벌식 최종）</translation>
     </message>
     <message>
+        <source>두벌식 옛한글</source>
+        <translation>2ボル式 旧ハングル（두벌식 옛한글）</translation>
+    </message>
+    <message>
+        <source>세벌식 최종 옛한글</source>
+        <translation>3ボル式 最終 旧ハングル（세벌식 최종 옛한글）</translation>
+    </message>
+    <message>
         <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
         <translation>한/영 キーで韓国語と英字を切り替え、한자 キーで漢字変換を開きます。</translation>
     </message>

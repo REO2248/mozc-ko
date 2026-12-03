@@ -93,7 +93,7 @@ test { name: "strict order: no migration before a medial"
        expect: "–｜ㄱ → –｜가 → –｜각 → 각｜ㅏ" }
 test { name: "strict order: medial after a final starts a new syllable"
        keys: "m s f"
-       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → {Lㅎ,Tㄴ}｜ㅏ" }
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → ᄒᅠᅟᅠᆫ｜ㅏ" }
 test { name: "backspace inside a two-key final"
        keys: "u f w x BS"
        expect: "–｜ㄷ → –｜다 → –｜달 → –｜닭 → –｜달" }

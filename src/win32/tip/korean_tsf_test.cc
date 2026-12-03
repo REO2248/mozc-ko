@@ -773,6 +773,16 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
+  void ShiftKey(UINT vk, UINT scan) {
+    std::array<BYTE, 256> keyboard;
+    ASSERT_TRUE(::GetKeyboardState(keyboard.data()));
+    auto shifted = keyboard;
+    shifted[VK_SHIFT] |= 0x80;
+    ASSERT_TRUE(::SetKeyboardState(shifted.data()));
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(keyboard.data()); });
+    Key(vk, scan);
+  }
   std::pair<bool, bool> Shortcut(UINT vk, std::initializer_list<UINT> mods,
                                  bool repeat = false) {
     std::array<BYTE, 256> actual{};
@@ -1080,6 +1090,69 @@ TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
   Key(VK_BACK);
   EXPECT_FALSE(State().session.IsComposing());
   EXPECT_EQ(store_->text, L"가");
+}
+
+TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
+  std::wstring committed;
+  for (const auto layout : {config::KoreanConfig::DUBEOLSIK_OLD,
+                            config::KoreanConfig::SEBEOLSIK_OLD}) {
+    SCOPED_TRACE(layout);
+    config::Config settings;
+    config::ConfigHandler::GetDefaultConfig(&settings);
+    auto* korean = settings.mutable_korean_config();
+    korean->set_layout(layout);
+    korean->set_completion(false);
+    ASSERT_TRUE(config::ConfigHandler::SetConfig(settings));
+    config::ConfigHandler::Reload();
+    ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+        config::ConfigHandler::GetSharedConfig()->korean_config()));
+
+    const bool two = layout == config::KoreanConfig::DUBEOLSIK_OLD;
+    if (two) {
+      Key('Q', 0x10);
+      Key('T', 0x14);
+      Key('R', 0x13);
+      ShiftKey('K', 0x25);
+    } else {
+      Key(VK_OEM_1, 0x27);
+      Key('N', 0x31);
+      Key('K', 0x25);
+      ShiftKey(VK_OEM_2, 0x35);
+    }
+    ASSERT_EQ(store_->text, committed + L"\u1122\u119E");
+    // Scan 0x1A is [ on US and @ on JIS. Both reach the same old-Hangul key.
+    ShiftKey(two ? VK_OEM_4 : VK_OEM_3, 0x1a);
+    ASSERT_EQ(store_->text, committed + L"\u1122\u119E\u302E");
+    Key(VK_BACK);
+    ASSERT_EQ(store_->text, committed + L"\u1122\u119E");
+    ShiftKey(VK_OEM_6, 0x1b);
+    ShiftKey(VK_OEM_3, 0x29);
+    committed += L"\u1122\u119E\u302F";
+    ASSERT_EQ(store_->text, committed);
+    EXPECT_FALSE(State().session.IsComposing());
+
+    Key(VK_OEM_4, 0x1a);
+    EXPECT_EQ(State().session.Preedit(), "ᅟᅠ");
+    ShiftKey(VK_OEM_4, 0x1a);
+    EXPECT_EQ(State().session.Preedit(), "ᅟᅠ");
+    Key(VK_RETURN);
+    EXPECT_EQ(store_->text, committed);
+    EXPECT_FALSE(State().session.IsComposing());
+
+    if (two) {
+      Key('R', 0x13);
+      Key(VK_OEM_6, 0x1b);
+      Key('R', 0x13);
+    } else {
+      Key('K', 0x25);
+      Key('X', 0x2d);
+    }
+    ASSERT_EQ(store_->text, committed + L"\u1100\u1160\u11A8");
+    Key(VK_RETURN);
+    committed += L"\u1100\u1160\u115F\u1160\u11A8";
+    EXPECT_EQ(store_->text, committed);
+    EXPECT_FALSE(State().session.IsComposing());
+  }
 }
 
 TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {

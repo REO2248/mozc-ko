@@ -53,10 +53,14 @@ namespace mozc::hangul {
 namespace {
 
 #include "hangul/data/automaton_dubeolsik.inc"
+#include "hangul/data/automaton_dubeolsik_old.inc"
 #include "hangul/data/automaton_sebeolsik.inc"
+#include "hangul/data/automaton_sebeolsik_old.inc"
 #include "hangul/data/keymap_dubeolsik.inc"
+#include "hangul/data/keymap_dubeolsik_old.inc"
 #include "hangul/data/keymap_sebeolsik_390.inc"
 #include "hangul/data/keymap_sebeolsik_final.inc"
+#include "hangul/data/keymap_sebeolsik_old.inc"
 
 struct Builtin {
   DataKind kind;
@@ -67,8 +71,12 @@ constexpr Builtin kBuiltins[] = {
     {DataKind::kKeymap, "dubeolsik", kKeymapDubeolsik},
     {DataKind::kKeymap, "sebeolsik-390", kKeymapSebeolsik390},
     {DataKind::kKeymap, "sebeolsik-final", kKeymapSebeolsikFinal},
+    {DataKind::kKeymap, "dubeolsik-old", kKeymapDubeolsikOld},
+    {DataKind::kKeymap, "sebeolsik-old", kKeymapSebeolsikOld},
     {DataKind::kAutomaton, "dubeolsik", kAutomatonDubeolsik},
     {DataKind::kAutomaton, "sebeolsik", kAutomatonSebeolsik},
+    {DataKind::kAutomaton, "dubeolsik-old", kAutomatonDubeolsikOld},
+    {DataKind::kAutomaton, "sebeolsik-old", kAutomatonSebeolsikOld},
 };
 
 std::string_view KindName(DataKind kind) {
@@ -121,9 +129,9 @@ absl::StatusOr<KeyOutput> CompileOutput(std::string_view when,
   }
   if (text != nullptr) {
     const auto chars = DecodeUtf8(*text);
-    if (!chars.has_value() || chars->empty()) {
+    if (!chars.has_value()) {
       return absl::InvalidArgumentError(
-          absl::StrCat(where, ": text must be non-empty UTF-8"));
+          absl::StrCat(where, ": text must be UTF-8"));
     }
     out.is_text = true;
     out.text = *text;

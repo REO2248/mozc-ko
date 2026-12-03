@@ -99,6 +99,16 @@ std::string Engine::Render(const Syllable& s, bool committing) const {
   const char32_t l = s.slot[kL].value();
   const char32_t v = s.slot[kV].value();
   const char32_t t = s.slot[kT].value();
+  const bool has_initial = l != 0 && l != kLFiller;
+  const bool has_medial = v != 0 && v != kVFiller;
+  if (committing && !has_medial) {
+    // KS X 1026-1 §§4.6, 5.1: flush L+T as two role-preserving
+    // standalone letters. Keep L+Vf+T in preedit for FILL and undo.
+    if (has_initial && t != 0) {
+      return ToUtf8(std::u32string{l, kVFiller, kLFiller, kVFiller, t});
+    }
+    if (!has_initial && t == 0) return "";
+  }
   const int filled = (l != 0) + (v != 0) + (t != 0);
   if (filled == 0) return "";
   std::u32string out;
@@ -168,6 +178,8 @@ void Engine::StartNew(Role role, char32_t jamo, char32_t alt, KeyOrigin origin,
   *commit += Render(cur_, true);
   cur_ = Syllable();
   TryPlace(&cur_, role, jamo, alt, origin);  // always fits an empty syllable
+  history_.clear();
+  history_.emplace_back();  // Undo the new syllable, even after a silent flush.
 }
 
 bool Engine::TryNonChoseongCombine(const JamoSpec& spec, KeyOrigin origin) {
@@ -209,6 +221,7 @@ bool Engine::TryMoveFinal(char32_t vowel, KeyOrigin origin,
   cur_ = Syllable();
   TryPlace(&cur_, Role::kL, move, 0, last.origin);
   TryPlace(&cur_, Role::kV, vowel, 0, origin);
+  RebuildHistory();
   return true;
 }
 
@@ -288,8 +301,15 @@ Result Engine::ProcessKey(const KeyStroke& key) {
   }
   const bool history_full = history_.size() >= kMaxSyllableStrokes;
   if (out->tone_mark != 0) {
-    if (cur_.empty()) {
+    const char32_t l = cur_.slot[kL].value();
+    const char32_t v = cur_.slot[kV].value();
+    const bool has_initial_or_final =
+        (l != 0 && l != kLFiller) || cur_.slot[kT].value() != 0;
+    // KS X 1026-1 §5.4 attaches bangjeom to a syllable block. A
+    // standalone letter (§5.1) or a filler alone has no syllable tone.
+    if (v == 0 || v == kVFiller || !has_initial_or_final) {
       result.consumed = false;
+      result.preedit = Preedit();
       return result;
     }
     if (!history_full) history_.push_back(cur_);
@@ -309,13 +329,8 @@ Result Engine::ProcessKey(const KeyStroke& key) {
   if (cur_.tone_mark != 0 || history_full) {
     result = Flush();
   }
-  const Syllable before = cur_;
+  history_.push_back(cur_);
   ApplyJamo(out->jamo, origin, &result.commit);
-  if (result.commit.empty()) {
-    history_.push_back(before);
-  } else {
-    RebuildHistory();
-  }
   result.preedit = Preedit();
   return result;
 }

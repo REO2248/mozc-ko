@@ -28,7 +28,7 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 
 | `HKCU\Software\mozc-ko` の値名 | 値 |
 | --- | --- |
-| `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종 |
+| `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종、`3` 두벌식 옛한글、`4` 세벌식 최종 옛한글。[旧ハングルのキー表](old-hangul.md) |
 | `RightAltToggles` | `1` 有効、`0` 無効 |
 | `RightCtrlConverts` | `1` 右 Ctrl で漢字変換（既定）、`0` 無効 |
 
