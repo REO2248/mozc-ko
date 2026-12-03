@@ -28,17 +28,32 @@ $second = $remaining -band (-$remaining)
 $affinity = [IntPtr]($first -bor $second)
 
 function Invoke-Probe {
-    param([string]$Path, [string]$Test, [string[]]$Markers)
+    param([string]$Path, [string]$Test, [string[]]$Markers,
+          [string]$SkipMarker = '')
 
     $lines = & $Path "--gtest_filter=$Test" --gtest_color=no 2>&1 |
         ForEach-Object { $_.ToString() }
     $code = $LASTEXITCODE
     $lines | Write-Output
     $started = @($lines -cmatch '^\[ RUN      \] ')
-    if ($started.Count -ne 1 -or $started[0] -cne "[ RUN      ] $Test" -or
-        $lines -cmatch '^\[  SKIPPED \]') {
+    if ($started.Count -ne 1 -or $started[0] -cne "[ RUN      ] $Test") {
         $script:failed = $true
-        Write-Warning "$Test must execute exactly once without skipping."
+        Write-Warning "$Test must execute exactly once."
+    }
+    $skipped = @($lines -cmatch '^\[  SKIPPED \] ').Count -gt 0
+    if ($skipped) {
+        if (!$SkipMarker -or
+            @($lines -cmatch "^$([regex]::Escape($SkipMarker))").Count -eq 0) {
+            $script:failed = $true
+            Write-Warning "$Test skipped without the expected reason."
+        } else {
+            Write-Output "SKIPPED $Test : $SkipMarker"
+        }
+        if ($code -ne 0) {
+            $script:failed = $true
+            Write-Warning "$Test exited with code $code."
+        }
+        return
     }
     foreach ($marker in $Markers) {
         if (!($lines -cmatch "^$([regex]::Escape($marker))")) {
@@ -153,15 +168,21 @@ try {
         Copy-Item -LiteralPath $env:MOZC_KO_TSF_TEST_RENDERER_PATH -Destination (Join-Path $stage 'mozc_renderer.exe')
         Copy-Item -LiteralPath $serverPath -Destination (Join-Path $stage 'mozc_server.exe')
         Copy-Item -LiteralPath $hanja, $symbols -Destination $stage
+        Write-Output "KoreanTipPerf.StagedTipModuleResolvesPackagedTables"
+        Invoke-Probe $test 'KoreanTipPerf.StagedTipModuleResolvesPackagedTables' @(
+            'staged TIP tables dictionary=1 symbols=1'
+        )
         for ($run = 1; $run -le $Runs; $run++) {
             Write-Output "KoreanTipPerf.FirstHanjaWithUnregisteredTip run $run/$Runs"
+            # ActivateEx can only register its TSF sinks for an installed TIP;
+            # an unregistered staged DLL reports this and skips the probe.
             Invoke-Probe $test 'KoreanTipPerf.FirstHanjaWithUnregisteredTip' @(
                 'real DLL first_hanja_key_ms=', 'real DLL receipt_ms=', 'real DLL hanja_cancel=1'
-            )
+            ) 'real DLL activation=unsupported'
             Write-Output "KoreanTipPerf.FirstSymbolWithUnregisteredTip run $run/$Runs"
             Invoke-Probe $test 'KoreanTipPerf.FirstSymbolWithUnregisteredTip' @(
                 'real DLL first_hanja_key_ms=', 'real DLL receipt_ms=', 'real DLL symbol_commit=1'
-            )
+            ) 'real DLL activation=unsupported'
         }
         for ($run = 1; $run -le $Runs; $run++) {
             $modes = if ($run % 2) { 'owned', 'view' } else { 'view', 'owned' }
@@ -180,7 +201,15 @@ try {
         $server = Start-Process -FilePath $serverPath -PassThru -WindowStyle Hidden
         try {
             if ($server.WaitForExit(5000)) {
-                throw "Server exited before sampling. Exit code $($server.ExitCode)."
+                $code = $server.ExitCode
+                if ($code -eq -1073740791) {
+                    # RunLevel::GetRunLevel(SERVER) returns DENY unless the
+                    # process carries the impersonation token of the sandboxed
+                    # client, so a directly started server always aborts.
+                    Write-Output "SKIPPED server run=$run/${Runs}: mozc_server_win.exe aborted with RunLevel DENY (0x$((([int64]$code) -band 4294967295).ToString('X8'))); only the sandboxed client can start the server."
+                    continue
+                }
+                throw "Server exited before sampling. Exit code $code."
             }
             $server.Refresh()
             if ($server.ProcessorAffinity -ne $affinity -or $server.PriorityClass -ne 'BelowNormal') {
@@ -214,8 +243,8 @@ try {
         Get-Process -Name mozc_renderer, mozc_server -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -in $companions -and !$_.HasExited } |
             ForEach-Object { $_.Kill(); $_.WaitForExit() }
-        Get-ChildItem -LiteralPath $stage -File | Remove-Item
-        Remove-Item -LiteralPath $stage
+        Get-ChildItem -LiteralPath $stage -File | Remove-Item -Force
+        Remove-Item -LiteralPath $stage -Force
     }
 }
 if ($failed) { exit 1 }

@@ -330,7 +330,7 @@ std::string GetMozcInstallDirFromRegistry() {
 }  // namespace
 
 void SystemUtil::SetWindowsTipModule(void* module) {
-  tip_module.store(static_cast<HMODULE>(module), std::memory_order_relaxed);
+  tip_module.store(static_cast<HMODULE>(module), std::memory_order_release);
 }
 #endif  // _WIN32
 
@@ -340,7 +340,7 @@ std::string SystemUtil::GetServerDirectory() {
   }
 
 #ifdef _WIN32
-  if (const HMODULE module = tip_module.load(std::memory_order_relaxed)) {
+  if (const HMODULE module = tip_module.load(std::memory_order_acquire)) {
     static const std::string tip_directory = GetTipDirectory(module);
     if (!tip_directory.empty()) return tip_directory;
   }

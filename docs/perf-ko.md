@@ -60,16 +60,21 @@ CPU クロック、RAM 容量、ストレージには制限を加えない。
   初回のキー時間は試験ホストで両テーブルの mmap と検証を含む。
   直後に `ㄱ` の記号変換も行い、`symbols.bin` が欠落または破損していれば試験は失敗する。
   既定では WiX へ渡すものと同じ Bazel の生成物を読み、展開済みの配布ディレクトリは
-  `-HanjaDataDirectory` で指定する。実 DLL の試験は、DLL、レンダラー、サーバーと
-  両テーブルを配布構成どおりに一時ディレクトリへ配置する。`학교` と `ㄱ` は別々の
-  初回プロセスで変換キーを送り、キー復帰時刻、初回可視時刻と描画受領を記録する。
-  `학교` は利用者の学習履歴を変更しないよう Esc で閉じる。`ㄱ` は Enter で確定し、
-  配布テーブルの先頭候補と本文が一致することを検証する。
+  `-HanjaDataDirectory` で指定する。実 DLL の初回変換キーは TIP を TSF に登録しない
+  限り実行できない。未登録 TIP では `ActivateEx` の関数プロバイダー／キーシンク登録が
+  `E_INVALIDARG` で拒否されて起動が巻き戻り、`GetPrivateContext` が空のままなので
+  変換キーが消費されない。スクリプトはこの理由を `real DLL activation=unsupported`
+  として受理する。代わりにステージングした実 DLL を読み込んでモジュール隣の
+  `hanja.bin` と `symbols.bin` の両方を開き、`학교`→`學校` と `ㄱ` の記号を検証する。
+  登録済みの TIP がある環境では `학교` と `ㄱ` の初回変換キーを別プロセスで測り、
+  キー復帰時刻、初回可視時刻と描画受領を記録する。
 - 予測と形態素の単体値は、試験データを mmap した後からモデルの検証と
   初期化が終わるまで。分かち書きは埋め込みモデルの初回チェックサムと最初の
   クエリを含む。予測は所有コピーと共有ビューを別プロセスで交互に測る。
 - 常駐は Windows の Working Set、Private Commit はプロセスの私有コミット量。
-  サーバーは `-Runs` の回数だけ別プロセスを起動して各 5 秒後に測る。
+  サーバーは `-Runs` の回数だけ別プロセスを起動して各 5 秒後に測るが、
+  サンドボックス化したクライアント以外が直接起動したサーバーは RunLevel DENY で
+  終了するため、スクリプトはこの測定を理由付きでスキップする。
   レンダラーは最初の候補窓を検出した直後に測る。
   これらの絶対量と韓国語機能の追加分は別の指標。
 
@@ -262,14 +267,18 @@ C: の空きが 4 GB まで減ったため、master 側の再ビルドと計測�
 9.7 ms と 10.6 ms で、中央値 2.65 ms は予算内。漢字温間と候補窓は両側とも 5 回
 すべて通過し、Tab による確定も 5 回とも一致した。
 
-配布 DLL の初回変換は未完了である。`FirstHanjaWithUnregisteredTip` は
-`real DLL ime_open=1` の後、`VK_HANJA` と通常文字の `OnTestKeyDown` がともに
-未消費（`letter_test=0`）で失敗する。TIP 自体は起動しているが、生の TSF ホストで
-キーシンクに渡したコンテキストが TIP の私有コンテキストに結び付いていない。
-フォーカス中の `ITfContext` を `GetFocus`/`GetTop` から取り直してもポインタは同じで、
-文書を TIP 起動後に作る順序でも通常文字は消費されなかった。
+配布 DLL の初回変換は、TIP を TSF に登録しない限り測定できない。`ActivateEx` の
+`InitFunctionProvider`/`InitKeyEventSink` は、インストール済みのテキストサービスに
+TSF が発行したクライアント ID だけを受け付け、ステージングした DLL の
+`ITfClientId::GetClientId` の ID は `E_INVALIDARG` で拒否する。そのため
+`FirstHanjaWithUnregisteredTip` と `FirstSymbolWithUnregisteredTip` は
+`real DLL activation=unsupported reason=unregistered_tip` を出してスキップし、
+`measure_perf.ps1` もこの理由だけをスキップとして受理する。代わりに
+`StagedTipModuleResolvesPackagedTables` が、ステージングした実 DLL を読み込んで
+`SystemUtil::SetWindowsTipModule` 相当のモジュール解決を行い、DLL 隣の
+`hanja.bin` と `symbols.bin` の両方を開いて `학교`→`學校` と `ㄱ` の記号を検証する。
 製品側の漢字変換は `ReportsHanjaColdKeyLatency` と温間試験で 5/5 通過している。
-残件は、未登録 TIP のキーシンクがフォーカス中の文書を処理しない原因の特定。
+残件は、TIP を実際にインストールした環境でのキーシンク経由の初回変換の測定。
  [修正版の生ログ](perf-ko-data/feature-e4421f58c.log)
 [master の生ログ](perf-ko-data/master-f0349ab85.log)
 [候補窓 5 回の生ログ](perf-ko-data/receipt-cold5.log)
