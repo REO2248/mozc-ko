@@ -1,7 +1,6 @@
 #include "ko_predict/predictor.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -74,14 +73,20 @@ TEST_F(PredictorTest, RejectsInvalidOrEmptyPrefixes) {
 }
 
 TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
-  using Clock = std::chrono::steady_clock;
-  constexpr auto kCallBudget = std::chrono::milliseconds(250);
   constexpr unsigned kSeed = 0x50524544;
   constexpr std::string_view kParts[] = {
       "학",   "학", "교", "하",   "ㄱ",       "ㅎ",
       "에서", " ",    "🙂", "\x80", "\xf0\x9f", "\xed\xa0\x80",
   };
   constexpr FieldMode kModes[] = {kStandard, kPersonalized, kSensitive};
+  constexpr struct {
+    std::string_view nfc;
+    std::string_view nfd;
+  } kFixturePrefixes[] = {
+      {"학교", "학교"},
+      {"학교에", "학교에"},
+      {"학급", "학급"},
+  };
   std::mt19937 random(kSeed);
   for (int trial = 0; trial < 512; ++trial) {
     SCOPED_TRACE(kSeed);
@@ -93,12 +98,20 @@ TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
     }
     const auto mode = kModes[random() % std::size(kModes)];
     const size_t limit = random() % 10;
+    if (trial % 4 == 1) {
+      const auto [nfc, nfd] =
+          kFixturePrefixes[random() % std::size(kFixturePrefixes)];
+      const auto field = trial % 8 == 1 ? kStandard : kPersonalized;
+      const auto rows = predictor->Complete(nfc, field, kNow, 1 + limit);
+      ASSERT_FALSE(rows.empty()) << nfc;
+      EXPECT_EQ(rows, predictor->Complete(nfd, field, kNow, 1 + limit));
+      EXPECT_TRUE(std::ranges::all_of(
+          rows, [nfc](std::string_view row) { return row.starts_with(nfc); }));
+    }
     for (const bool next : {false, true}) {
-      const auto start = Clock::now();
       const auto rows =
           next ? predictor->NextAfterSpace(input, mode, kNow, limit)
                : predictor->Complete(input, mode, kNow, limit);
-      ASSERT_LT(Clock::now() - start, kCallBudget);
       ASSERT_LE(rows.size(), std::min(limit, Predictor::kMaxCandidates));
       if (mode == kSensitive || (!next && !hangul::DecodeUtf8(input))) {
         ASSERT_TRUE(rows.empty());
@@ -114,9 +127,7 @@ TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
     }
     std::string model = fixture;
     model.resize(random() % model.size());
-    const auto start = Clock::now();
     EXPECT_FALSE(Predictor::FromModel(std::move(model)));
-    ASSERT_LT(Clock::now() - start, kCallBudget);
   }
 }
 

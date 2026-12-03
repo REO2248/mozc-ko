@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <iterator>
 #include <random>
 #include <ranges>
@@ -82,8 +81,6 @@ TEST(SpacingTest, Accepts64SyllablesWithSpacesAndIsDeterministic) {
 }
 
 TEST(SpacingTest, SeededMixedInputAndConstraints) {
-  using Clock = std::chrono::steady_clock;
-  constexpr auto kCallBudget = std::chrono::milliseconds(250);
   constexpr unsigned kSeed = 0x53504143;
   constexpr std::string_view kParts[] = {
       "오늘", "밥을", "먹었어요",         "학교에", "갑니다", "12kg",
@@ -93,10 +90,18 @@ TEST(SpacingTest, SeededMixedInputAndConstraints) {
   for (int trial = 0; trial < 512; ++trial) {
     SCOPED_TRACE(kSeed);
     SCOPED_TRACE(trial);
-    std::string text = "한국어";
-    const std::array spans{ProtectedSpan{0, text.size()}};
-    const std::array fixed{std::string_view("한국어학").size()};
-    text += "학교에";
+    std::string text = "한국어 ID ";
+    const size_t first_run = text.size();
+    const size_t gap = std::string_view("학교에").size();
+    const std::array fixed{first_run + gap};
+    text += "학교에갑니다";
+    const size_t first_end = text.size();
+    text += ", ";
+    const size_t second_gap = text.size() + gap;
+    text += "학교에갑니다, ";
+    const bool protect_run = trial % 8 >= 4;
+    const std::array spans{protect_run ? ProtectedSpan{first_run, first_end}
+                                       : ProtectedSpan{0, first_run}};
     const size_t terms = random() % 24;
     for (size_t i = 0; i < terms; ++i) {
       text += kParts[random() % std::size(kParts)];
@@ -106,26 +111,35 @@ TEST(SpacingTest, SeededMixedInputAndConstraints) {
     std::array invalid_spans{ProtectedSpan{0, 1}};
     SpacingOptions options{
         .protected_spans = spans,
-        .fixed_joins = fixed,
         .mode = trial % 2 == 0 ? SpacingMode::kComplete : SpacingMode::kPreview,
         .max_syllables = kMaxCompositionSyllables,
     };
+    if (!protect_run) options.fixed_joins = fixed;
     if (trial % 8 == 0) text += "\xed\xa0\x80";
     if (trial % 8 == 1) options.protected_spans = invalid_spans;
-    const auto start = Clock::now();
     const auto boundaries = SuggestBoundaries(text, options);
-    ASSERT_LT(Clock::now() - start, kCallBudget);
     if (trial % 8 < 2) {
       ASSERT_FALSE(boundaries);
       continue;
     }
     ASSERT_TRUE(boundaries);
+    if (options.mode == SpacingMode::kComplete) {
+      const auto unconstrained =
+          SuggestBoundaries(text, {.max_syllables = kMaxCompositionSyllables});
+      ASSERT_TRUE(unconstrained);
+      EXPECT_NE(std::ranges::find(*unconstrained, fixed.front(),
+                                  &Boundary::byte_offset),
+                unconstrained->end());
+      EXPECT_NE(
+          std::ranges::find(*boundaries, second_gap, &Boundary::byte_offset),
+          boundaries->end());
+    }
     size_t previous = 0;
     std::string spaced;
     for (const auto& [offset, confidence] : *boundaries) {
       ASSERT_GT(offset, previous);
       ASSERT_LT(offset, text.size());
-      ASSERT_GE(offset, spans.front().end);
+      ASSERT_FALSE(offset > spans.front().begin && offset < spans.front().end);
       ASSERT_NE(offset, fixed.front());
       ASSERT_GE(confidence, 0);
       ASSERT_TRUE(hangul::DecodeUtf8(

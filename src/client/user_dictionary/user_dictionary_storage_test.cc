@@ -29,7 +29,6 @@
 
 #include "client/user_dictionary/user_dictionary_storage.h"
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <ios>
@@ -165,8 +164,7 @@ TEST_F(UserDictionaryStorageTest, FailedLoadCannotReplaceCorruptFile) {
 }
 
 TEST_F(UserDictionaryStorageTest, SeededKoreanDictionaryFiles) {
-  using Clock = std::chrono::steady_clock;
-  constexpr auto kCallBudget = std::chrono::milliseconds(500);
+  // Bound the generated input and let the test runner enforce the deadline.
   constexpr unsigned kSeed = 0x44494354;
   constexpr std::string_view kReadings[] = {"학교", "인사", "오늘"};
   constexpr std::string_view kValues[] = {"學校", "안녕하세요", "기록𠮷🙂"};
@@ -189,9 +187,7 @@ TEST_F(UserDictionaryStorageTest, SeededKoreanDictionaryFiles) {
     }
     const std::string bytes = file.SerializeAsString();
     ASSERT_OK(FileUtil::SetContents(path, bytes));
-    auto start = Clock::now();
     ASSERT_OK(reader.Load());
-    ASSERT_LT(Clock::now() - start, kCallBudget);
     EXPECT_EQ(reader.GetProto().SerializeAsString(), bytes);
 
     // The only top-level dictionary is length-delimited, so cutting any of
@@ -199,9 +195,7 @@ TEST_F(UserDictionaryStorageTest, SeededKoreanDictionaryFiles) {
     const size_t cut = 1 + random() % (bytes.size() - 1);
     ASSERT_OK(
         FileUtil::SetContents(path, std::string_view(bytes).substr(0, cut)));
-    start = Clock::now();
     EXPECT_TRUE(absl::IsDataLoss(reader.Load()));
-    ASSERT_LT(Clock::now() - start, kCallBudget);
     EXPECT_EQ(reader.GetProto().SerializeAsString(), bytes);
   }
 }

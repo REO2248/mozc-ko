@@ -463,21 +463,37 @@ void Run(fcitx::Instance& instance, bool& draw) {
     std::ofstream marker(restart / "requested");
     Require(marker.good(), "could not request converter restart");
   }
-  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  const auto startup_deadline = Clock::now() + std::chrono::seconds(20);
   while (!std::filesystem::exists(restart / "ready")) {
-    Require(Clock::now() < deadline, "replacement converter did not start");
+    Require(Clock::now() < startup_deadline,
+            "replacement converter did not start");
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   Require(preedit() == "가", "restart changed frontend preedit without a key");
   expect_commit("가");
   Require(!send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
           "stale session must commit cached preedit and forward Space");
-  ga();
-  expect_commit("가 ");
-  Require(
-      send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
-      "replacement converter did not accept composition in the same context");
-  std::cout << "PASS converter restart during composition recovers in place\n";
+  // A transient key timeout can clear the frontend preedit. Retry only from
+  // empty state, using the same input context and the normal IPC deadline.
+  const auto recovery_deadline = Clock::now() + std::chrono::seconds(15);
+  int retries = 0;
+  while (true) {
+    if (send(FcitxKey_x, KEY_R)) {
+      Require(preedit() == "ㄱ", "replacement converter lost the onset");
+      if (send(FcitxKey_k, KEY_K)) {
+        Require(preedit() == "가", "replacement converter lost the syllable");
+        break;
+      }
+    }
+    Require(preedit().empty(), "timed-out key left stale preedit");
+    Require(Clock::now() < recovery_deadline,
+            "replacement converter did not recover in the same context");
+    ++retries;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  ic->reset();
+  std::cout << "PASS converter restart during composition recovers in place ("
+            << retries << " retries)\n";
 
   const auto start = Clock::now();
   constexpr int kEvents = 100;

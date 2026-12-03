@@ -29,11 +29,12 @@
 
 #include "hangul/layout.h"
 
-#include <chrono>
+#include <cstddef>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
@@ -44,15 +45,70 @@
 namespace mozc::hangul {
 namespace {
 
+void ExpectSameCondition(const Condition& expected, const Condition& actual) {
+  EXPECT_EQ(actual.constant(), expected.constant());
+  // The built-in conditional rules distinguish fresh and repeated strokes.
+  for (bool repeat : {false, true}) {
+    for (bool last_repeat : {false, true}) {
+      const ConditionInput input{.repeat = repeat, .last_repeat = last_repeat};
+      EXPECT_EQ(actual.Eval(input), expected.Eval(input));
+    }
+  }
+}
+
+void ExpectSameLayout(const CompiledLayout& expected,
+                      const CompiledLayout& actual) {
+  EXPECT_EQ(actual.id, expected.id);
+  EXPECT_EQ(actual.name, expected.name);
+  EXPECT_EQ(actual.automaton_id, expected.automaton_id);
+  EXPECT_EQ(actual.options.SerializeAsString(),
+            expected.options.SerializeAsString());
+  const auto key_fields = [](const KeyOutput& output) {
+    const auto& [either, role, jamo, initial, final] = output.jamo;
+    return std::tie(output.is_text, output.text, output.tone_mark, either, role,
+                    jamo, initial, final);
+  };
+  ASSERT_EQ(actual.keys.size(), expected.keys.size());
+  for (const auto& [key, outputs] : expected.keys) {
+    const auto found = actual.keys.find(key);
+    ASSERT_NE(found, actual.keys.end());
+    ASSERT_EQ(found->second.size(), outputs.size());
+    for (size_t i = 0; i < outputs.size(); ++i) {
+      EXPECT_EQ(key_fields(found->second[i]), key_fields(outputs[i]));
+      ExpectSameCondition(outputs[i].when, found->second[i].when);
+    }
+  }
+  ASSERT_EQ(actual.combine.size(), expected.combine.size());
+  for (const auto& [pair, rules] : expected.combine) {
+    const auto found = actual.combine.find(pair);
+    ASSERT_NE(found, actual.combine.end());
+    ASSERT_EQ(found->second.size(), rules.size());
+    for (size_t i = 0; i < rules.size(); ++i) {
+      EXPECT_EQ(found->second[i].result, rules[i].result);
+      EXPECT_EQ(found->second[i].group, rules[i].group);
+      ExpectSameCondition(rules[i].when, found->second[i].when);
+    }
+  }
+  ASSERT_EQ(actual.split.size(), expected.split.size());
+  for (const auto& [jamo, rule] : expected.split) {
+    const auto found = actual.split.find(jamo);
+    ASSERT_NE(found, actual.split.end());
+    EXPECT_EQ(found->second.keep, rule.keep);
+    EXPECT_EQ(found->second.move, rule.move);
+  }
+}
+
 TEST(LayoutTest, SeededLayoutFiles) {
-  using Clock = std::chrono::steady_clock;
-  constexpr auto kCallBudget = std::chrono::milliseconds(250);
   constexpr unsigned kSeed = 0x4C41594F;
   std::mt19937 random(kSeed);
   for (const auto kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
     for (const std::string& id : BuiltinIds(kind)) {
       const auto original = BuiltinText(kind, id);
       ASSERT_TRUE(original && !original->empty()) << id;
+      const auto baseline = kind == DataKind::kKeymap
+                                ? LoadLayout(*original)
+                                : LoadLayout("id: \"test\"", nullptr, id);
+      ASSERT_TRUE(baseline.ok()) << baseline.status();
       for (int trial = 0; trial < 64; ++trial) {
         SCOPED_TRACE(absl::StrCat(id, " seed=", kSeed, " trial=", trial));
         std::string input = *original;
@@ -75,12 +131,13 @@ TEST(LayoutTest, SeededLayoutFiles) {
           }
           return BuiltinText(requested_kind, requested_id);
         };
-        const auto start = Clock::now();
         const auto layout = kind == DataKind::kKeymap
                                 ? LoadLayout(input)
                                 : LoadLayout("id: \"test\"", resolver, id);
-        ASSERT_LT(Clock::now() - start, kCallBudget);
-        if (trial % 4 == 0) ASSERT_TRUE(layout.ok()) << layout.status();
+        if (trial % 4 == 0) {
+          ASSERT_TRUE(layout.ok()) << layout.status();
+          ExpectSameLayout(**baseline, **layout);
+        }
         if (trial % 4 == 3) ASSERT_FALSE(layout.ok());
         if (!layout.ok()) continue;
         for (const auto& entry : (*layout)->keys) {

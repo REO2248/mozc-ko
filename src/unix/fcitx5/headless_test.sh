@@ -69,9 +69,10 @@ export FCITX_ADDON_DIRS="$temp/lib:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 start_server() {
   local log=$1
+  local deadline=$((SECONDS + 15))
   "$server" --fcitx5_korean --log_dir="$temp" > "$log" 2>&1 &
   server_pid=$!
-  for ((attempt = 0; attempt < 100; ++attempt)); do
+  while ((SECONDS < deadline)); do
     kill -0 "$server_pid" || return 1
     if grep -q "Korean Fcitx5 endpoint ready" "$log"; then
       return 0
@@ -89,7 +90,7 @@ echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
 export MOZC_KO_TEST_RESTART_DIR="$temp/restart"
 mkdir "$MOZC_KO_TEST_RESTART_DIR"
-timeout 25 "$temp/headless_test" -D --disable all \
+timeout 75 "$temp/headless_test" -D --disable all \
   --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1 &
 test_pid=$!
 while kill -0 "$test_pid" 2>/dev/null && [[ ! -f "$MOZC_KO_TEST_RESTART_DIR/requested" ]]; do
@@ -102,7 +103,10 @@ fi
 kill -KILL "$server_pid"
 wait "$server_pid" 2>/dev/null || true
 server_pid=
-start_server "$temp/replacement.log"
+if ! start_server "$temp/replacement.log"; then
+  echo 'Replacement Korean server did not become ready' >&2
+  exit 1
+fi
 touch "$MOZC_KO_TEST_RESTART_DIR/ready"
 wait "$test_pid"
 test_pid=

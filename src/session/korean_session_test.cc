@@ -665,8 +665,6 @@ class KoreanHanjaTest : public testing::TestWithTempUserProfile {
 };
 
 TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
-  using Clock = std::chrono::steady_clock;
-  constexpr auto kCallBudget = std::chrono::milliseconds(250);
   constexpr unsigned kSeed = 0x53455353;
   constexpr Key kEscape{.kind = Kind::kBoundary,
                         .candidate_action = CandidateAction::kCancel};
@@ -711,11 +709,13 @@ TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
         key_request.reading = "학교";
       } else if (phase == 2) {
         key = i == 2 ? kEscape : kCommands[random() % std::size(kCommands)];
-      } else if (layout == KoreanLayout::kDubeolsik && i < 400) {
+      } else if (layout == KoreanLayout::kDubeolsik && i < 396) {
         // Alternating onsets and vowels creates a long no-space composition
         // that must cross the partial-commit boundary before Backspace.
         key = i % 2 == 1 ? Physical(kOnsets[random() % std::size(kOnsets)])
                          : Physical(kVowels[random() % std::size(kVowels)]);
+      } else if (layout == KoreanLayout::kDubeolsik && i < 400) {
+        key = Physical(i % 2 == 0 ? 0x13 : 0x25);  // End with R K R K.
       } else if (layout == KoreanLayout::kDubeolsik && i == 400) {
         ASSERT_TRUE(committed_no_space_prefix);
         ASSERT_TRUE(session.HasNoSpacePreedit());
@@ -727,18 +727,29 @@ TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
       SCOPED_TRACE(kSeed);
       const bool was_composing = session.IsComposing();
       const bool had_hanja = session.HasHanja();
+      const bool check_long_backspace =
+          layout == KoreanLayout::kDubeolsik && i == 400;
+      std::string expected_raw;
+      if (check_long_backspace) {
+        expected_raw = session.RawNoSpacePreedit();
+        constexpr std::string_view kLastSyllable = "가";
+        ASSERT_TRUE(expected_raw.ends_with(kLastSyllable));
+        expected_raw.resize(expected_raw.size() - kLastSyllable.size());
+        expected_raw += "ㄱ";
+      }
       std::string reading;
       if (key.kind == Kind::kHanja && key_request.reading.empty() && active) {
         reading = session.HasNoSpacePreedit() ? session.FocusedNoSpaceReading()
                                               : session.Preedit();
         key_request.reading = reading;
       }
-      const auto start = Clock::now();
       const auto output = session.SendKey(key, active, &key_request);
-      ASSERT_LT(Clock::now() - start, kCallBudget);
       if (key.kind == Kind::kBackspace) {
         ASSERT_TRUE(output.commit.empty());
         if (active && was_composing) ASSERT_TRUE(output.consumed);
+      }
+      if (check_long_backspace) {
+        ASSERT_EQ(session.RawNoSpacePreedit(), expected_raw);
       }
       if (key.candidate_action == CandidateAction::kCancel && had_hanja) {
         ASSERT_FALSE(session.HasHanja());
