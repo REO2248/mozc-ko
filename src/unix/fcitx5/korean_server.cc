@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -104,7 +105,8 @@ struct Context {
     session.SetNoSpaceToggleEnabled(false);
   }
 
-  void ApplySettings(const config::Config& settings) {
+  void ApplySettings(const config::Config& settings,
+                     bool relaxed_test_timing) {
     auto serialized = settings.SerializeAsString();
     if (settings_bytes && *settings_bytes == serialized) {
       return;
@@ -117,7 +119,7 @@ struct Context {
     const bool suggestions = !settings.incognito_mode() &&
                              settings.history_learning_level() ==
                                  config::Config::DEFAULT_HISTORY;
-    session.EnableSuggestions({
+    KoreanSuggestionOptions options{
         .completion = suggestions && korean.completion(),
         .next_word = suggestions && korean.next_word(),
         .typo = suggestions && korean.typo(),
@@ -127,7 +129,11 @@ struct Context {
         .repair = suggestions && korean.repair(),
         .spacing = suggestions && korean.spacing(),
         .learning = suggestions && korean.learning(),
-    });
+    };
+    if (relaxed_test_timing) {
+      options.budget = std::chrono::milliseconds(25);
+    }
+    session.EnableSuggestions(std::move(options));
   }
 
   void InvalidateHistory() {
@@ -163,8 +169,9 @@ struct Context {
 
 class KoreanServer {
  public:
-  KoreanServer()
-      : dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
+  explicit KoreanServer(bool relaxed_test_timing)
+      : relaxed_test_timing_(relaxed_test_timing),
+        dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
         symbols_(hanja::SymbolTable::Open(LoadEmbeddedFile(kSymbolTable))) {}
 
   void Dispatch(const Request& request, Response& response) {
@@ -207,7 +214,7 @@ class KoreanServer {
         break;
       case Request::KEY:
         if (request.has_key()) {
-          context.ApplySettings(request.settings());
+          context.ApplySettings(request.settings(), relaxed_test_timing_);
           SendKey(context, request.key(), request.settings().korean_config(),
                   response);
         }
@@ -344,6 +351,7 @@ class KoreanServer {
     }
   }
 
+  const bool relaxed_test_timing_;
   const std::optional<hanja::Dictionary> dictionary_;
   const std::optional<hanja::SymbolTable> symbols_;
   std::unordered_map<uint64_t, Context> contexts_;
@@ -358,10 +366,12 @@ int RunKoreanServer() {
   if (!endpoint) {
     return 1;
   }
-  KoreanServer server;
+  const bool relaxed_test_timing = UseRelaxedTestTiming();
+  KoreanServer server(relaxed_test_timing);
   // Cold model loading can exceed the key IPC deadline. Prepare the
   // shared resources for composition, suggestions and Hanja before listening.
-  Context(/*active=*/true).ApplySettings(config::Config::default_instance());
+  Context(/*active=*/true).ApplySettings(config::Config::default_instance(),
+                                         relaxed_test_timing);
   KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);

@@ -133,6 +133,9 @@ struct KoreanSuggestionModel::Impl {
                                       .original_margin_bits = 3.0});
       }
     }
+    if (options.repair) {
+      ko_rewriter::PrepareModeRepair();
+    }
     if (options.spacing) {
       ko_spacing::SuggestBoundaries("한국어띄어쓰기");
     }

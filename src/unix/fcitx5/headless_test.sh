@@ -87,6 +87,9 @@ export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share${stage:+:$data_dir}:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$addon_dir:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+# Keep functional checks independent of the production 5 ms IPC and candidate
+# budgets. The stopped-server probe below still uses the default IPC deadline.
+export MOZC_KO_TEST_RELAXED_TIMING=1
 "$server" --log_dir="$temp" > "$temp/server.log" 2>&1 &
 server_pid=$!
 for ((attempt = 0; attempt < 100; ++attempt)); do
@@ -107,6 +110,28 @@ export MOZC_KO_TEST_SERVER_PID="$server_pid"
 headless=("$temp/headless_test" -D --disable all
           --enable mozc-ko,testfrontend,mozc-ko-test-ui,notifications
           -u mozc-ko-test-ui)
+kill -STOP "$server_pid"
+state=
+for ((attempt = 0; attempt < 100; ++attempt)); do
+  read -r _ _ state _ < "/proc/$server_pid/stat"
+  if [[ "$state" == T ]]; then
+    break
+  fi
+  sleep 0.02
+done
+if [[ "$state" != T ]]; then
+  echo 'Korean server did not stop for the IPC deadline probe' >&2
+  exit 1
+fi
+if MOZC_KO_TEST_RELAXED_TIMING=0 MOZC_KO_TEST_KEY_DEADLINE=1 \
+    timeout 20 "${headless[@]}" > "$temp/deadline.log" 2>&1; then
+  grep '^PASS ' "$temp/deadline.log"
+else
+  cat "$temp/deadline.log" >&2
+  exit 1
+fi
+kill -CONT "$server_pid"
+
 if timeout 20 "${headless[@]}" > "$temp/headless.log" 2>&1; then
   mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
   if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then

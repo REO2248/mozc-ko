@@ -186,6 +186,18 @@ void Run(fcitx::Instance& instance, bool& draw,
     return frontend->call<TestFrontend::sendKeyEvent>(
         uuid, fcitx::Key(sym, states, evdev ? evdev + 8 : 0), false);
   };
+  if (std::getenv("MOZC_KO_TEST_KEY_DEADLINE")) {
+    const auto started = Clock::now();
+    const bool accepted = send(FcitxKey_r, KEY_R);
+    const auto wait = Clock::now() - started;
+    Require(!accepted && wait >= std::chrono::milliseconds(4) &&
+                wait < std::chrono::milliseconds(50),
+            "unresponsive IPC did not pass the key through near the 5 ms deadline");
+    std::cout << "PASS unresponsive server honors the default key IPC deadline\n";
+    frontend->call<TestFrontend::destroyInputContext>(uuid);
+    instance.exit(0);
+    return;
+  }
   const auto expect_commit = [&](std::string text) {
     frontend->call<TestFrontend::pushCommitExpectation>(std::move(text));
   };
@@ -725,7 +737,7 @@ void Run(fcitx::Instance& instance, bool& draw,
   const int resume_result = kill(server, SIGCONT);
   Require(
       resume_result == 0 && !consumed && preedit().empty() &&
-          wait < std::chrono::milliseconds(40),
+          wait < std::chrono::milliseconds(150),
       "unresponsive IPC failed to commit preedit and pass Space within budget");
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   ga();

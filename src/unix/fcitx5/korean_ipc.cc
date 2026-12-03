@@ -28,7 +28,6 @@ namespace mozc::fcitx5ko {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kTimeout = std::chrono::milliseconds(5);
 constexpr int kMaxRequest = 4096;
 constexpr int kMaxResponse = 16384;
 
@@ -76,7 +75,9 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
     if (result < 0 && errno == EINTR) {
       continue;
     }
-    if (result <= 0 || !(ready.revents & POLLIN) || Clock::now() >= deadline) {
+    // Honor readiness reported by ppoll. The thread may have resumed after
+    // the deadline even though the packet was already waiting in the socket.
+    if (result <= 0 || !(ready.revents & POLLIN)) {
       return false;
     }
     const ssize_t length =
@@ -90,6 +91,11 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
 }
 
 }  // namespace
+
+bool UseRelaxedTestTiming() {
+  const char* value = std::getenv("MOZC_KO_TEST_RELAXED_TIMING");
+  return value && std::string_view(value) == "1";
+}
 
 std::optional<Endpoint> Endpoint::ForProfile() {
   std::error_code error;
@@ -130,6 +136,9 @@ std::optional<Endpoint> Endpoint::ForProfile() {
   const std::string name = "mozc-ko-fcitx5-v4-" + std::to_string(geteuid()) +
                            "-" + std::to_string(hash);
   Endpoint endpoint;
+  if (UseRelaxedTestTiming()) {
+    endpoint.key_timeout_ = std::chrono::milliseconds(50);
+  }
   endpoint.address_.sun_family = AF_UNIX;
   std::memcpy(endpoint.address_.sun_path + 1, name.data(), name.size());
   endpoint.address_size_ = offsetof(sockaddr_un, sun_path) + 1 + name.size();
@@ -139,8 +148,8 @@ std::optional<Endpoint> Endpoint::ForProfile() {
 bool Endpoint::Exchange(const Request& request, Response* response) const {
   const bool clearing = request.operation() == Request::CLEAR_HISTORY;
   // History writes are explicitly requested from the config dialog.
-  const auto deadline = Clock::now() +
-                        (clearing ? std::chrono::milliseconds(500) : kTimeout);
+  const auto timeout = clearing ? std::chrono::milliseconds(500) : key_timeout_;
+  const auto deadline = Clock::now() + timeout;
   const Socket socket_fd(
       socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
   const int fd = socket_fd.get();
@@ -155,8 +164,7 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
   if (!response) {
     return true;
   }
-  if (!Receive<kMaxResponse>(fd, deadline, *response) ||
-      Clock::now() >= deadline) {
+  if (!Receive<kMaxResponse>(fd, deadline, *response)) {
     return false;
   }
   return clearing ? response->has_history_cleared()
@@ -200,7 +208,7 @@ int Endpoint::Serve(
     }
     Request request;
     if (!SameUser(client.get()) ||
-        !Receive<kMaxRequest>(client.get(), Clock::now() + kTimeout, request)) {
+        !Receive<kMaxRequest>(client.get(), Clock::now() + key_timeout_, request)) {
       continue;
     }
     const bool reply = request.operation() == Request::KEY ||

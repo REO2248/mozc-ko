@@ -7,12 +7,12 @@ Debian 13 と Fcitx5 5.1.12 を対象にした手順。入力メソッドの表�
 WSL では Linux 側のファイルシステム上のチェックアウトでビルドする。Bazelisk はリポジトリの設定で Bazel 9.0.2 を選ぶ。以下のコマンドはリポジトリのルートから実行する。
 
 ```sh
-sudo apt install build-essential clang pkgconf libfcitx5core-dev libicu-dev python3 zip unzip fcitx5 hicolor-icon-theme
+sudo apt install build-essential clang pkgconf libfcitx5core-dev fcitx5-modules-dev libicu-dev python3 zip unzip fcitx5 hicolor-icon-theme
 make -C packaging/linux build
 sudo make -C packaging/linux install
 ```
 
-`make install` はビルド済みのファイルをインストールする。`DESTDIR` を使うと他のディレクトリにインストールできる。Fcitx5 のアドオンとデータのパスは `Fcitx5Core.pc` の `libdir` と `prefix` から取得する。システムの Fcitx5 と、使用するアプリ用のフロントエンドをインストールしておく。 [Fcitx5 のアドオン配置](https://fcitx-im.org/wiki/Develop_an_simple_input_method)
+`fcitx5-modules-dev` はアドオンの通知処理に必要な `Fcitx5Module.pc` とヘッダーを提供する。`make install` はビルド済みのファイルをインストールする。`DESTDIR` を使うと他のディレクトリにインストールできる。Fcitx5 のアドオンとデータのパスは `Fcitx5Core.pc` の `libdir` と `prefix` から取得する。システムの Fcitx5 と、使用するアプリ用のフロントエンドをインストールしておく。 [Fcitx5 のアドオン配置](https://fcitx-im.org/wiki/Develop_an_simple_input_method)
 
 ## Debian / Ubuntu
 
@@ -53,7 +53,7 @@ sudo make -C packaging/linux uninstall
 
 セッションの通常ユーザーとして `mozc-ko-server` を起動したままにする。常用する場合はデスクトップの自動起動に `mozc-ko-server` を追加できる。サーバーとアドオンは同じユーザーと Mozc プロファイルの環境で実行する。直接インストール・パッケージのどちらで更新する場合も、アドオンとサーバーを同じビルドから更新し、両方を再起動する。初回は Fcitx5 を再起動し、設定で **Mozc Korean** を入力メソッドに追加する。 [Fcitx5 の入力メソッド追加手順](https://fcitx-im.org/wiki/Input_method_engines)
 
-ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
+ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。機能試験では処理時間に余裕を持たせ、通常の 5 ms の IPC 期限は停止したサーバーを使う専用試験で確認する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
 
 ```sh
 bash src/unix/fcitx5/test_linux.sh --nocache_test_results
