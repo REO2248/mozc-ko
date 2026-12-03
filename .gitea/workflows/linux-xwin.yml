@@ -93,8 +93,18 @@ jobs:
             //win32/cache_service:mozc_cache_service //win32/custom_action \
             //hanja:hanja_data //hanja:symbol_data //base:mozc_version_txt \
             2>&1 | tee "$out/test-logs/build.log"
-          cp -L bazel-bin/{win32/tip/mozc_tip{64,32}.dll,server/mozc_server_win.exe,renderer/win32/win32_renderer_main.exe} "$out/windows/"
-          cp -L bazel-bin/win32/{broker/mozc_broker_main.exe,cache_service/mozc_cache_service.exe,custom_action/custom_action.dll} "$out/windows/"
+          # The TIPs use a platform transition, so their outputs are not under
+          # bazel-bin but under a per-platform configuration directory.
+          for name in mozc_tip64.dll mozc_tip32.dll mozc_server_win.exe \
+              win32_renderer_main.exe mozc_broker_main.exe mozc_cache_service.exe \
+              custom_action.dll; do
+            path=$(find -L bazel-out -type f -name "$name" -print -quit)
+            if [[ -z "$path" ]]; then
+              echo "Missing build output: $name" >&2
+              exit 1
+            fi
+            cp -L -- "$path" "$out/windows/$name"
+          done
           file "$out/windows/"*
 
       - name: Run Korean Windows tests under Wine
