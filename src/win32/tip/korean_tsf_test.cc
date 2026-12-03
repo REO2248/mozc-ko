@@ -2104,6 +2104,7 @@ TEST_F(KoreanTsfTest, ReportsHanjaColdKeyLatency) {
   service_.defer_render = true;
   store_->SetDocument(L"학교");
   store_->Select(0, 2);
+  ReportProcess("TSF host before first Hanja", ::GetCurrentProcess());
   const auto start = Clock::now();
   Key(VK_HANJA, 0, false);
   FinishQueuedKeys();
@@ -2113,6 +2114,7 @@ TEST_F(KoreanTsfTest, ReportsHanjaColdKeyLatency) {
   ASSERT_FALSE(candidates->empty());
   EXPECT_EQ(candidates->front().text, "學校");
   std::cout << "Hanja cold_key_ms=" << elapsed_ms << '\n';
+  ReportProcess("TSF host after first Hanja", ::GetCurrentProcess());
 }
 
 TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {

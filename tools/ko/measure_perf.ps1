@@ -8,7 +8,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Bin = (Resolve-Path -LiteralPath $Bin).Path
+$binDirectory = Get-Item -LiteralPath $Bin
+$binDirectory = $binDirectory.ResolveLinkTarget($true) ?? $binDirectory
+$Bin = $binDirectory.FullName
 $runner = Get-Process -Id $PID
 $savedAffinity = $runner.ProcessorAffinity
 $savedPriority = $runner.PriorityClass
@@ -31,6 +33,22 @@ function Invoke-Probe {
     }
 }
 
+function Resolve-Product {
+    param([string]$RelativePath)
+
+    $direct = Join-Path $Bin $RelativePath
+    if (Test-Path -LiteralPath $direct) { return $direct }
+    # The Windows production rules apply a platform/CRT transition, so
+    # their outputs may be siblings of the default configuration directory.
+    $configuration = $binDirectory.Parent
+    $pattern = Join-Path $configuration.Parent.FullName "$($configuration.Name)-ST-*/bin/$RelativePath"
+    $results = @(Get-Item -Path $pattern -ErrorAction SilentlyContinue)
+    if ($results.Count -ne 1) {
+        throw "Expected one built product at $pattern, found $($results.Count)."
+    }
+    $results[0].FullName
+}
+
 $failed = $false
 try {
     $runner.ProcessorAffinity = $affinity
@@ -38,8 +56,9 @@ try {
     $test = Join-Path $Bin 'win32/tip/korean_tsf_test.exe'
     $env:RUNFILES_MANIFEST_FILE = Join-Path $Bin 'win32/tip/korean_tsf_test.exe.runfiles_manifest'
     $env:TEST_SRCDIR = Join-Path $Bin 'win32/tip/korean_tsf_test.exe.runfiles'
-    $env:MOZC_KO_TSF_TEST_RENDERER_PATH = Join-Path $Bin 'renderer/win32/win32_renderer_main.exe'
-    $env:MOZC_KO_PERF_TIP = Join-Path $Bin 'win32/tip/mozc_tip64.dll'
+    $env:MOZC_KO_TSF_TEST_RENDERER_PATH = Resolve-Product 'renderer/win32/win32_renderer_main.exe'
+    $env:MOZC_KO_PERF_TIP = Resolve-Product 'win32/tip/mozc_tip64.dll'
+    $serverPath = Resolve-Product 'server/mozc_server_win.exe'
     $env:MOZC_KO_PERF_AFFINITY = $affinity.ToInt64().ToString()
     $probes = @(
         'KoreanTipPerf.ActivateUnregisteredTip'
@@ -62,7 +81,7 @@ try {
         }
     }
 
-    $server = Start-Process -FilePath (Join-Path $Bin 'server/mozc_server_win.exe') -PassThru -WindowStyle Hidden
+    $server = Start-Process -FilePath $serverPath -PassThru -WindowStyle Hidden
     try {
         if ($server.WaitForExit(5000)) {
             throw "Server exited before sampling. Exit code $($server.ExitCode)."
