@@ -84,6 +84,15 @@ TEST(ConditionTest, Operators) {
   EXPECT_TRUE(Eval("L && !V || last == V && V == ㅗ", go));
 }
 
+TEST(ConditionTest, CombinedFinal) {
+  ConditionInput in;
+  in.slot[2] = U'ᆬ';
+  in.last = Role::kT;
+  EXPECT_FALSE(Eval("last == T && T_combined", in));
+  in.final_combined = true;
+  EXPECT_TRUE(Eval("last == T && T_combined", in));
+}
+
 TEST(ConditionTest, Errors) {
   for (const char* bad :
        {"X", "L &&", "(L", "L)", "L == ", "V == ㄱ", "last == Q", "L ==== ㄱ",

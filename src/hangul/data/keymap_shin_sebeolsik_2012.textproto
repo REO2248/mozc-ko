@@ -28,13 +28,13 @@ key { key: "KeyE"
 key { key: "Shift+KeyE" jamo: "Vㅕ" }
 key { key: "KeyR"
   case { when: "L && !V && !T" jamo: "Vㅓ" }
-  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅓ" }
+  case { when: "last == V && V == ㅜ && (last_key == KeyO || last_key == Shift+KeyO)" jamo: "Vㅓ" }
   case { jamo: "Tㅌ" }
 }
 key { key: "Shift+KeyR" jamo: "Vㅓ" }
 key { key: "KeyT"
   case { when: "L && !V && !T" jamo: "Vㅐ" }
-  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅐ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" jamo: "Vㅐ" }
   case { jamo: "Tㄷ" }
 }
 key { key: "Shift+KeyT" jamo: "Vㅐ" }
@@ -50,8 +50,8 @@ key { key: "KeyS"
 key { key: "Shift+KeyS" jamo: "Vㅖ" }
 key { key: "KeyD"
   case { when: "L && !V && !T" jamo: "Vㅣ" }
-  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅣ" }
-  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅜ && (last_key == KeyO || last_key == Shift+KeyO)" jamo: "Vㅣ" }
   case { when: "last == V && V == ㅡ && last_key == KeyI" jamo: "Vㅣ" }
   case { when: "last == V && V == U+119E && (last_key == BracketLeft || last_key == KeyP)" jamo: "Vㅣ" }
   case { jamo: "Tㅆ" }
@@ -59,7 +59,7 @@ key { key: "KeyD"
 key { key: "Shift+KeyD" jamo: "Vㅣ" }
 key { key: "KeyF"
   case { when: "L && !V && !T" jamo: "Vㅏ" }
-  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅏ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" jamo: "Vㅏ" }
   case { jamo: "Tㅊ" }
 }
 key { key: "Shift+KeyF" jamo: "Vㅏ" }
@@ -81,7 +81,7 @@ key { key: "KeyX"
 key { key: "Shift+KeyX" jamo: "Vㅛ" }
 key { key: "KeyC"
   case { when: "L && !V && !T" jamo: "Vㅔ" }
-  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅔ" }
+  case { when: "last == V && V == ㅜ && (last_key == KeyO || last_key == Shift+KeyO)" jamo: "Vㅔ" }
   case { jamo: "Tㅎ" }
 }
 key { key: "Shift+KeyC" jamo: "Vㅔ" }
@@ -103,14 +103,17 @@ key { key: "KeyI"
   case { when: "L && !V && !T" jamo: "Vㅢ" }
   case { jamo: "Lㅁ" }
 }
+key { key: "Shift+KeyI" jamo: "Vㅢ" }
 key { key: "KeyO"
   case { when: "L && !V && !T" jamo: "Vㅜ" }
   case { jamo: "Lㅊ" }
 }
+key { key: "Shift+KeyO" jamo: "Vㅜ" }
 key { key: "KeyP"
   case { when: "L && !V && !T" jamo: "Vㅗ" }
   case { jamo: "Lㅍ" }
 }
+key { key: "Shift+KeyP" jamo: "Vㅗ" }
 key { key: "KeyH" jamo: "Lㄴ" }
 key { key: "KeyJ" jamo: "Lㅇ" }
 key { key: "KeyK" jamo: "Lㄱ" }
@@ -143,3 +146,22 @@ test { name: "Pat-Al: 있습니다"
 test { name: "Pat-Al: ᄒᆞᆫ uses the araea on Z"
        keys: "m z s"
        expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+119E,Tㄴ}" }
+test { name: "Pat-Al 2012 chart: shifted right-hand ㅢ"
+       keys: "j I"
+       expect: "–｜ㅇ → –｜의" }
+test { name: "Pat-Al 2012 chart: shifted right-hand ㅗ remains a prefix"
+       keys: "j P f"
+       expect: "–｜ㅇ → –｜오 → –｜와" }
+test { name: "Pat-Al 2012 chart: shifted right-hand ㅜ remains a prefix"
+       keys: "j O r"
+       expect: "–｜ㅇ → –｜우 → –｜워" }
+test { name: "FILL: shifted right-hand medial first"
+       options { order: FILL }
+       keys: "I j"
+       expect: "–｜ㅢ → –｜의" }
+test { name: "Pat-Al 2012 chart: shifted K commits a middle dot"
+       keys: "j K"
+       expect: "–｜ㅇ → ㅇ·｜–" }
+test { name: "Pat-Al: standalone ㆎ from Z D"
+       keys: "Z D"
+       expect: "–｜{VU+119E} → –｜{VU+11A1}" }

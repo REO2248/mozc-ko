@@ -162,3 +162,9 @@ test { name: "STRICT is the default for a role-fixed medial"
 test { name: "2018 symbol revision"
        keys: "K L P M"
        expect: "\"｜– → ·｜– → ;｜– → …｜–" }
+test { name: "Pat-Al P2 revision: shifted I passes to the host"
+       keys: "j I"
+       expect: "–｜ㅇ → ㅇ｜–｜pass" }
+test { name: "Standalone ㆎ from Z D"
+       keys: "Z D"
+       expect: "–｜{VU+119E} → –｜{VU+11A1}" }

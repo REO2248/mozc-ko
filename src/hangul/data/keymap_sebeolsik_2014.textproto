@@ -72,13 +72,14 @@ key { key: "KeyB" jamo: "Vㅜ" }
 key { key: "Shift+KeyT" jamo: "Vㅒ" }
 key { key: "BracketLeft"
   case { when: "L && !V && !T" jamo: "VU+119E" }
+  case { when: "L && !T && last == V && V == U+119E" jamo: "VU+119E" }
   case { text: "[" }
 }
 
-# A left-hand vowel key becomes a final after the medial, except
-# when it can complete a compound begun on the right.
+# A left-hand vowel key becomes a final after the medial, except when it
+# can complete a compound begun on the right or just followed two finals.
 key { key: "KeyE"
-  case { when: "V" jamo: "Tㅈ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅈ" }
   case { jamo: "Vㅕ" }
 }
 key { key: "Shift+KeyE"
@@ -87,7 +88,7 @@ key { key: "Shift+KeyE"
 }
 key { key: "KeyR"
   case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅓ" }
-  case { when: "V" jamo: "Tㅊ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅊ" }
   case { jamo: "Vㅓ" }
 }
 key { key: "Shift+KeyR"
@@ -97,7 +98,7 @@ key { key: "Shift+KeyR"
 key { key: "KeyD"
   case { when: "last == V && V == ㅗ && (!L || last_key == Slash)" jamo: "Vㅣ" }
   case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅣ" }
-  case { when: "V" jamo: "Tㄷ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㄷ" }
   case { jamo: "Vㅣ" }
 }
 key { key: "Shift+KeyD"
@@ -106,7 +107,7 @@ key { key: "Shift+KeyD"
 }
 key { key: "KeyF"
   case { when: "last == V && V == ㅗ && (!L || last_key == Slash)" jamo: "Vㅏ" }
-  case { when: "V" jamo: "Tㅌ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅌ" }
   case { jamo: "Vㅏ" }
 }
 key { key: "Shift+KeyF"
@@ -115,7 +116,7 @@ key { key: "Shift+KeyF"
 }
 key { key: "KeyC"
   case { when: "last == V && V == ㅜ && (!L || last_key == Digit9)" jamo: "Vㅔ" }
-  case { when: "V" jamo: "Tㅋ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅋ" }
   case { jamo: "Vㅔ" }
 }
 key { key: "Shift+KeyC"
@@ -123,7 +124,7 @@ key { key: "Shift+KeyC"
   case { jamo: "Tㅋ" }
 }
 key { key: "KeyV"
-  case { when: "V" jamo: "Tㅍ" }
+  case { when: "V && !(last == T && T_combined)" jamo: "Tㅍ" }
   case { jamo: "Vㅗ" }
 }
 key { key: "Shift+KeyV"
@@ -146,6 +147,15 @@ test { name: "Pat-Al: 앉 via two finals"
 test { name: "Pat-Al: 앉 via shifted final"
        keys: "j f E"
        expect: "–｜ㅇ → –｜아 → –｜앉" }
+test { name: "Pat-Al rule 3-③: a dual-role key after two finals starts a medial"
+       keys: "j f s e f"
+       expect: "–｜ㅇ → –｜아 → –｜안 → –｜앉 → 앉｜ㅏ" }
+test { name: "Pat-Al rule 3-③ counts the shifted cluster as one stroke"
+       keys: "j f E f"
+       expect: "–｜ㅇ → –｜아 → –｜앉 → 앉｜ㅌ" }
+test { name: "Pat-Al: ᄒᆢᆫ from two bracket strokes"
+       keys: "m [ [ s"
+       expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+11A2} → –｜{Lㅎ,VU+11A2,Tㄴ}" }
 test { name: "Pat-Al: 앉 by repeating ㅈ"
        keys: "j f e e"
        expect: "–｜ㅇ → –｜아 → –｜앚 → –｜앉" }
@@ -165,6 +175,29 @@ test { name: "FILL: a fixed final arrives before the initial"
        options { order: FILL }
        keys: "s m f BS f"
        expect: "–｜ㄴ → –｜{Lㅎ,Tㄴ} → –｜한 → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in L V T order"
+       options { order: FILL }
+       keys: "m f s"
+       expect: "–｜ㅎ → –｜하 → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in L T V order"
+       options { order: FILL }
+       keys: "m s f"
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in V L T order"
+       options { order: FILL }
+       keys: "f m s"
+       expect: "–｜ㅏ → –｜하 → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in V T L order"
+       options { order: FILL }
+       keys: "f s m"
+       expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → –｜한" }
+test { name: "Pat-Al 3-2014 chart: 한 in T V L order"
+       options { order: FILL }
+       keys: "s f m"
+       expect: "–｜ㄴ → –｜{Vㅏ,Tㄴ} → –｜한" }
 test { name: "STRICT: a fixed final arrives before the initial"
        keys: "s m f"
        expect: "–｜ㄴ → ㄴ｜ㅎ → –｜하" }
+test { name: "STRICT: a medial and final arrive before the initial"
+       keys: "f s m"
+       expect: "–｜ㅏ → –｜{Vㅏ,Tㄴ} → {Vㅏ,Tㄴ}｜ㅎ" }
