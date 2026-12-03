@@ -90,6 +90,19 @@ bool IsContent(ko_morph::Pos pos) {
   }
 }
 
+std::vector<ko_morph::Morpheme> AnalyzeContextWord(
+    const ko_morph::Segmenter& segmenter, std::string_view word) {
+  auto morphemes = segmenter.Analyze(word).morphemes;
+  // An unknown prefix can be cheaper than a noun plus a verbal suffix.
+  // Recover a dictionary-backed analysis if the best path has no content.
+  if (!morphemes.empty() && morphemes.front().pos == ko_morph::Pos::UNK &&
+      std::ranges::none_of(
+          morphemes, [](const auto& morph) { return IsContent(morph.pos); })) {
+    return segmenter.AnalyzeKnownWord(word).morphemes;
+  }
+  return morphemes;
+}
+
 Model LoadModel() {
   Model model;
   auto topics = LoadEmbeddedFile(kHanjaTopics);
@@ -115,7 +128,7 @@ Model LoadModel() {
         const size_t close = sentence.find(']', open + 1);
         if (close == sentence.npos) break;
         const auto word = sentence.substr(open + 1, close - open - 1);
-        auto lemmas = segmenter ? segmenter->Analyze(word).morphemes
+        auto lemmas = segmenter ? AnalyzeContextWord(*segmenter, word)
                                 : std::vector<ko_morph::Morpheme>();
         std::erase_if(lemmas,
                       [](const auto& morph) { return !IsContent(morph.pos); });
@@ -368,7 +381,7 @@ void RankHanjaByContext(std::string_view reading,
     std::vector<TopicFeature> topics(words.size());
     if (const auto* segmenter = GetHanjaSegmenter()) {
       for (size_t i = 0; i < words.size(); ++i) {
-        features[i] = segmenter->Analyze(words[i].text).morphemes;
+        features[i] = AnalyzeContextWord(*segmenter, words[i].text);
         topics[i] = FindTopic(model, reading, words[i].text, features[i]);
       }
     }
