@@ -199,13 +199,14 @@ TEST(CorrectorTest, FrequentInputNeverProducesSuggestions) {
 
 TEST(CorrectorTest, BreaksScoreTiesByWord) {
   const auto layout = hangul::LoadBuiltinLayout("dubeolsik").value();
-  const Corrector corrector(layout, Vocabulary::FromTsv("다\t4\n라\t4\n"),
+  // Both replacements of R (F and T) use the same finger.
+  const Corrector corrector(layout, Vocabulary::FromTsv("라\t4\n사\t4\n"),
                             hangul::Options(), kNoMargin);
   const auto candidates = SuggestWithFixedClock(corrector, Keys("rk"));
   ASSERT_EQ(candidates.size(), 2);
   EXPECT_EQ(candidates[0].score, candidates[1].score);
-  EXPECT_EQ(candidates[0].word, "다");
-  EXPECT_EQ(candidates[1].word, "라");
+  EXPECT_EQ(candidates[0].word, "라");
+  EXPECT_EQ(candidates[1].word, "사");
 }
 
 TEST(CorrectorTest, RecoversASymbolShiftSlip) {
