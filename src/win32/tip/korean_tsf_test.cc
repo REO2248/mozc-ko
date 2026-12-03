@@ -3,6 +3,7 @@
 
 #include <inputscope.h>
 #include <msctf.h>
+#include <psapi.h>
 #include <textstor.h>
 #include <tlhelp32.h>
 #include <wil/com.h>
@@ -31,6 +32,9 @@
 #include "config/config_handler.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
+#include "ko_morph/segmenter.h"
+#include "ko_predict/predictor.h"
+#include "ko_spacing/spacing.h"
 #include "protocol/config.pb.h"
 #include "protocol/renderer_command.pb.h"
 #include "renderer/renderer_client.h"
@@ -39,6 +43,7 @@
 #include "rules_cc/cc/runfiles/runfiles.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
+#include "win32/base/tsf_profile.h"
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_edit_session_impl.h"
 #include "win32/tip/tip_hanja_boundary.h"
@@ -56,6 +61,118 @@ using Clock = std::chrono::steady_clock;
 auto FrozenSuggestionTime() { return std::chrono::steady_clock::time_point{}; }
 using renderer::win32::TextRenderer;
 using renderer::win32::WindowManager;
+
+double MillisSince(Clock::time_point start) {
+  return std::chrono::duration<double, std::milli>(Clock::now() - start)
+      .count();
+}
+
+void ReportProcess(std::string_view label, HANDLE process) {
+  PROCESS_MEMORY_COUNTERS_EX memory{};
+  ASSERT_TRUE(::K32GetProcessMemoryInfo(
+      process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+      sizeof(memory)));
+  DWORD_PTR mask = 0;
+  DWORD_PTR system_mask = 0;
+  ASSERT_TRUE(::GetProcessAffinityMask(process, &mask, &system_mask));
+  const DWORD priority = ::GetPriorityClass(process);
+  constexpr double kMiB = 1024.0 * 1024.0;
+  std::cout << label << " working_set_mib=" << memory.WorkingSetSize / kMiB
+            << " peak_working_set_mib=" << memory.PeakWorkingSetSize / kMiB
+            << " private_commit_mib=" << memory.PrivateUsage / kMiB
+            << " affinity=" << mask << " priority=" << priority << '\n';
+  wchar_t expected[32];
+  const DWORD length = ::GetEnvironmentVariableW(L"MOZC_KO_PERF_AFFINITY",
+                                                 expected, std::size(expected));
+  if (length) {
+    ASSERT_LT(length, std::size(expected));
+    EXPECT_EQ(std::to_wstring(mask), std::wstring(expected));
+    EXPECT_EQ(priority, BELOW_NORMAL_PRIORITY_CLASS);
+  }
+}
+
+TEST(KoreanTipPerf, ActivateUnregisteredTip) {
+  wchar_t path[MAX_PATH];
+  const DWORD length =
+      ::GetEnvironmentVariableW(L"MOZC_KO_PERF_TIP", path, std::size(path));
+  if (!length) GTEST_SKIP() << "Set MOZC_KO_PERF_TIP";
+  ASSERT_LT(length, std::size(path));
+  ASSERT_TRUE(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+  const auto uninit = wil::scope_exit([] { ::CoUninitialize(); });
+  wil::com_ptr_nothrow<ITfThreadMgr> manager;
+  ASSERT_TRUE(SUCCEEDED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr,
+                                           CLSCTX_INPROC_SERVER,
+                                           IID_PPV_ARGS(&manager))));
+  TfClientId owner = TF_CLIENTID_NULL;
+  ASSERT_TRUE(SUCCEEDED(manager->Activate(&owner)));
+  const auto deactivate_manager =
+      wil::scope_exit([&] { manager->Deactivate(); });
+  wil::com_ptr_nothrow<ITfClientId> client_ids;
+  ASSERT_TRUE(SUCCEEDED(manager->QueryInterface(IID_PPV_ARGS(&client_ids))));
+  const GUID& clsid = TsfProfile::GetTextServiceGuid();
+  TfClientId client_id = TF_CLIENTID_NULL;
+  ASSERT_TRUE(SUCCEEDED(client_ids->GetClientId(clsid, &client_id)));
+
+  ReportProcess("TIP host before load", ::GetCurrentProcess());
+  const auto load_start = Clock::now();
+  // Retain the DLL until this fresh probe process exits.
+  const HMODULE dll = ::LoadLibraryExW(
+      path, nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  ASSERT_TRUE(dll) << ::GetLastError();
+  using GetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+  const auto get_class = reinterpret_cast<GetClassObject>(
+      ::GetProcAddress(dll, "DllGetClassObject"));
+  ASSERT_TRUE(get_class);
+  wil::com_ptr_nothrow<IClassFactory> factory;
+  ASSERT_TRUE(SUCCEEDED(get_class(clsid, IID_PPV_ARGS(&factory))));
+  wil::com_ptr_nothrow<ITfTextInputProcessorEx> tip;
+  ASSERT_TRUE(SUCCEEDED(factory->CreateInstance(nullptr, IID_PPV_ARGS(&tip))));
+  const auto activation_start = Clock::now();
+  const HRESULT activated = tip->ActivateEx(manager.get(), client_id, 0);
+  const double activation_ms = MillisSince(activation_start);
+  const double total_ms = MillisSince(load_start);
+  ASSERT_TRUE(SUCCEEDED(activated)) << std::hex << activated;
+  std::cout << "TIP activate_ms=" << activation_ms
+            << " load_create_activate_ms=" << total_ms << '\n';
+  ReportProcess("TIP host after activation", ::GetCurrentProcess());
+  EXPECT_TRUE(SUCCEEDED(tip->Deactivate()));
+}
+
+TEST(KoreanModelsPerf, FirstUse) {
+  using rules_cc::cc::runfiles::Runfiles;
+  const std::unique_ptr<Runfiles> files(Runfiles::CreateForTest());
+  ASSERT_TRUE(files);
+  const auto model = Mmap::Map(
+      files->Rlocation("_main/ko_predict/korean_prediction_bundle.bin"));
+  const auto morph = Mmap::Map(files->Rlocation("_main/ko_morph/morph.bin"));
+  ASSERT_TRUE(model.ok()) << model.status();
+  ASSERT_TRUE(morph.ok()) << morph.status();
+  const bool owned = ::GetEnvironmentVariableW(L"MOZC_KO_PERF_OWNED_PREDICTOR",
+                                               nullptr, 0) != 0;
+  ReportProcess("host before models", ::GetCurrentProcess());
+  const auto predict_start = Clock::now();
+  const auto predictor =
+      owned
+          ? ko_predict::Predictor::FromModel(std::string(model->string_view()))
+          : ko_predict::Predictor::FromModelView(model->string_view());
+  const double predict_ms = MillisSince(predict_start);
+  ASSERT_TRUE(predictor);
+  std::cout << "predictor bytes=" << model->string_view().size()
+            << " owned=" << owned << " first_load_ms=" << predict_ms << '\n';
+  ReportProcess("host after predictor", ::GetCurrentProcess());
+  const auto spacing_start = Clock::now();
+  const auto spaced = ko_spacing::SuggestBoundaries("한국어띄어쓰기");
+  const double spacing_ms = MillisSince(spacing_start);
+  ASSERT_TRUE(spaced);
+  std::cout << "spacing first_use_ms=" << spacing_ms << '\n';
+  const auto morph_start = Clock::now();
+  const auto segmenter = ko_morph::Segmenter::Load(morph->string_view());
+  const double morph_ms = MillisSince(morph_start);
+  ASSERT_TRUE(segmenter);
+  std::cout << "morph bytes=" << morph->string_view().size()
+            << " first_load_ms=" << morph_ms << '\n';
+}
 
 using KoreanHistoryProcessTest = testing::TestWithTempUserProfile;
 
@@ -1413,17 +1530,21 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
       renderer::RendererClient::RendererPathCheckMode::ENABLED,
       WideToUtf8(path));
   client->set_suppress_error_dialog(true);
+  ASSERT_FALSE(client->IsAvailable()) << "Renderer is already running";
   service_.process_renderer = client.get();
   const auto close = wil::scope_exit([&] {
     service_.process_renderer = nullptr;
     if (client->IsAvailable()) EXPECT_TRUE(client->Shutdown(false));
   });
 
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  State().session.EnableSuggestions(
+      {.completion = false, .typo = false, .now = FrozenSuggestionTime});
+  const auto first_key = Clock::now();
   Type("gkrry");
+  const auto space = Clock::now();
   Key(VK_SPACE);
   ASSERT_EQ(store_->text, L"학교 ");
-  ASSERT_GT(service_.rendered, 1);
+  ASSERT_EQ(service_.rendered, 1);
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.candidate_reading().empty());
   const auto deadline = Clock::now() + std::chrono::seconds(4);
@@ -1433,12 +1554,20 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   }
   ASSERT_TRUE(client->IsAvailable());
   ASSERT_TRUE(State().session.SuggestionPresented());
+  const double first_receipt_ms = MillisSince(first_key);
+  const double space_to_receipt_ms = MillisSince(space);
   const HWND window = State().suggestion_window;
   ASSERT_TRUE(::IsWindowVisible(window));
   EXPECT_EQ(::GetAncestor(window, GA_ROOT), window);
   DWORD renderer_pid = 0;
   ASSERT_NE(::GetWindowThreadProcessId(window, &renderer_pid), 0);
   EXPECT_NE(renderer_pid, ::GetCurrentProcessId());
+  std::cout << "renderer first_receipt_from_first_key_ms=" << first_receipt_ms
+            << " from_space_ms=" << space_to_receipt_ms << '\n';
+  const wil::unique_handle renderer_process(::OpenProcess(
+      PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, renderer_pid));
+  ASSERT_TRUE(renderer_process);
+  ReportProcess("renderer after receipt", renderer_process.get());
   RECT bounds{};
   ASSERT_TRUE(::GetWindowRect(window, &bounds));
   EXPECT_NE(::MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL), nullptr);
@@ -1971,6 +2100,21 @@ TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
   }
 }
 
+TEST_F(KoreanTsfTest, ReportsHanjaColdKeyLatency) {
+  service_.defer_render = true;
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  const auto start = Clock::now();
+  Key(VK_HANJA, 0, false);
+  FinishQueuedKeys();
+  const double elapsed_ms = MillisSince(start);
+  const auto* candidates = State().session.candidates();
+  ASSERT_NE(candidates, nullptr);
+  ASSERT_FALSE(candidates->empty());
+  EXPECT_EQ(candidates->front().text, "學校");
+  std::cout << "Hanja cold_key_ms=" << elapsed_ms << '\n';
+}
+
 TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
@@ -2025,19 +2169,25 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
     without_context.push_back(context_first ? second : first);
     added.push_back(with_context.back() - without_context.back());
   }
-  const auto p95 = [](std::vector<double>& samples) {
-    std::ranges::sort(samples);
-    return samples[(samples.size() * 95 + 99) / 100 - 1];
+  const auto percentile = [](std::vector<double>& samples, size_t pct) {
+    return samples[(samples.size() * pct + 99) / 100 - 1];
   };
+  std::ranges::sort(without_context);
+  std::ranges::sort(with_context);
+  std::ranges::sort(added);
   std::cout << "TSF Hanja preloaded dictionary " << tables_us
             << " us; preloaded models " << models_us
-            << " us; preloaded history " << snapshot_us
-            << " us; first press " << first_press
-            << " us; warm p95 without context " << p95(without_context)
-            << " us, with context " << p95(with_context)
-            << " us, context added " << p95(added) << " us across " << kSamples
-            << " paired presses\n";
-  EXPECT_LT(p95(with_context), 5000.0);
+            << " us; preloaded history " << snapshot_us << " us; first press "
+            << first_press << " us across " << kSamples << " paired presses\n";
+  const auto report = [&](const char* label, std::vector<double>& samples) {
+    std::cout << "Hanja warm " << label << " us p50=" << percentile(samples, 50)
+              << " p95=" << percentile(samples, 95)
+              << " p99=" << percentile(samples, 99) << '\n';
+  };
+  report("without_context", without_context);
+  report("with_context", with_context);
+  report("added", added);
+  EXPECT_LT(percentile(with_context, 95), 5000.0);
 }
 
 TEST_F(KoreanTsfTest, HanjaSnapshotDoesNotSignalProfileWatch) {
@@ -2125,6 +2275,7 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
   constexpr int samples = 80;
   constexpr std::string_view word = "gkrry rkdy 123 ";
   std::vector<double> overhead;
+  std::vector<double> enabled_sync;
   std::vector<double> refused;
   std::vector<double> with_read;
   std::vector<double> refused_with_read;
@@ -2201,7 +2352,9 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
     EXPECT_EQ(store_->text.substr(original_size), L"학교 가요 123 ");
     return times;
   };
+  ReportProcess("TSF host before first key", ::GetCurrentProcess());
   const auto first_enabled = sample(true, false, true, true);
+  ReportProcess("TSF host after first word", ::GetCurrentProcess());
   const auto first_disabled = sample(false, false, false, true);
   std::cout << "TSF first key ms enabled=" << first_enabled.front().input_ms
             << " enabled_through_read=" << first_enabled.front().through_read_ms
@@ -2215,6 +2368,7 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
     for (size_t k = 0; k < first.size(); ++k) {
       const auto enabled = i % 2 == 0 ? second[k] : first[k];
       const auto disabled = i % 2 == 0 ? first[k] : second[k];
+      if (!reject) enabled_sync.push_back(enabled.input_ms);
       (reject ? refused : overhead)
           .push_back(enabled.input_ms - disabled.input_ms);
       (reject ? refused_with_read : with_read)
@@ -2229,7 +2383,8 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
     const auto p95 = percentile(times, 95);
     const auto p99 = percentile(times, 99);
     std::cout << "TSF " << kind << " added ms, n=" << times.size()
-              << " p95=" << p95 << " p99=" << p99 << '\n';
+              << " p50=" << percentile(times, 50) << " p95=" << p95
+              << " p99=" << p99 << '\n';
     EXPECT_LE(p95, 2.0);
     EXPECT_LE(p99, 5.0);
   };
@@ -2237,6 +2392,11 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
   report("refused sync then async", refused);
   report("sync through deferred read", with_read);
   report("refused sync then async through deferred read", refused_with_read);
+  std::ranges::sort(enabled_sync);
+  std::cout << "TSF sync enabled ms, n=" << enabled_sync.size()
+            << " p50=" << percentile(enabled_sync, 50)
+            << " p95=" << percentile(enabled_sync, 95)
+            << " p99=" << percentile(enabled_sync, 99) << '\n';
   const auto cpu_after = CpuTimes::Read();
   if (cpu_after.total > cpu_before.total) {
     std::cout << "TSF machine warm_cpu_busy_pct="

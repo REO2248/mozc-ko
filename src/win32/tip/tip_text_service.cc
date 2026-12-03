@@ -1631,8 +1631,7 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
-      GetKoreanHanjaTables();
-      KoreanSession::PrepareHanjaModels();
+      // Explicit Hanja conversion initializes its tables and models on demand.
       // Initialize the system's grapheme data before the first TSF key.
       HasGraphemeBoundaries({}, L"가", {});
       WatchKoreanConfig();
