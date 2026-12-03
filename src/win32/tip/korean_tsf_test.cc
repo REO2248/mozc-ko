@@ -858,6 +858,38 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     if (com_) ::CoUninitialize();
     config::ConfigHandler::SetConfigFileNameForTesting(original_config_);
   }
+  // The bundled predictor is retrained from corpus data and no longer offers a
+  // completion for 학, so seed one through the user dictionary. Presentation
+  // tests then depend on TSF state instead of the current model contents.
+  void EnableFixtureSuggestions(KoreanSuggestionOptions options = {}) {
+    if (!suggestion_dictionary_) {
+      UserDictionaryStorage storage;
+      ASSERT_TRUE(storage.Lock());
+      const auto id = storage.CreateDictionary("suggestions");
+      ASSERT_TRUE(id.ok()) << id.status();
+      auto* dictionary = storage.GetUserDictionary(*id);
+      ASSERT_NE(dictionary, nullptr);
+      auto* entry = dictionary->add_entries();
+      entry->set_key("학");
+      entry->set_value("학교");
+      entry->set_korean_pos("NNG");
+      ASSERT_TRUE(storage.Save().ok());
+      suggestion_dictionary_ = std::make_shared<KoreanUserDictionary>(
+          std::string(storage.filename()));
+      const auto lookup = [&] {
+        return suggestion_dictionary_->Lookup(
+            KoreanUserDictionary::Match::kExact, "학", 1);
+      };
+      const auto deadline = Clock::now() + std::chrono::seconds(5);
+      while (lookup().empty() && Clock::now() < deadline) {
+        ::Sleep(10);
+      }
+      ASSERT_FALSE(lookup().empty());
+    }
+    options.user_dictionary = suggestion_dictionary_;
+    options.now = FrozenSuggestionTime;
+    State().session.EnableSuggestions(std::move(options));
+  }
   void Key(UINT vk, UINT scan = 0, bool pump = true, bool shift = false) {
     if (scan == 0) scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
     const LPARAM flags = 1 | (scan << 16);
@@ -1018,6 +1050,7 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   DWORD sink_cookie_ = TF_INVALID_COOKIE;
   std::unique_ptr<TextRenderer> text_renderer_;
   std::unique_ptr<WindowManager> renderer_;
+  std::shared_ptr<KoreanUserDictionary> suggestion_dictionary_;
   bool com_ = false;
   std::string original_config_;
 };
@@ -1610,7 +1643,7 @@ TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
 }
 
 TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -1811,7 +1844,7 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
 }
 
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
-  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  EnableFixtureSuggestions({.learning = true});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetScope(IS_PRIVATE);
@@ -1829,7 +1862,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
     config::Config settings;
     config::ConfigHandler::GetDefaultConfig(&settings);
     config::ConfigHandler::SetConfig(settings);
-    State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+    EnableFixtureSuggestions({.learning = true});
     if (!store_->text.empty()) Key(VK_SPACE);
     Type("gkr");
     ASSERT_TRUE(State().session.SuggestionPresented());
@@ -1845,7 +1878,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
-  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  EnableFixtureSuggestions({.learning = true});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetReadOnly();
@@ -1857,7 +1890,7 @@ TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   Key(VK_DOWN);
   ASSERT_TRUE(State().session.SuggestionPresented());
@@ -1874,7 +1907,7 @@ TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
 }
 
 TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_FALSE(State().session.SuggestionArmed());
@@ -1896,7 +1929,7 @@ TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
 }
 
 TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gk");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -1915,7 +1948,7 @@ TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
 }
 
 TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -1988,7 +2021,7 @@ TEST_F(KoreanTsfTest,
     TestService* service_;
     TextStore* store_;
   };
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   auto notification =
@@ -2004,7 +2037,7 @@ TEST_F(KoreanTsfTest,
 }
 
 TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -2024,7 +2057,7 @@ TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
