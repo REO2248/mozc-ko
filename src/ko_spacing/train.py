@@ -45,7 +45,7 @@ def read_corpus():
   return train, held_out, hard
 
 
-def examples(lines):
+def examples(lines, max_syllables=MAX_SYLLABLES):
   """Yield unspaced Hangul runs and the original gap labels."""
   for line in lines:
     for run in RUN.findall(line):
@@ -61,7 +61,7 @@ def examples(lines):
         chars.append(char)
         boundary = False
       # Match the inference limit. One syllable has no candidate gap.
-      if 2 <= len(chars) <= MAX_SYLLABLES:
+      if len(chars) >= 2 and (max_syllables is None or len(chars) <= max_syllables):
         yield ''.join(chars), gaps
 
 

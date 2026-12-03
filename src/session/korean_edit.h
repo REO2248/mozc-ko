@@ -58,7 +58,13 @@ struct KoreanCloseRequest {
 class KoreanEdit {
  public:
   enum class Step { kReplace, kCaret, kEnd, kBeginPreedit, kDone };
-  enum class Result { kApplied, kRetry, kInvalidated, kCommittedPreedit };
+  enum class Result {
+    kApplied,
+    kRetry,
+    kInvalidated,
+    kCommittedPreedit,
+    kDeferredPreedit,
+  };
 
   KoreanEdit(KoreanSession next, KoreanSession::Output output,
              bool has_composition)
@@ -89,7 +95,8 @@ class KoreanEdit {
         continue;
       }
       const Result result = apply(step_);
-      if (result == Result::kRetry || result == Result::kInvalidated) {
+      if (result == Result::kRetry || result == Result::kInvalidated ||
+          result == Result::kDeferredPreedit) {
         return result;
       }
       switch (step_) {
