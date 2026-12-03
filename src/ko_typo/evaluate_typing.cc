@@ -35,6 +35,26 @@ constexpr size_t kCasesPerFamily = 250;
 constexpr std::array<std::string_view, 5> kFamilies{
     "missed-shift", "boundary-omission", "boundary-transpose",
     "cross-hand-transpose", "adjacent"};
+using GroupSize = std::pair<std::string_view, size_t>;
+constexpr std::array<GroupSize, 9> kCleanGroupSizes{{
+    {"clean:held-out", 3477},
+    {"clean:names", 26},
+    {"clean:places", 21},
+    {"clean:honorifics", 23},
+    {"clean:dialect", 26},
+    {"clean:chat", 26},
+    {"clean:jamo", 25},
+    {"clean:mixed", 31},
+    {"clean:punctuation", 20},
+}};
+
+using PoolRow = std::array<std::string, 4>;
+
+PoolRow MakePoolRow(std::string_view family, std::string_view intended,
+                    std::string_view clean, std::string_view noisy) {
+  return {std::string(family), std::string(intended), std::string(clean),
+          std::string(noisy)};
+}
 
 template <size_t N>
 bool Split(std::string_view line, std::array<std::string_view, N>& fields) {
@@ -105,20 +125,37 @@ bool Materialize(std::istream& pool, const char* path, hangul::Engine& engine) {
 
 bool ReadCases(std::istream& pool, std::istream& typos, hangul::Engine& engine,
                std::vector<Case>& cases) {
+  std::set<PoolRow> allowed_typos;
   std::set<std::string> clean_words;
+  std::map<std::string_view, size_t> clean_counts;
   for (std::string line; std::getline(pool, line);) {
-    if (!line.starts_with("clean:")) continue;
     std::array<std::string_view, 4> fields;
     if (!Split(line, fields)) return false;
     const auto [group, word, clean, noisy] = fields;
+    if (!group.starts_with("clean:")) {
+      if (std::ranges::find(kFamilies, group) == kFamilies.end()) return false;
+      allowed_typos.emplace(MakePoolRow(group, word, clean, noisy));
+      continue;
+    }
+    const auto expected =
+        std::ranges::find(kCleanGroupSizes, group, &GroupSize::first);
     Keys keys = DecodeKeys(clean);
-    if (noisy != clean || internal::Replay(engine, keys) != word ||
+    if (expected == kCleanGroupSizes.end() || noisy != clean ||
+        internal::Replay(engine, keys) != word ||
         !clean_words.emplace(word).second) {
       std::cerr << "Invalid or duplicate clean control: " << line << '\n';
       return false;
     }
+    ++clean_counts[expected->first];
     cases.push_back({std::string(group), std::string(word), std::string(word),
                      std::move(keys)});
+  }
+  for (const auto& [group, expected] : kCleanGroupSizes) {
+    if (clean_counts[group] != expected) {
+      std::cerr << group << " has " << clean_counts[group]
+                << " cases, expected " << expected << '\n';
+      return false;
+    }
   }
   std::map<std::string_view, size_t> counts;
   std::set<std::string> intended_words;
@@ -130,6 +167,7 @@ bool ReadCases(std::istream& pool, std::istream& typos, hangul::Engine& engine,
     const auto name = std::ranges::find(kFamilies, family);
     Keys keys = DecodeKeys(noisy);
     if (name == kFamilies.end() || intended == typed || clean == noisy ||
+        !allowed_typos.contains(MakePoolRow(family, intended, clean, noisy)) ||
         internal::Replay(engine, DecodeKeys(clean)) != intended ||
         internal::Replay(engine, keys) != typed ||
         !intended_words.emplace(intended).second) {
@@ -140,10 +178,9 @@ bool ReadCases(std::istream& pool, std::istream& typos, hangul::Engine& engine,
     cases.push_back({std::string(family), std::string(intended),
                      std::string(typed), std::move(keys)});
   }
-  return !clean_words.empty() &&
-         std::ranges::all_of(kFamilies, [&](auto family) {
-           return counts[family] == kCasesPerFamily;
-         });
+  return std::ranges::all_of(kFamilies, [&](auto family) {
+    return counts[family] == kCasesPerFamily;
+  });
 }
 
 struct Stats {
@@ -223,8 +260,10 @@ int Run(int argc, char** argv) {
   std::string error;
   std::unique_ptr<Runfiles> runfiles(Runfiles::Create(argv[0], &error));
   const bool generate = argc == 6 && std::string_view(argv[4]) == "--generate";
-  if ((argc != 4 && !generate) || !runfiles) {
-    std::cerr << "Run with Bazel-provided data paths [--generate OUTPUT]. "
+  const bool validate = argc == 5 && std::string_view(argv[4]) == "--validate";
+  if ((argc != 4 && !generate && !validate) || !runfiles) {
+    std::cerr << "Run with Bazel-provided data paths [--generate OUTPUT | "
+                 "--validate]. "
               << error << '\n';
     return 1;
   }
@@ -247,6 +286,7 @@ int Run(int argc, char** argv) {
     std::cerr << "Could not validate evaluation data.\n";
     return 1;
   }
+  if (validate) return 0;
   std::cout
       << std::fixed << std::setprecision(3)
       << "costs,policy,margin_bits,group,n,intended_in_vocab,"

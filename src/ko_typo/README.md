@@ -68,6 +68,10 @@ leave the composed text unchanged or cannot be replayed, so realized rates
 vary by layout. Timing covers only `Search`, after warmup. It also measures
 100 requests per layout with a 32-stroke repeated-syllable input.
 
+This legacy benchmark uses flat edit costs to match the ranking policy of
+the checked-in results. The current search skips equivalent Shift edits,
+so timing and deadline-related results can differ from that snapshot.
+
 From `src`, with Anaconda removed from PATH on Windows:
 
 ```sh

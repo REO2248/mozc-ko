@@ -51,6 +51,9 @@ bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" run //ko_typo:eval
 
 The first command regenerates the checked-in pairs. The second replays
 each recorded clean and typo sequence and outputs the comparison as CSV.
+`bazelisk test //ko_typo:evaluate_typing_data_test` checks that each
+record agrees with its generated error family and keystrokes, and that
+each clean group has its expected size.
 `standalone` runs `Search` with three candidates and its 2 ms budget.
 `live` runs the session's `SearchUnknown` gate for a matching displayed
 string and an out-of-vocabulary original, using two candidates and the
@@ -110,8 +113,8 @@ for the original flat-ranking measurement.
 
 ## Recommended default
 
-Set automatic display to **off by default**. For opt-in live suggestions,
-start at **3.0 bits**. Compared with 2.25 bits that removes 12 of the 28
+Automatic display is **off by default**. Opt-in session suggestions use
+**3.0 bits**. Compared with 2.25 bits that removes 12 of the 28
 false proposals on held-out words and yields 22.720% top-1
 recall. At 3 bits, the clean stress set still yielded proposals on 13/25
 intentional jamo and 10/20 punctuated tokens. The other 153 stress controls

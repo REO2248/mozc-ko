@@ -110,6 +110,27 @@ TEST(KeyboardEditsTest, Uses390NumberAndPunctuationKeys) {
   EXPECT_TRUE(seen[Edit::kInsert].contains("k;41"));
 }
 
+TEST(CorrectorTest, KeepsShiftWhenTheNextKeyReadsIt) {
+  const auto layout = hangul::LoadLayout(R"pb(
+    base: "dubeolsik"
+    key {
+      key: "KeyQ"
+      case { when: "last_key == Shift+KeyK" jamo: "Tㄱ" }
+      case { jamo: "Tㅂ" }
+    }
+  )pb");
+  ASSERT_TRUE(layout.ok()) << layout.status();
+  hangul::Engine engine(*layout);
+  EXPECT_EQ(internal::Replay(engine, Keys("rkq")), "갑");
+  EXPECT_EQ(internal::Replay(engine, Keys("rKq")), "각");
+
+  const Corrector corrector(*layout, Vocabulary::FromTsv("각\t8\n"));
+  const auto candidates = SuggestWithFixedClock(corrector, Keys("rkq"));
+  ASSERT_EQ(candidates.size(), 1);
+  EXPECT_EQ(candidates.front().word, "각");
+  EXPECT_EQ(candidates.front().edit_cost, internal::Cost(Edit::kShift));
+}
+
 TEST(KeyboardEditsTest, PositionsInternationalKeysOnTheirOwnGeometry) {
   const auto has_neighbor = [](std::string_view from, std::string_view to,
                                KeyboardGeometry geometry) {

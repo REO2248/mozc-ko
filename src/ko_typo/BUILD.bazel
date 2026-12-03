@@ -147,27 +147,42 @@ mozc_run_build_tool(
     tool = ":build_typing_cases",
 )
 
+_TYPING_EVAL_ARGS = [
+    "$(rlocationpath :data)",
+    "$(rlocationpath :generate_typing_pool)",
+    "$(rlocationpath typing_data/typos.tsv)",
+]
+
+_TYPING_EVAL_DATA = [
+    "typing_data/NOTICE",
+    "typing_data/typos.tsv",
+    ":data",
+    ":generate_typing_pool",
+]
+
+_TYPING_EVAL_DEPS = [
+    ":corrector",
+    ":replay",
+    "//hangul:engine",
+    "//hangul:keycode",
+    "//hangul:layout",
+    "@rules_cc//cc/runfiles",
+]
+
 cc_binary(
     name = "evaluate_typing",
     testonly = True,
     srcs = ["evaluate_typing.cc"],
-    args = [
-        "$(rlocationpath :data)",
-        "$(rlocationpath :generate_typing_pool)",
-        "$(rlocationpath typing_data/typos.tsv)",
-    ],
-    data = [
-        "typing_data/NOTICE",
-        "typing_data/typos.tsv",
-        ":data",
-        ":generate_typing_pool",
-    ],
-    deps = [
-        ":corrector",
-        ":replay",
-        "//hangul:engine",
-        "//hangul:keycode",
-        "//hangul:layout",
-        "@rules_cc//cc/runfiles",
-    ],
+    args = _TYPING_EVAL_ARGS,
+    data = _TYPING_EVAL_DATA,
+    deps = _TYPING_EVAL_DEPS,
+)
+
+cc_test(
+    name = "evaluate_typing_data_test",
+    size = "small",
+    srcs = ["evaluate_typing.cc"],
+    args = _TYPING_EVAL_ARGS + ["--validate"],
+    data = _TYPING_EVAL_DATA,
+    deps = _TYPING_EVAL_DEPS,
 )
