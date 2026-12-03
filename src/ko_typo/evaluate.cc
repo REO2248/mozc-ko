@@ -272,8 +272,9 @@ bool Evaluate(const std::shared_ptr<const Vocabulary>& vocabulary,
   }
   const Encoder encoder(**layout);
   hangul::Engine engine(*layout);
-  const Corrector corrector(*layout, vocabulary, hangul::Options(),
-                            {.original_margin_bits = margin});
+  const Corrector corrector(
+      *layout, vocabulary, hangul::Options(),
+      {.original_margin_bits = margin, .use_touch_typing_costs = false});
   const bool by_group = margin == CorrectorOptions::kDefaultOriginalMarginBits;
   std::istringstream input(held_out);
   std::mt19937 random(20261203);

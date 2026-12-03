@@ -38,6 +38,8 @@ struct CorrectorOptions {
   // Applied to originals composed solely of modern Hangul syllables.
   // A nonfinite or negative value falls back to the default.
   double original_margin_bits = kDefaultOriginalMarginBits;
+  // Applies the physical touch-typing prior for the ANSI two-set layout.
+  bool use_touch_typing_costs = true;
 };
 
 struct SearchResult {
