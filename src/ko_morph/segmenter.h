@@ -61,6 +61,10 @@ class Segmenter {
   // separate choice of reading in context.
   Analysis Analyze(std::string_view eojeol) const;
 
+  // Find a complete dictionary analysis, even when Analyze() prefers an
+  // unknown prefix. Returns no morphemes if no complete path exists.
+  Analysis AnalyzeKnownWord(std::string_view eojeol) const;
+
   // Recover a compound inside an unknown span of Analyze(). Require a single
   // complete segmentation into two or more unambiguous multi-syllable Hanja
   // nouns, and return byte offsets relative to that span.
@@ -89,8 +93,9 @@ class Segmenter {
   };
 
   Segmenter() = default;
+  enum class WordMode { kOpenVocabulary, kKnownWord, kHanjaNounPrefix };
   Analysis AnalyzeWord(std::string_view word, size_t byte_offset,
-                       bool require_hanja_noun = false) const;
+                       WordMode mode = WordMode::kOpenVocabulary) const;
 
   uint16_t Connection(Pos rid, Pos lid) const;
 

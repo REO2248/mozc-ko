@@ -16,9 +16,11 @@ namespace mozc::config {
 
 namespace {
 
+constexpr wchar_t kLayoutValue[] = L"KoreanLayout";
+
 std::optional<KoreanConfig::Layout> KoreanRegistryLayout(
     KoreanRegistryReader read) {
-  const auto layout = read(L"KoreanLayout");
+  const auto layout = read(kLayoutValue);
   if (!layout || *layout > KoreanConfig::Layout_MAX ||
       !KoreanConfig::Layout_IsValid(static_cast<int>(*layout))) {
     return std::nullopt;
@@ -41,7 +43,6 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
   if (initial.field() != edited.field()) { \
     settings->set_##field(edited.field()); \
   }
-  COPY_IF_EDITED(layout)
   COPY_IF_EDITED(right_alt_toggles)
   COPY_IF_EDITED(right_ctrl_converts)
   COPY_IF_EDITED(completion)
@@ -92,13 +93,11 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
 #undef COPY_ENGINE_OPTION_IF_EDITED
 }
 
-KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
-                                        KoreanRegistryReader read) {
+KoreanConfig WithKoreanRegistrySettings(const KoreanConfig& config,
+                                       KoreanRegistryReader read) {
   KoreanConfig result = config;
-  if (!result.has_layout()) {
-    if (const auto layout = KoreanRegistryLayout(read)) {
-      result.set_layout(*layout);
-    }
+  if (const auto layout = KoreanRegistryLayout(read)) {
+    result.set_layout(*layout);
   }
 
   struct Binding {
@@ -147,12 +146,20 @@ std::optional<uint32_t> ReadKoreanRegistryDword(const wchar_t* name) {
 }
 
 KoreanConfig::Layout ReadKoreanLayout(const KoreanConfig& config) {
-  if (config.has_layout()) return config.layout();
+  // The config file carries this setting for installations predating the
+  // persistent registry setting in the Windows dialog.
   return KoreanRegistryLayout(ReadKoreanRegistryDword).value_or(config.layout());
 }
 
+bool WriteKoreanLayout(KoreanConfig::Layout layout) {
+  if (!KoreanConfig::Layout_IsValid(layout)) return false;
+  const auto value = static_cast<DWORD>(layout);
+  return ::RegSetKeyValueW(HKEY_CURRENT_USER, kMozcRegKey, kLayoutValue,
+                           REG_DWORD, &value, sizeof(value)) == ERROR_SUCCESS;
+}
+
 KoreanConfig ReadKoreanConfig(const Config& config) {
-  return WithKoreanRegistryDefaults(config.korean_config(),
+  return WithKoreanRegistrySettings(config.korean_config(),
                                     ReadKoreanRegistryDword);
 }
 #endif

@@ -1,6 +1,7 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <ctffunc.h>
 #include <inputscope.h>
 #include <msctf.h>
 #include <textstor.h>
@@ -28,7 +29,9 @@
 #include "base/system_util.h"
 #include "base/win32/com_implements.h"
 #include "base/win32/wide_char.h"
+#include "client/user_dictionary/user_dictionary_storage.h"
 #include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -37,6 +40,7 @@
 #include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
+#include "session/korean_user_dictionary.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "win32/tip/tip_edit_session.h"
@@ -44,6 +48,7 @@
 #include "win32/tip/tip_hanja_boundary.h"
 #include "win32/tip/tip_keyevent_handler.h"
 #include "win32/tip/tip_private_context.h"
+#include "win32/tip/tip_reconvert_function.h"
 #include "win32/tip/tip_status.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
@@ -216,12 +221,13 @@ class TextStore final
   }
   STDMETHODIMP RequestLock(DWORD flags, HRESULT* session) override {
     ++locks;
-    if (deny_sync && (flags & TS_LF_SYNC) &&
-        (flags & TS_LF_READWRITE) == TS_LF_READWRITE) {
-      deny_sync = false;
+    const bool write = (flags & TS_LF_READWRITE) == TS_LF_READWRITE;
+    if ((flags & TS_LF_SYNC) && (write ? deny_sync : deny_sync_read)) {
+      (write ? deny_sync : deny_sync_read) = false;
       ++refused;
       *session = TS_E_SYNCHRONOUS;
-    } else if (locked || (refused && hold_async && !(flags & TS_LF_SYNC))) {
+    } else if (locked || ((refused || hold_host_reconversion) && hold_async &&
+                          !(flags & TS_LF_SYNC))) {
       if (flags & TS_LF_SYNC) {
         *session = TS_E_SYNCHRONOUS;
       } else {
@@ -251,7 +257,7 @@ class TextStore final
   }
   STDMETHODIMP GetAttribute(REFGUID id, VARIANT* value) override {
     ::VariantInit(value);
-    if (id == kInputScope && !scope_split) {
+    if (id == kInputScope && !scope_split && expose_scope) {
       value->vt = VT_UNKNOWN;
       value->punkVal = MakeComPtr<InputScopeValue>(scope).detach();
     }
@@ -360,6 +366,7 @@ class TextStore final
   STDMETHODIMP FindNextAttrTransition(LONG start, LONG halt, ULONG,
                                       const TS_ATTRID*, DWORD flags, LONG* next,
                                       BOOL* found, LONG* offset) override {
+    if (!expose_attr_transitions) return E_NOTIMPL;
     const bool backwards = (flags & TS_ATTR_FIND_BACKWARDS) != 0;
     if (scope_split &&
         (backwards ? halt <= *scope_split && *scope_split < start
@@ -459,6 +466,11 @@ class TextStore final
     const TS_TEXTCHANGE change{0, previous_end, End()};
     sink_->OnTextChange(0, &change);
   }
+  void ReplaceFromHost(LONG position, wchar_t value) {
+    text[position] = value;
+    const TS_TEXTCHANGE change{position, position + 1, position + 1};
+    sink_->OnTextChange(0, &change);
+  }
   void PlaceCaret(LONG position) {
     selection.acpStart = selection.acpEnd = position;
     sink_->OnSelectionChange();
@@ -487,7 +499,9 @@ class TextStore final
   TS_SELECTION_ACP selection{0, 0, {TS_AE_NONE, FALSE}};
   HWND window = nullptr;
   bool deny_sync = false;
+  bool deny_sync_read = false;
   bool hold_async = false;
+  bool hold_host_reconversion = false;
   bool no_layout = false;
   bool layout_from_caret = false;
   LONG layout_preedit_length = 0;
@@ -495,6 +509,8 @@ class TextStore final
   bool fail_selection = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
+  bool expose_scope = true;
+  bool expose_attr_transitions = true;
   int locks = 0;
   int refused = 0;
   ULONG max_text_read = 0;
@@ -592,6 +608,31 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   STDMETHODIMP OnEndEdit(ITfContext* context, TfEditCookie cookie,
                          ITfEditRecord* record) override {
     ++edits;
+    if (text_update_queries) {
+      class CountedRecord final
+          : public ComImplements<ComImplementsTraits, ITfEditRecord> {
+       public:
+        CountedRecord(ITfEditRecord* record, int* count)
+            : record_(record), count_(count) {}
+        STDMETHODIMP GetSelectionStatus(BOOL* changed) override {
+          return record_->GetSelectionStatus(changed);
+        }
+        STDMETHODIMP GetTextAndPropertyUpdates(
+            DWORD flags, const GUID** properties, ULONG count,
+            IEnumTfRanges** ranges) override {
+          ++*count_;
+          return record_->GetTextAndPropertyUpdates(flags, properties, count,
+                                                    ranges);
+        }
+
+       private:
+        ITfEditRecord* record_;
+        int* count_;
+      };
+      auto counted = MakeComPtr<CountedRecord>(record, text_update_queries);
+      return TipEditSessionImpl::OnEndEdit(this, context, cookie,
+                                           counted.get());
+    }
     return TipEditSessionImpl::OnEndEdit(this, context, cookie, record);
   }
   TfClientId GetClientID() const override { return client_id; }
@@ -622,7 +663,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   }
   ITfThreadMgr* GetThreadManager() const override { return manager.get(); }
   TipPrivateContext* GetPrivateContext(ITfContext* other) override {
-    return other == context ? &private_context : nullptr;
+    return other == context ? active_private_context : nullptr;
   }
   TipThreadContext* GetThreadContext() override { return &thread; }
   void PostUIUpdateMessage() override { posted = true; }
@@ -733,6 +774,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   TextStore* native = nullptr;
   TfClientId client_id = TF_CLIENTID_NULL;
   TipPrivateContext private_context;
+  TipPrivateContext* active_private_context = &private_context;
   TipThreadContext thread;
   HWND receiver = nullptr;
   WindowManager* windows = nullptr;
@@ -746,6 +788,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   std::vector<hanja::Choice> pending_hanja_choices;
   std::optional<commands::RendererCommand> pending_render;
   int edits = 0;
+  int* text_update_queries = nullptr;
   int rendered = 0;
   int replays = 0;
   int receipts = 0;
@@ -764,14 +807,13 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
                                              CLSCTX_INPROC_SERVER,
                                              IID_PPV_ARGS(&manager))));
     service_.manager = MakeComPtr<BackgroundThreadManager>(manager.get());
-    TfClientId owner_id = TF_CLIENTID_NULL;
-    ASSERT_TRUE(SUCCEEDED(service_.manager->Activate(&owner_id)));
+    ASSERT_TRUE(SUCCEEDED(service_.manager->Activate(&owner_id_)));
     wil::com_ptr_nothrow<ITfClientId> client_ids;
     ASSERT_TRUE(SUCCEEDED(manager->QueryInterface(IID_PPV_ARGS(&client_ids))));
     GUID test_tip;
     ASSERT_TRUE(SUCCEEDED(::CoCreateGuid(&test_tip)));
     ASSERT_TRUE(SUCCEEDED(client_ids->GetClientId(test_tip, &service_.client_id)));
-    ASSERT_NE(service_.client_id, owner_id);
+    ASSERT_NE(service_.client_id, owner_id_);
     ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&document_)));
     store_ = MakeComPtr<TextStore>();
     store_->window =
@@ -782,8 +824,8 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     service_.native = store_.get();
     TfEditCookie owner = TF_INVALID_COOKIE;
     ASSERT_TRUE(SUCCEEDED(document_->CreateContext(
-        owner_id, 0, static_cast<ITextStoreACP*>(store_.get()),
-        &context_, &owner)));
+        owner_id_, 0, static_cast<ITextStoreACP*>(store_.get()), &context_,
+        &owner)));
     ASSERT_TRUE(SUCCEEDED(document_->Push(context_.get())));
     service_.context = context_.get();
     State().session = KoreanSession(KoreanLayout::kDubeolsik);
@@ -815,6 +857,38 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     if (store_ && store_->window) ::DestroyWindow(store_->window);
     if (com_) ::CoUninitialize();
     config::ConfigHandler::SetConfigFileNameForTesting(original_config_);
+  }
+  // The bundled predictor is retrained from corpus data and no longer offers a
+  // completion for 학, so seed one through the user dictionary. Presentation
+  // tests then depend on TSF state instead of the current model contents.
+  void EnableFixtureSuggestions(KoreanSuggestionOptions options = {}) {
+    if (!suggestion_dictionary_) {
+      UserDictionaryStorage storage;
+      ASSERT_TRUE(storage.Lock());
+      const auto id = storage.CreateDictionary("suggestions");
+      ASSERT_TRUE(id.ok()) << id.status();
+      auto* dictionary = storage.GetUserDictionary(*id);
+      ASSERT_NE(dictionary, nullptr);
+      auto* entry = dictionary->add_entries();
+      entry->set_key("학");
+      entry->set_value("학교");
+      entry->set_korean_pos("NNG");
+      ASSERT_TRUE(storage.Save().ok());
+      suggestion_dictionary_ = std::make_shared<KoreanUserDictionary>(
+          std::string(storage.filename()));
+      const auto lookup = [&] {
+        return suggestion_dictionary_->Lookup(
+            KoreanUserDictionary::Match::kExact, "학", 1);
+      };
+      const auto deadline = Clock::now() + std::chrono::seconds(5);
+      while (lookup().empty() && Clock::now() < deadline) {
+        ::Sleep(10);
+      }
+      ASSERT_FALSE(lookup().empty());
+    }
+    options.user_dictionary = suggestion_dictionary_;
+    options.now = FrozenSuggestionTime;
+    State().session.EnableSuggestions(std::move(options));
   }
   void Key(UINT vk, UINT scan = 0, bool pump = true, bool shift = false) {
     if (scan == 0) scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
@@ -854,6 +928,52 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   }
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
+  }
+  wil::com_ptr_nothrow<ITfRange> ReadSelection() {
+    class SelectionEdit final
+        : public ComImplements<ComImplementsTraits, ITfEditSession> {
+     public:
+      explicit SelectionEdit(ITfContext* context) : context_(context) {}
+      STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+        TF_SELECTION selection{};
+        ULONG fetched = 0;
+        const HRESULT hr = context_->GetSelection(cookie, TF_DEFAULT_SELECTION,
+                                                  1, &selection, &fetched);
+        range.attach(selection.range);
+        return hr == S_OK && fetched == 1 && range ? S_OK : E_FAIL;
+      }
+
+      wil::com_ptr_nothrow<ITfRange> range;
+
+     private:
+      ITfContext* context_;
+    };
+    auto edit = MakeComPtr<SelectionEdit>(context_.get());
+    HRESULT result = E_FAIL;
+    EXPECT_EQ(context_->RequestEditSession(service_.client_id, edit.get(),
+                                           TF_ES_SYNC | TF_ES_READ, &result),
+              S_OK);
+    EXPECT_EQ(result, S_OK);
+    return std::move(edit->range);
+  }
+  template <typename Callback>
+  HRESULT RunOwnerEdit(Callback callback) {
+    class Edit final
+        : public ComImplements<ComImplementsTraits, ITfEditSession> {
+     public:
+      explicit Edit(Callback callback) : callback_(std::move(callback)) {}
+      STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+        return callback_(cookie);
+      }
+
+     private:
+      Callback callback_;
+    };
+    auto edit = MakeComPtr<Edit>(std::move(callback));
+    HRESULT result = E_FAIL;
+    const HRESULT request = context_->RequestEditSession(
+        owner_id_, edit.get(), TF_ES_SYNC | TF_ES_READWRITE, &result);
+    return FAILED(request) ? request : result;
   }
   void ShiftKey(UINT vk, UINT scan) {
     Key(vk, scan, /*pump=*/true, /*shift=*/true);
@@ -907,6 +1027,9 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     return *service_.private_context.korean_state();
   }
 
+  void ReportHanjaKeyLatency(const std::wstring& surrounding_document,
+                             bool long_context);
+
   void TypeToNoSpaceRollover() {
     service_.private_context.ApplyKoreanInputSettings();
     State().session.SetNoSpaceMode(true);
@@ -919,6 +1042,7 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
 
   const Clock::time_point fixture_started_ = Clock::now();
   TestService service_;
+  TfClientId owner_id_ = TF_CLIENTID_NULL;
   wil::com_ptr_nothrow<TextStore> store_;
   wil::com_ptr_nothrow<ITfDocumentMgr> document_;
   wil::com_ptr_nothrow<ITfContext> context_;
@@ -926,6 +1050,7 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   DWORD sink_cookie_ = TF_INVALID_COOKIE;
   std::unique_ptr<TextRenderer> text_renderer_;
   std::unique_ptr<WindowManager> renderer_;
+  std::shared_ptr<KoreanUserDictionary> suggestion_dictionary_;
   bool com_ = false;
   std::string original_config_;
 };
@@ -1150,6 +1275,82 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsAndNextEnterPassesThrough) {
   EXPECT_EQ(store_->text, L"한글\n");
 }
 
+TEST_F(KoreanTsfTest, EnterStaysEatenIfCompositionEndsAfterTestKeyDown) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  constexpr LPARAM flags = 1 | (0x1c << 16);
+  BOOL eaten = FALSE;
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                            VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+
+  // A text-store notification can close the composition before the host
+  // delivers the already tested key to the sink.
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  service_.Pump();
+  ASSERT_FALSE(State().composition);
+  EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                        flags, &eaten),
+            S_OK);
+  EXPECT_TRUE(eaten);
+  EXPECT_EQ(store_->text, L"한글");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글\n");
+}
+
+TEST_F(KoreanTsfTest, QueuedCompositionEnterDoesNotRequireNativeReplay) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  // Model an outstanding edit-session request that still owns the queue.
+  State().key_requested = true;
+  Key('S', /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 1);
+  service_.can_defer_input = false;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 2);
+  State().key_requested = false;
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().keys.empty());
+  EXPECT_EQ(store_->text, L"한글ㄴ");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, HostEnterReplaysOnceAfterQueuedCommit) {
+  for (const UINT commit_key : {VK_RETURN, VK_SPACE}) {
+    SCOPED_TRACE(commit_key);
+    const std::wstring prefix = store_->text;
+    const int replays = service_.replays;
+    Type("gksrmf");
+    ASSERT_TRUE(State().composition);
+    store_->deny_sync = true;
+    store_->hold_async = true;
+    Key(commit_key, /*scan=*/0, /*pump=*/false);
+    ASSERT_TRUE(WaitForPendingLock());
+    Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+    FinishQueuedKeys();
+    ASSERT_TRUE(State().keys.empty());
+    EXPECT_EQ(store_->text,
+              prefix + (commit_key == VK_RETURN ? L"한글\n" : L"한글 \n"));
+    EXPECT_FALSE(State().composition);
+    EXPECT_EQ(service_.replays, replays + 1);
+  }
+}
+
+TEST_F(KoreanTsfTest, CompositionEnterIsEatenWhenSelectionIsUnavailable) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  store_->fail_selection = true;
+  Key(VK_RETURN);
+  store_->fail_selection = false;
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"한글");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
 TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   for (const UINT toggle : {VK_HANGUL, VK_RMENU}) {
     SCOPED_TRACE(toggle);
@@ -1175,7 +1376,7 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   }
 }
 
-TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
+TEST_F(KoreanTsfTest, RegistryInputSettingsChangeInTheSameContext) {
   // Redirect HKCU in this process so the test does not touch the user's
   // configuration. Set up the real TSF context before redirecting it.
   const std::wstring path =
@@ -1203,36 +1404,96 @@ TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
                               sizeof(layout)), ERROR_SUCCESS);
   };
 
+  // An older version may have saved an explicit layout in config1.db.
+  // The same live registry control must work for those users.
+  auto stored = config::ConfigHandler::GetCopiedConfig();
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::DUBEOLSIK);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+
   Type("gksrmf");
   ASSERT_EQ(store_->text, L"한글");
-  set_layout(1);
+  set_layout(1);  // An active composition keeps its original layout.
   Key(VK_RETURN);
   ASSERT_EQ(store_->text, L"한글");
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글");
 
-  set_layout(2);
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글");
-  Type("uf");
-  ShiftKey('2', 0x03);
-  EXPECT_EQ(State().session.Preedit(), "닭");
-  Key(VK_RETURN);
+  const auto expect_layout = [&](DWORD layout, auto type, const wchar_t* word) {
+    SCOPED_TRACE(layout);
+    const auto expect_word = [&] {
+      const auto prior_text = store_->text;
+      type();
+      Key(VK_RETURN);
+      EXPECT_EQ(store_->text, prior_text + word);
+    };
+    expect_word();
+    // A newly initialized TIP context reads the same layout from storage.
+    TipPrivateContext fresh;
+    service_.active_private_context = &fresh;
+    const auto restore_context = wil::scope_exit(
+        [&] { service_.active_private_context = &service_.private_context; });
+    expect_word();
+  };
 
-  set_layout(3);
-  Key('R', 0x13);
-  ShiftKey('K', 0x25);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
-  Key(VK_RETURN);
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(1, [&] { Type("ufwx"); }, L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_FINAL));
+  expect_layout(2, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(
+      2,
+      [&] {
+        Type("uf");
+        ShiftKey('2', 0x03);
+      },
+      L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK_OLD));
+  expect_layout(
+      3,
+      [&] {
+        Type("g");
+        ShiftKey('K', 0x25);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_OLD));
+  expect_layout(
+      4,
+      [&] {
+        Type("m");
+        ShiftKey(VK_OEM_2, 0x35);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK));
+  expect_layout(0, [&] { Type("gksrmf"); }, L"한글");
 
-  set_layout(4);
-  Key('K', 0x25);
-  ShiftKey(VK_OEM_2, 0x35);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
+  ASSERT_EQ(::RegDeleteValueW(settings.get(), L"KoreanLayout"), ERROR_SUCCESS);
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::SEBEOLSIK_390);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
+
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK));
+  constexpr DWORD enabled = 1;
+  ASSERT_EQ(::RegSetValueExW(settings.get(), L"KoreanEnterPassThrough", 0,
+                            REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                            sizeof(enabled)), ERROR_SUCCESS);
+  Type("gksrmf");
   Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글닭\u1100\u119E\u1100\u119E");
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n"));
+  EXPECT_FALSE(State().composition);
+
+  Type("gksrmf");
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_TRUE(WaitForPendingLock());
+  FinishQueuedKeys();
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글\n"));
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 1);
+
+  Type("gksrmf");
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/true, /*shift=*/true);
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글"));
+  EXPECT_FALSE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, NoSpaceFocusedHanjaReplacesOnlyTheNoun) {
@@ -1382,7 +1643,7 @@ TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
 }
 
 TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -1415,6 +1676,43 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
   EXPECT_TRUE(::IsWindowVisible(State().suggestion_window));
   EXPECT_EQ(::GetAncestor(State().suggestion_window, GA_ROOT),
             State().suggestion_window);
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
+TEST_F(KoreanTsfTest, CompletionReachesRendererWhenOnlyViewIsLaidOut) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->no_layout = true;
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_EQ(store_->text, L"있습니");
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(service_.pending_render);
+  const auto& command = *service_.pending_render;
+  ASSERT_TRUE(command.visible());
+  ASSERT_EQ(command.output().candidate_window().category(),
+            commands::SUGGESTION);
+  ASSERT_GT(command.output().candidate_window().candidate_size(), 0);
+  EXPECT_EQ(command.output().candidate_window().candidate(0).value(),
+            "있습니다");
+  const auto& position = command.application_info().composition_target();
+  EXPECT_GT(position.line_height(), 0);
+  EXPECT_EQ(position.top_left().x(), position.document_area().left());
+  EXPECT_EQ(position.top_left().y(), position.document_area().top());
+  renderer_->UpdateLayout(command);
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  service_.defer_render = false;
+  store_->no_layout = false;
+  service_.PostUIUpdateMessage();
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  RECT bounds{};
+  ASSERT_TRUE(::GetWindowRect(State().suggestion_window, &bounds));
+  EXPECT_GE(bounds.top, 50);
   Key(VK_TAB);
   EXPECT_EQ(store_->text, L"있습니다");
 }
@@ -1546,7 +1844,7 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
 }
 
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
-  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  EnableFixtureSuggestions({.learning = true});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetScope(IS_PRIVATE);
@@ -1564,7 +1862,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
     config::Config settings;
     config::ConfigHandler::GetDefaultConfig(&settings);
     config::ConfigHandler::SetConfig(settings);
-    State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+    EnableFixtureSuggestions({.learning = true});
     if (!store_->text.empty()) Key(VK_SPACE);
     Type("gkr");
     ASSERT_TRUE(State().session.SuggestionPresented());
@@ -1580,7 +1878,7 @@ TEST_F(KoreanTsfTest, ChangingHistoryPolicyRevokesRenderedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
-  State().session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  EnableFixtureSuggestions({.learning = true});
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->SetReadOnly();
@@ -1592,7 +1890,7 @@ TEST_F(KoreanTsfTest, ReadOnlyHostCannotSelectDisplayedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   Key(VK_DOWN);
   ASSERT_TRUE(State().session.SuggestionPresented());
@@ -1609,7 +1907,7 @@ TEST_F(KoreanTsfTest, HidingDuringLockWaitFallsBackToOrdinaryEnterOnce) {
 }
 
 TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_FALSE(State().session.SuggestionArmed());
@@ -1631,7 +1929,7 @@ TEST_F(KoreanTsfTest, QueuedEnterCannotUseLaterRenderedFocus) {
 }
 
 TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gk");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -1650,7 +1948,7 @@ TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
 }
 
 TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
@@ -1723,7 +2021,7 @@ TEST_F(KoreanTsfTest,
     TestService* service_;
     TextStore* store_;
   };
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   auto notification =
@@ -1739,7 +2037,7 @@ TEST_F(KoreanTsfTest,
 }
 
 TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   store_->deny_sync = true;
@@ -1759,7 +2057,7 @@ TEST_F(KoreanTsfTest, FocusRoundTripInvalidatesQueuedSuggestion) {
 }
 
 TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
-  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  EnableFixtureSuggestions();
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
@@ -1787,13 +2085,14 @@ TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
 }
 
 TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
+  store_->layout_from_caret = true;
   store_->SetDocument(L"학교");
   store_->Select(0, 2);
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
-  ASSERT_EQ(store_->text, L"學校");
+  EXPECT_EQ(store_->text, L"學校");
 
   store_->SetDocument(L"이전 ");
   store_->PlaceCaret(3);
@@ -1803,25 +2102,427 @@ TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   ASSERT_EQ(store_->text, L"이전 학교");
   // A host may refresh its ACP positions after the composition ends.
   State().ClearRecentHangul();
-  store_->no_layout = true;
   Key(VK_RCONTROL);
-  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"이전 學校");
 }
 
-TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
-  Type("gkrry");
-  ASSERT_EQ(store_->text, L"학교");
-  State().ClearCommittedPrefix();
-  Key(VK_HANJA);
+TEST_F(KoreanTsfTest, HostReconversionIsExposedByFunctionProvider) {
+  auto text_service = TipTextServiceFactory::Create();
+  wil::com_ptr_nothrow<ITfFunctionProvider> provider;
+  ASSERT_EQ(text_service->QueryInterface(IID_PPV_ARGS(&provider)), S_OK);
+  wil::com_ptr_nothrow<IUnknown> function;
+  ASSERT_EQ(
+      provider->GetFunction(GUID_NULL, __uuidof(ITfFnReconversion), &function),
+      S_OK);
+  wil::com_ptr_nothrow<ITfFnReconversion> reconvert;
+  EXPECT_EQ(function->QueryInterface(IID_PPV_ARGS(&reconvert)), S_OK);
+}
+
+TEST_F(KoreanTsfTest, HostReconversionReturnsCandidatesAndWritesOnlyNfdNoun) {
+  store_->SetDocument(L" 학교에서 ");
+  store_->Select(1, 10);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  ASSERT_EQ(function->QueryRange(input.get(), nullptr, &convertible), S_OK);
+  EXPECT_TRUE(convertible);
+  store_->PlaceCaret(store_->End());
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(target.get(), &candidates), S_OK);
+  ASSERT_TRUE(candidates);
+  function.reset();
+  ULONG count = 0;
+  ASSERT_EQ(candidates->GetCandidateNum(&count), S_OK);
+  ASSERT_GT(count, 0);
+  wil::com_ptr_nothrow<ITfCandidateString> first;
+  ASSERT_EQ(candidates->GetCandidate(0, &first), S_OK);
+  wil::unique_bstr text;
+  ASSERT_EQ(first->GetString(text.addressof()), S_OK);
+  EXPECT_STREQ(text.get(), L"學校에서");
+  ASSERT_EQ(candidates->SetResult(0, CAND_SELECTED), S_OK);
+  EXPECT_TRUE(store_->text_writes.empty());
+  store_->writable_end = 6;
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L" 學校에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 6}}));
+}
+
+TEST_F(KoreanTsfTest, HostReconvertOpensImeCandidatesFromCaret) {
+  store_->SetDocument(L" 학교에서 ");
+  store_->PlaceCaret(5);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  ASSERT_EQ(function->Reconvert(target.get()), S_OK);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  EXPECT_EQ(store_->text, L" 학교에서 ");
+  service_.Pump();
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L" 學校에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 3}}));
+}
+
+TEST_F(KoreanTsfTest, HostReconvertUsesWholeWordAtStartAndInteriorCaret) {
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  for (LONG position : {2, 3}) {
+    store_->SetDocument(L"앞 학교 뒤");
+    store_->PlaceCaret(position);
+    auto input = ReadSelection();
+    ASSERT_TRUE(input);
+    wil::com_ptr_nothrow<ITfRange> target;
+    BOOL convertible = FALSE;
+    ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+    ASSERT_TRUE(convertible && target);
+    ASSERT_EQ(function->Reconvert(target.get()), S_OK);
+    ASSERT_EQ(State().session.candidate_reading(), "학교");
+    service_.Pump();
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"앞 學校 뒤");
+  }
+}
+
+TEST_F(KoreanTsfTest, HostReconvertDisplaysAfterSynchronousReadIsRefused) {
+  store_->SetDocument(L"학교 학생");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  store_->deny_sync_read = true;
+  store_->hold_async = true;
+  ASSERT_EQ(function->Reconvert(target.get()), S_OK);
+  EXPECT_FALSE(store_->deny_sync_read);
+  EXPECT_FALSE(State().session.HasHanja());
+  ASSERT_TRUE(WaitForPendingLock());
+  ASSERT_EQ(RunOwnerEdit([&](TfEditCookie cookie) {
+              LONG shifted = 0;
+              if (FAILED(target->ShiftEnd(cookie, 3, &shifted, nullptr)) ||
+                  shifted != 3 ||
+                  FAILED(target->ShiftStart(cookie, 3, &shifted, nullptr)) ||
+                  shifted != 3) {
+                return E_FAIL;
+              }
+              return S_OK;
+            }),
+            S_OK);
+  store_->GrantPending();
+  service_.Pump();
   EXPECT_EQ(State().session.candidate_reading(), "학교");
-  Key(VK_ESCAPE);
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, DeferredHostReconvertDropsARequestAfterFocusChanges) {
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  store_->deny_sync_read = true;
+  store_->hold_async = true;
+  ASSERT_EQ(function->Reconvert(input.get()), S_OK);
+  ASSERT_TRUE(WaitForPendingLock());
+  service_.thread.IncrementFocusRevision();
+  store_->GrantPending();
+  service_.Pump();
+  EXPECT_FALSE(State().session.HasHanja());
+}
+
+TEST_F(KoreanTsfTest, HostReconvertEnterDoesNotWriteOverForeignComposition) {
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  ASSERT_EQ(function->Reconvert(input.get()), S_OK);
+  service_.Pump();
+  ASSERT_TRUE(State().session.HasHanja());
+  wil::com_ptr_nothrow<ITfContextComposition> compositions;
+  ASSERT_EQ(context_->QueryInterface(IID_PPV_ARGS(&compositions)), S_OK);
+  auto sink = MakeComPtr<CompositionSink>();
+  wil::com_ptr_nothrow<ITfComposition> foreign;
+  ASSERT_EQ(RunOwnerEdit([&](TfEditCookie cookie) {
+              return compositions->StartComposition(cookie, input.get(),
+                                                    sink.get(), &foreign);
+            }),
+            S_OK);
+  ASSERT_TRUE(foreign);
+  ASSERT_TRUE(State().session.HasHanja());
+  Key(VK_RETURN);
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"학교");
-  EXPECT_EQ(State().session.Preedit(), "교");
-  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_TRUE(store_->text_writes.empty());
+  EXPECT_EQ(RunOwnerEdit([&](TfEditCookie cookie) {
+              return foreign->EndComposition(cookie);
+            }),
+            S_OK);
+}
+
+TEST_F(KoreanTsfTest, HostReconversionWithoutAttributeTransitions) {
+  store_->expose_attr_transitions = false;
+  store_->SetDocument(L" 학교 ");
+  store_->Select(1, 3);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(target.get(), &candidates), S_OK);
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L" 學校 ");
+
+  store_->SetDocument(L" 학교 ");
+  store_->Select(1, 3);
+  input = ReadSelection();
+  ASSERT_TRUE(input);
+  for (InputScope scope : {IS_PASSWORD, IS_PRIVATE}) {
+    store_->SetScope(scope);
+    store_->text_reads.clear();
+    convertible = TRUE;
+    target.reset();
+    EXPECT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+    EXPECT_FALSE(convertible);
+    EXPECT_FALSE(target);
+    EXPECT_TRUE(store_->text_reads.empty());
+  }
+}
+
+TEST_F(KoreanTsfTest, HostReconversionWritesOnlyTheConvertibleSyllable) {
+  store_->expose_scope = false;
+  store_->SetScope(IS_DEFAULT);
+  store_->SetDocument(L"똠학똠");
+  store_->Select(0, 3);
+  auto range = ReadSelection();
+  ASSERT_TRUE(range);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(range.get(), &candidates), S_OK);
+  wil::com_ptr_nothrow<ITfCandidateString> first;
+  ASSERT_EQ(candidates->GetCandidate(0, &first), S_OK);
+  wil::unique_bstr text;
+  ASSERT_EQ(first->GetString(text.addressof()), S_OK);
+  EXPECT_STREQ(text.get(), L"똠學똠");
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"똠學똠");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 2}}));
+}
+
+TEST_F(KoreanTsfTest, HostReconversionRejectsProtectedAndSplitGraphemes) {
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  const auto expect_rejected = [&] {
+    auto input = ReadSelection();
+    ASSERT_TRUE(input);
+    wil::com_ptr_nothrow<ITfRange> target;
+    BOOL convertible = TRUE;
+    EXPECT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+    EXPECT_FALSE(convertible);
+    EXPECT_FALSE(target);
+    wil::com_ptr_nothrow<ITfCandidateList> candidates;
+    EXPECT_EQ(function->GetReconversion(input.get(), &candidates), E_FAIL);
+    EXPECT_FALSE(candidates);
+    EXPECT_EQ(function->Reconvert(input.get()), E_FAIL);
+    EXPECT_FALSE(State().session.HasHanja());
+  };
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  for (InputScope scope : {IS_PASSWORD, IS_PRIVATE}) {
+    store_->SetScope(scope);
+    store_->text_reads.clear();
+    expect_rejected();
+    EXPECT_TRUE(store_->text_reads.empty());
+  }
+  store_->SetMixedScope(1);
+  store_->text_reads.clear();
+  expect_rejected();
+  EXPECT_EQ(store_->text_reads, (std::vector<std::pair<LONG, LONG>>{}));
+  store_->SetScope(IS_DEFAULT);
+  store_->SetDocument(L"학교\u0301");
+  expect_rejected();
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, DeferredHostReconversionRechecksScopeAndText) {
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  for (bool protect : {false, true}) {
+    store_->SetScope(IS_DEFAULT);
+    store_->SetDocument(L"학교");
+    store_->Select(0, 2);
+    auto input = ReadSelection();
+    ASSERT_TRUE(input);
+    wil::com_ptr_nothrow<ITfCandidateList> candidates;
+    ASSERT_EQ(function->GetReconversion(input.get(), &candidates), S_OK);
+    store_->deny_sync = true;
+    store_->hold_host_reconversion = true;
+    store_->hold_async = true;
+    ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+    ASSERT_TRUE(WaitForPendingLock());
+    if (protect) {
+      store_->SetScope(IS_PRIVATE);
+    } else {
+      store_->SetDocument(L"학생");
+    }
+    store_->text_reads.clear();
+    store_->GrantPending();
+    service_.Pump();
+    EXPECT_EQ(store_->text, protect ? L"학교" : L"학생");
+    EXPECT_TRUE(store_->text_writes.empty());
+    if (protect) EXPECT_TRUE(store_->text_reads.empty());
+    store_->deny_sync = false;
+    store_->hold_host_reconversion = false;
+    store_->hold_async = false;
+  }
+}
+
+TEST_F(KoreanTsfTest, DeferredHostReconversionRejectsAnIdenticalReplacement) {
+  store_->SetDocument(L"대학교");
+  store_->Select(0, 3);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(input.get(), &candidates), S_OK);
+  wil::com_ptr_nothrow<ITfCandidateString> first;
+  ASSERT_EQ(candidates->GetCandidate(0, &first), S_OK);
+  wil::unique_bstr candidate;
+  ASSERT_EQ(first->GetString(candidate.addressof()), S_OK);
+  ASSERT_STRNE(candidate.get(), L"대학교");
+  store_->hold_host_reconversion = true;
+  store_->hold_async = true;
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->ReplaceFromHost(1, L'학');
+  store_->GrantPending();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"대학교");
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, RetainedHostCandidateListsShareTheEditEnumeration) {
+  store_->SetDocument(L"학교 밖");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  std::array<wil::com_ptr_nothrow<ITfCandidateList>, 100> lists;
+  for (auto& list : lists) {
+    ASSERT_EQ(function->GetReconversion(input.get(), &list), S_OK);
+  }
+  int queries = 0;
+  service_.text_update_queries = &queries;
+  store_->ReplaceFromHost(3, L'앞');
+  service_.text_update_queries = nullptr;
+  EXPECT_EQ(queries, 1);
+  ASSERT_EQ(lists.front()->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"學校 앞");
+}
+
+TEST_F(KoreanTsfTest, HanjaReopensWholeWordAtAnInteriorCaret) {
+  store_->SetDocument(L"앞 학교 뒤");
+  store_->PlaceCaret(3);
+  store_->no_layout = true;
+  Key(VK_RCONTROL);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"앞 學校 뒤");
+}
+
+TEST_F(KoreanTsfTest, HanjaUsesSavedAndUpdatedExactUserEntries) {
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  const auto id = storage.CreateDictionary("개인");
+  ASSERT_TRUE(id.ok()) << id.status();
+  auto* dictionary = storage.GetUserDictionary(*id);
+  ASSERT_NE(dictionary, nullptr);
+  auto* entry = dictionary->add_entries();
+  entry->set_key("테스트");
+  entry->set_value("시험");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+
+  auto lookup =
+      std::make_shared<KoreanUserDictionary>(std::string(storage.filename()));
+  State().session.EnableSuggestions({.user_dictionary = lookup});
+  const auto wait_for_entry = [&](std::string_view reading,
+                                  std::string_view expected) {
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    do {
+      const auto rows =
+          lookup->Lookup(KoreanUserDictionary::Match::kExact, reading, 1);
+      if (!rows.empty() && rows.front().text == expected) return true;
+      ::Sleep(10);
+    } while (Clock::now() < deadline);
+    return false;
+  };
+  ASSERT_TRUE(wait_for_entry("테스트", "시험"));
+  Type("xptmxm");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "테스트");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"시험");
+
+  // The registered reading explicitly includes the particle.
+  entry = dictionary->add_entries();
+  entry->set_key("학교에서");
+  entry->set_value("學校에서요");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+  ASSERT_TRUE(wait_for_entry("학교에서", "學校에서요"));
+  store_->SetDocument(L"학교에서");
+  store_->Select(0, 4);
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교에서");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校에서요");
+}
+
+TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
+  for (const bool defer_render : {false, true}) {
+    SCOPED_TRACE(defer_render);
+    store_->SetDocument(L"");
+    store_->PlaceCaret(0);
+    Type("gkrry");
+    ASSERT_EQ(store_->text, L"학교");
+    State().ClearCommittedPrefix();
+    service_.defer_render = defer_render;
+    Key(VK_HANJA);
+    EXPECT_EQ(State().session.candidate_reading(), "학교");
+    Key(VK_ESCAPE);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_EQ(State().session.Preedit(), "교");
+    EXPECT_FALSE(State().session.HasHanja());
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_FALSE(State().session.IsComposing());
+  }
 }
 
 TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {
@@ -2003,7 +2704,8 @@ TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
   }
 }
 
-TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
+void KoreanTsfTest::ReportHanjaKeyLatency(
+    const std::wstring& surrounding_document, bool long_context) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
   settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
@@ -2029,10 +2731,13 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   std::vector<double> with_context;
   std::vector<double> without_context;
   std::vector<double> added;
-  const auto sample = [&](bool surrounding) {
-    store_->SetDocument(surrounding ? L"이것이 진짜 사기라면 혐의를 확인하자"
-                                   : L" 사기라면 ");
-    store_->Select(surrounding ? 7 : 1, surrounding ? 11 : 5);
+  const auto sample = [&](bool surrounding, bool check_window = false) {
+    const std::wstring document =
+        surrounding ? surrounding_document : L" 사기라면 ";
+    const auto start = static_cast<LONG>(document.find(L"사기라면"));
+    store_->SetDocument(document);
+    store_->Select(start, start + 4);
+    store_->text_reads.clear();
     const auto begin = Clock::now();
     Key(VK_HANJA, 0, false);
     FinishQueuedKeys();
@@ -2042,12 +2747,26 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
     EXPECT_NE(candidates, nullptr);
     if (candidates) {
       EXPECT_EQ(candidates->front().text, surrounding ? "詐欺" : "士氣");
+      EXPECT_GT(candidates->size(), 20);
+    }
+    if (check_window) {
+      // The 38 Hangul syllables and separating space must reach the ranker
+      // through the 40 UTF-16 unit TSF window. TSF can split or coalesce
+      // text-store reads independently of the range requested by the TIP.
+      EXPECT_EQ(start, 39);
+      std::ranges::sort(store_->text_reads);
+      LONG covered = 0;
+      for (const auto& [begin, end] : store_->text_reads) {
+        if (begin > covered) break;
+        covered = std::max(covered, end);
+      }
+      EXPECT_GE(covered, start) << ::testing::PrintToString(store_->text_reads);
     }
     State().CancelHanja();
     service_.Pump();
     return elapsed;
   };
-  const double first_press = sample(true);
+  const double first_press = sample(true, long_context);
   for (int i = 0; i < kSamples; ++i) {
     // Alternate the order to limit the effect of unrelated system activity.
     const bool context_first = i % 2 == 0;
@@ -2069,7 +2788,17 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
             << " us, with context " << p95(with_context)
             << " us, context added " << p95(added) << " us across " << kSamples
             << " paired presses\n";
-  EXPECT_LT(p95(with_context), 5000.0);
+  EXPECT_LE(p95(with_context), 5000.0);
+}
+
+TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
+  ReportHanjaKeyLatency(L"지금 이것이 진짜 사기라면 혐의를 먼저 확인하자",
+                        false);
+}
+
+TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithLongUnknownContext) {
+  ReportHanjaKeyLatency(std::wstring(38, L'쀍') + L" 사기라면 혐의가 있다.",
+                        true);
 }
 
 TEST_F(KoreanTsfTest, HanjaSnapshotDoesNotSignalProfileWatch) {

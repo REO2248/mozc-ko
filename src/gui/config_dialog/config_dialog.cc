@@ -908,6 +908,13 @@ bool ConfigDialog::UpdateKoreanSettings() {
             : Page::tr("Could not save settings."));
     return false;
   }
+  const auto layout = korean_settings_page_->selected_layout();
+  if (layout != base_config_.korean_config().layout() &&
+      !config::WriteKoreanLayout(layout)) {
+    QMessageBox::critical(this, windowTitle(),
+                          KoreanSettingsPage::tr("Could not save settings."));
+    return false;
+  }
   Reload();
   configDialogButtonBox->button(QDialogButtonBox::Apply)->setEnabled(false);
   return true;

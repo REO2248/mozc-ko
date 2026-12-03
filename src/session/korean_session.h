@@ -19,6 +19,7 @@
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_hanja_rank.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
@@ -170,6 +171,9 @@ class KoreanSession {
   }
   // Half-open byte offsets into the original eojeol for a noun conversion.
   std::optional<HanjaSpan> HanjaNounSpan() const;
+  // Original byte range replaced by one candidate. Requires HasHanja().
+  // In per-character mode this is the current syllable.
+  HanjaSpan HanjaCandidateSpan() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   bool HanjaHistoryIsCurrent(bool allowed,
@@ -219,7 +223,7 @@ class KoreanSession {
     std::vector<size_t> ambiguous_syllables;
     // A value equal to spans.size() identifies whole-word conversion.
     size_t span_index = 0;
-    std::vector<std::string> context_words;
+    std::vector<HanjaContextWord> context_words;
     std::string replacement;
     std::vector<hanja::Choice> choices;
   };
