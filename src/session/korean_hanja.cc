@@ -109,7 +109,7 @@ std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
   return annotation;
 }
 
-void PromotePreferred(const hanja::History& history, std::string_view reading,
+bool PromotePreferred(const hanja::History& history, std::string_view reading,
                       std::vector<Candidate>& rows) {
   const auto preferred = history.Preferred(reading);
   const auto start =
@@ -120,9 +120,15 @@ void PromotePreferred(const hanja::History& history, std::string_view reading,
   if (it != rows.end()) {
     std::rotate(start, it, it + 1);
   }
+  return it != rows.end();
 }
 
 }  // namespace
+
+const ko_morph::Segmenter* GetHanjaSegmenter() {
+  const auto& segmenter = HanjaSegmenter();
+  return segmenter ? &*segmenter : nullptr;
+}
 
 const std::vector<KoreanSession::Candidate>* KoreanSession::candidates() const {
   return conversion_    ? conversion_->rows.get()
@@ -295,10 +301,9 @@ void KoreanSession::PrepareHanjaModels() {
 
 void KoreanSession::RankHanja(std::string_view reading,
                               std::vector<Candidate>& rows) const {
-  if (conversion_->history) {
-    PromotePreferred(*conversion_->history, reading, rows);
-  }
-  RankHanjaByContext(reading, conversion_->context_words, rows);
+  const bool preferred = conversion_->history &&
+                         PromotePreferred(*conversion_->history, reading, rows);
+  RankHanjaByContext(reading, conversion_->context_words, preferred, rows);
 }
 
 bool KoreanSession::ShowHanjaWord() {

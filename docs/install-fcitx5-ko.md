@@ -53,7 +53,7 @@ sudo make -C packaging/linux uninstall
 
 セッションの通常ユーザーとして `mozc-ko-server` を起動したままにする。常用する場合はデスクトップの自動起動に `mozc-ko-server` を追加できる。サーバーとアドオンは同じユーザーと Mozc プロファイルの環境で実行する。直接インストール・パッケージのどちらで更新する場合も、アドオンとサーバーを同じビルドから更新し、両方を再起動する。初回は Fcitx5 を再起動し、設定で **Mozc Korean** を入力メソッドに追加する。 [Fcitx5 の入力メソッド追加手順](https://fcitx-im.org/wiki/Input_method_engines)
 
-ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。機能試験では処理時間に余裕を持たせ、通常の 5 ms の IPC 期限は停止したサーバーを使う専用試験で確認する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
+ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。機能試験では処理時間に余裕を持たせ、通常の 15 ms のキー IPC 期限は停止したサーバーを使う専用試験で確認する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
 
 ```sh
 bash src/unix/fcitx5/test_linux.sh --nocache_test_results
@@ -69,6 +69,21 @@ bash src/unix/fcitx5/headless_test.sh "$stage"
 配布物には BSD-3-Clause の独自アドオン・設定・アイコン、CC0 の AppStream メタデータ、韓国語専用サーバーとライセンス文書を収録する。Fcitx5 の共有ライブラリはディストリビューションから導入する。組み込みデータと静的ライブラリのライセンスは NOTICE を参照。 [NOTICE](../packaging/linux/NOTICE) · [比較対象の LGPL 版 Fcitx Mozc エンジン](https://github.com/fcitx/mozc/blob/a62e5979ba7ed185aec0d6bc8d3c3ea5c0f2eedb/src/unix/fcitx5/mozc_engine.cc) · [アイコンテーマ仕様](https://specifications.freedesktop.org/icon-theme-spec/latest/) · [AppStream のアドオン仕様](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Addon.html)
 
 2벌식の物理キーと漢字候補の参照資料は libhangul のデータと ibus-hangul、kime、Nabi、날개셋 の公開資料。確定と改行のタイミングは Mozc Korean の現行セッション仕様をテストする。 [libhangul 漢字データ](https://github.com/libhangul/libhangul/blob/main/data/hanja/hanja.txt) · [ibus-hangul の 2벌식入力例](https://github.com/libhangul/ibus-hangul/issues/138) · [kime の配列設定](https://github.com/Riey/kime/blob/develop/docs/CONFIGURATION.md) · [Nabi](https://github.com/libhangul/nabi) · [날개셋 作者の漢字候補 UI 解説](https://moogi.new21.org/tc/729?category=0)
+
+### キー IPC の期限計測
+
+Debian 13 WSL 2、Fcitx 5.1.12、Clang 19.1.7、Bazel 9.0.2 の `-c opt` ビルドで計測した。各条件で `MOZC_KO_TEST_RELAXED_TIMING=0` を指定し、新しいサーバーとプロファイルで CPU 2 固定と固定なしを交互に45回ずつ実行した。
+
+| キー IPC の期限 | プロキシで追加した遅延 | CPU 2 固定 | 固定なし |
+| --- | ---: | ---: | ---: |
+| 10 ms | 6 ms | 45/45 | 29/45 |
+| 12 ms | 6 ms | 45/45 | 36/45 |
+| 15 ms | 6 ms | 45/45 | 43/45 |
+| 15 ms（採用） | 10 ms | 45/45 | 42/45 |
+
+固定なしで通常入力のタイムアウトが続いた 10 ms と 12 ms の結果から、期限を 15 ms にした。最終試験の失敗3回は、通常合成での予期しない確定、10 ms の遅延を入れた合成、ウォーム入力でのキー未消費が各1回だった。成功回でのウォーム入力の p95・p99 の中央値は、固定時が 46・80 µs、固定なしが 154・590 µs だった。
+
+`SIGSTOP` 中の初回キーは 15.25–15.59 ms、後続7キーは合計 41–141 µs だった（両条件で停止試験まで到達した88回）。変更前の 25 ms 設定では、同じ停止条件で8キー連続の待ち時間が合計 202.59 ms だった。現在は初回タイムアウト後、打鍵がなくても Fcitx のイベントループから復旧を確認し、サーバーから返信が届いたらキー IPC を再開する。
 
 ## 入力と設定
 
@@ -94,6 +109,6 @@ INI には配列名が `Layout=신세벌식 P2` のように保存され、모�
 
 Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `KeyboardEvent.code` に変換する。キーボード配列に左右されず、同じ物理位置が同じ韓国語キーになる。キーコードを送らないフロントエンドでは、ASCII キーシンボルから US 配列の位置を補う。AltGr が必要な配列では右 Alt による韓英切り替えを無効にできる。
 
-確定済みテキストの漢字変換、数字・日付の書き換え、入力モード修復には、フロントエンドの周辺テキスト取得と削除機能が必要になる。アドオンは ICU で対象の両端が書記素境界かを調べ、Fcitx5 の削除単位である Unicode コードポイントに換算する。候補の選択には表示した世代と同じ本文・キャレット・選択が必要になる。文字の確定や数字入力で本文が変わる候補はクライアントの更新を待ち、学習も更新後の本文を確認できた場合に行う。サーバーが 5 ms の IPC 期限内に応答しなければ、そのキーをアプリに渡す。Space と Tab では、先に画面の未確定文字をそのまま確定する。候補が選べないときの Tab も、未確定文字を確定してからアプリに渡す。未確定文字だけの変換や補完は周辺テキストがなくても使える。パスワードや機密入力として通知された入力欄では候補と未確定を即時に取り下げ、直接入力にする。Fcitx5 が URL、メール、電話、数字用と通知した欄も直接入力にする。用途を通知しないフロントエンドでは通常の欄として扱う。
+確定済みテキストの漢字変換、数字・日付の書き換え、入力モード修復には、フロントエンドの周辺テキスト取得と削除機能が必要になる。アドオンは ICU で対象の両端が書記素境界かを調べ、Fcitx5 の削除単位である Unicode コードポイントに換算する。候補の選択には表示した世代と同じ本文・キャレット・選択が必要になる。文字の確定や数字入力で本文が変わる候補はクライアントの更新を待ち、学習も更新後の本文を確認できた場合に行う。サーバーが 15 ms のキー IPC 期限内に応答しなければ、確認済みの未確定文字を先に確定し、そのキーをアプリに渡す。応答確認用の IPC に返信が届くまで、後続のキーも待たずにアプリに渡す。候補が選べないときの Tab も、未確定文字を確定してからアプリに渡す。未確定文字だけの変換や補完は周辺テキストがなくても使える。パスワードや機密入力として通知された入力欄では候補と未確定を即時に取り下げ、直接入力にする。Fcitx5 が URL、メール、電話、数字用と通知した欄も直接入力にする。用途を通知しないフロントエンドでは通常の欄として扱う。
 
 Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。ユーザー定義連結語と JIS 用の誤字距離設定は今後の作業。

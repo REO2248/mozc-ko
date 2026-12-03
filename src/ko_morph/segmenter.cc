@@ -245,6 +245,11 @@ Analysis Segmenter::Analyze(std::string_view word) const {
   return split;
 }
 
+Analysis Segmenter::AnalyzeKnownWord(std::string_view word) const {
+  if (word.size() > 255 || !IsWord(word)) return {};
+  return AnalyzeWord(word, 0, WordMode::kKnownWord);
+}
+
 std::vector<Morpheme> Segmenter::AnalyzeHanjaCompound(
     std::string_view unknown) const {
   constexpr size_t kSyllableBytes = 3;
@@ -300,7 +305,7 @@ std::vector<Morpheme> Segmenter::AnalyzeHanjaCompound(
 std::optional<Morpheme> Segmenter::AnalyzeHanjaNounPrefix(
     std::string_view eojeol) const {
   if (eojeol.size() > 255 || !IsWord(eojeol)) return std::nullopt;
-  Analysis analysis = AnalyzeWord(eojeol, 0, /*require_hanja_noun=*/true);
+  Analysis analysis = AnalyzeWord(eojeol, 0, WordMode::kHanjaNounPrefix);
   if (analysis.morphemes.empty() || !analysis.morphemes.front().hanja_noun) {
     return std::nullopt;
   }
@@ -308,7 +313,9 @@ std::optional<Morpheme> Segmenter::AnalyzeHanjaNounPrefix(
 }
 
 Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
-                                bool require_hanja_noun) const {
+                                WordMode mode) const {
+  const bool allow_unknown = mode == WordMode::kOpenVocabulary;
+  const bool require_hanja_noun = mode == WordMode::kHanjaNounPrefix;
   // Each position in the lattice is a UTF-8 codepoint boundary.
   std::vector<size_t> offsets{0};
   std::vector<char32_t> preceding{0};
@@ -326,7 +333,7 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
   std::vector<std::array<State, kPosCount>> lattice(offsets.size());
   lattice[0][Index(Pos::Boundary)].cost = 0;
 
-  if (!require_hanja_noun) {
+  if (allow_unknown) {
     // One unknown prefix keeps the word reachable and lets a known suffix
     // attach. It can't introduce a guessed Hanja range.
     for (size_t end = 1; end <= last; ++end) {
@@ -334,6 +341,12 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
     }
   }
   for (size_t begin = 0; begin < last; ++begin) {
+    if (!allow_unknown &&
+        std::ranges::all_of(lattice[begin], [](const State& state) {
+          return state.cost == kUnreachable;
+        })) {
+      continue;
+    }
     for (size_t end = begin + 1; end <= last; ++end) {
       const auto key =
           word.substr(offsets[begin], offsets[end] - offsets[begin]);
@@ -380,10 +393,10 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
   }
 
   Pos pos = Pos::UNK;
-  int best = require_hanja_noun
-                 ? kUnreachable
-                 : lattice[last][Index(pos)].cost +
-                       Connection(pos, Pos::Boundary) + kWholeUnknownPenalty;
+  int best = allow_unknown
+                 ? lattice[last][Index(pos)].cost +
+                       Connection(pos, Pos::Boundary) + kWholeUnknownPenalty
+                 : kUnreachable;
   for (size_t i = 1; i < kPosCount; ++i) {
     if (i == Index(Pos::UNK) || lattice[last][i].cost == kUnreachable ||
         (require_hanja_noun && (i == Index(Pos::VCP) || i == Index(Pos::EP)))) {
