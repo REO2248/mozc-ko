@@ -24,8 +24,10 @@ echo 'PASS direct and legacy uninstall preserve the user profile'
 
 version=0.1.0-2
 bash "$packaging/build-deb.sh" "$bin_dir" "$version" "$temp"
+deb="$temp/fcitx5-mozc-ko_${version}_$(dpkg --print-architecture).deb"
+bash "$packaging/test-uninstall.sh" "$deb"
 stage="$temp/extracted"
-dpkg-deb -x "$temp/fcitx5-mozc-ko_${version}_$(dpkg --print-architecture).deb" "$stage"
+dpkg-deb -x "$deb" "$stage"
 DESTDIR="$stage" bash "$packaging/install.sh" --check
 test ! -e "$stage/usr/local"
 share="$stage/usr/share"

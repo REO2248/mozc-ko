@@ -64,7 +64,7 @@ dpkg-deb -x "./fcitx5-mozc-ko_0.1.0-2_$(dpkg --print-architecture).deb" "$stage"
 bash src/unix/fcitx5/headless_test.sh "$stage"
 ```
 
-パッケージの配置、削除、オフラインライセンス、必須ファイルの欠落を検証するには、Debian のビルド環境で `bash packaging/linux/test-packaging.sh` を実行する。
+パッケージの配置、削除、オフラインライセンス、必須ファイルの欠落を検証するには、Debian のビルド環境で `bash packaging/linux/test-packaging.sh` を実行する。この試験は、展開や設定が途中のパッケージが所有するファイルも直接削除から保護されることを検証する。
 
 配布物には BSD-3-Clause の独自アドオン・設定・アイコン、CC0 の AppStream メタデータ、韓国語専用サーバーとライセンス文書を収録する。Fcitx5 の共有ライブラリはディストリビューションから導入する。組み込みデータと静的ライブラリのライセンスは NOTICE を参照。 [NOTICE](../packaging/linux/NOTICE) · [比較対象の LGPL 版 Fcitx Mozc エンジン](https://github.com/fcitx/mozc/blob/a62e5979ba7ed185aec0d6bc8d3c3ea5c0f2eedb/src/unix/fcitx5/mozc_engine.cc) · [アイコンテーマ仕様](https://specifications.freedesktop.org/icon-theme-spec/latest/) · [AppStream のアドオン仕様](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Addon.html)
 

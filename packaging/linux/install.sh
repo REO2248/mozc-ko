@@ -15,12 +15,9 @@ case "${1:-}" in
   --uninstall)
     mode=uninstall
     bin_dir=
-    if [[ -z "$root" ]] &&
-       { [[ $(dpkg-query -W -f='${db:Status-Status}' fcitx5-mozc-ko 2>/dev/null) == installed ]] ||
-         pacman -Q fcitx5-mozc-ko >/dev/null 2>&1; }; then
-      echo 'Remove fcitx5-mozc-ko with your package manager' >&2
-      exit 1
-    fi
+    root=$(realpath -m -- "${root:-/}")
+    root=${root%/}
+    remove_paths=()
     ;;
   *)
     mode=install
@@ -46,7 +43,7 @@ payload() {
   local source=$1 destination=$2 permissions=${3:-644}
   case "$mode" in
     install) install -Dm"$permissions" -- "$source" "$destination" ;;
-    uninstall) rm -f -- "$destination" ;;
+    uninstall) remove_paths+=("$destination") ;;
     check)
       if [[ ! -f "$destination" || ! -s "$destination" ]]; then
         printf 'Missing or empty payload file: %s\n' "$destination" >&2
@@ -89,7 +86,73 @@ done
 
 # The original manual instructions used these locations before make install.
 if [[ "$mode" == uninstall ]]; then
-  rm -f -- "$root/usr/local/lib/mozc-ko/mozc_server" \
+  remove_paths+=("$root/usr/local/lib/mozc-ko/mozc_server" \
     "$root/usr/local/share/doc/mozc-ko/"{LICENSE,libhangul-NOTICE,ko-predict-NOTICE,ko-typo-LICENSE,LICENSE.unicode,ko-spacing-NOTICE} \
-    "$root/usr/share/fcitx5/"{addon,inputmethod}/mozc-ko.conf
+    "$root/usr/share/fcitx5/"{addon,inputmethod}/mozc-ko.conf)
+
+  package_paths=()
+  for path in "${remove_paths[@]}"; do
+    # Resolve parent directories while retaining the name of a symlink itself.
+    resolved="$(realpath -m -- "${path%/*}")/${path##*/}"
+    if [[ "$resolved" != "$root/"* ]]; then
+      printf 'Refusing to remove a file outside the install root: %s\n' "$path" >&2
+      exit 1
+    fi
+    literal=$(realpath -ms -- "$path")
+    package_paths+=("${literal#"$root"}")
+    if [[ "$resolved" != "$literal" ]]; then
+      package_paths+=("${resolved#"$root"}")
+    fi
+
+    case "${resolved#"$root"}" in
+      /usr/bin/*|/usr/sbin/*|/usr/lib/*|/usr/lib32/*|/usr/lib64/*|/usr/libx32/*)
+        # dpkg can record a legacy path even on a merged-/usr filesystem.
+        alias=${resolved#"$root/usr"}
+        if [[ $(realpath -m -- "$root${alias%/*}") == "${resolved%/*}" ]]; then
+          package_paths+=("$alias")
+        fi
+        ;;
+    esac
+  done
+
+  refuse_owned() {
+    printf 'Refusing to remove package-owned files. Use your package manager.\n%s\n' "$1" >&2
+    exit 1
+  }
+
+  # Check the whole removal list before deleting anything.
+  if [[ -d "$root/var/lib/dpkg" ]]; then
+    patterns=()
+    for path in "${package_paths[@]}"; do
+      path=${path//\\/\\\\}
+      path=${path//\*/\\*}
+      path=${path//\[/\\[}
+      patterns+=("${path//\?/\\?}")
+    done
+    status=0
+    owners=$(dpkg-query --admindir="$root/var/lib/dpkg" --search -- "${patterns[@]}" 2>/dev/null) || status=$?
+    if ((status > 1)); then
+      echo 'Could not check dpkg file ownership' >&2
+      exit 1
+    fi
+    # A mixed list can contain both matches and misses and exit with status 1.
+    if [[ -n "$owners" ]]; then
+      refuse_owned "$owners"
+    fi
+  fi
+  if [[ -d "$root/var/lib/pacman/local" ]] ||
+     { [[ -z "$root" ]] && command -v pacman >/dev/null; }; then
+    pacman_args=()
+    if [[ -n "$root" ]]; then
+      pacman_args=(--dbpath "$root/var/lib/pacman")
+    fi
+    files=$(pacman "${pacman_args[@]}" --query --list --quiet)
+    if matches=$(grep -Fx -f <(printf '%s\n' "${package_paths[@]}") <<< "$files"); then
+      refuse_owned "$matches"
+    elif (($? != 1)); then
+      echo 'Could not check pacman file ownership' >&2
+      exit 1
+    fi
+  fi
+  rm -f -- "${remove_paths[@]}"
 fi
