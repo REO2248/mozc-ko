@@ -1185,13 +1185,16 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   const auto current = GetKoreanState(text_service, context);
-  if (current) {
+  if (current && !current->reconversion_targets.empty()) {
     const auto targets = current->reconversion_targets;
+    const auto updates = TipRangeUtil::GetTextUpdates(edit_record);
     for (const auto& weak_target : targets) {
       const auto target = weak_target.lock();
       if (target && target->range &&
-          TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
-                                         target->range.get())) {
+          (!updates || std::ranges::any_of(*updates, [&](const auto& changed) {
+            return TipRangeUtil::RangesTouch(changed.get(), target->range.get(),
+                                             write_cookie);
+          }))) {
         target->valid = false;
       }
     }

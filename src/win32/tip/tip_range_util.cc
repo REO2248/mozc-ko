@@ -120,30 +120,32 @@ HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
       FAILED(ReadInputScopes(value, scopes)) || scopes->empty()) {
     return E_FAIL;
   }
-  // GetValue on the full range can reflect only its first position. Use the
-  // store's own ACP extent to check its properties without requesting text.
+  // GetValue on the full range can reflect only its first position. Verify
+  // each unit by moving anchors, including in stores that have no ACP ranges.
   wil::com_ptr_nothrow<ITfRange> part;
-  if (FAILED(range->Clone(&part))) return E_FAIL;
-  const auto acp = ComQuery<ITfRangeACP>(part);
-  LONG start = 0;
-  LONG length = 0;
-  if (!acp || FAILED(acp->GetExtent(&start, &length)) || length <= 0 ||
-      length > max_units || start < 0 ||
-      start > std::numeric_limits<LONG>::max() - length) {
+  if (FAILED(range->Clone(&part)) ||
+      FAILED(part->Collapse(cookie, TF_ANCHOR_START))) {
     return E_FAIL;
   }
+  const TF_HALTCOND halt{range, TF_ANCHOR_END, 0};
   std::vector<InputScope> unit_scopes;
-  for (LONG offset = 0; offset < length; ++offset) {
+  for (LONG offset = 0; offset < max_units; ++offset) {
+    LONG shifted = 0;
+    LONG comparison = 0;
     unit_scopes.clear();
-    if (FAILED(acp->SetExtent(start + offset, 1)) ||
+    if (FAILED(part->ShiftEnd(cookie, 1, &shifted, &halt)) || shifted != 1 ||
+        FAILED(part->CompareEnd(cookie, range, TF_ANCHOR_END, &comparison)) ||
+        comparison > 0 ||
         property->GetValue(cookie, part.get(), value.reset_and_addressof()) !=
             S_OK ||
         FAILED(ReadInputScopes(value, &unit_scopes)) ||
         unit_scopes != *scopes) {
       return E_FAIL;
     }
+    if (comparison == 0) return S_OK;
+    if (FAILED(part->Collapse(cookie, TF_ANCHOR_END))) return E_FAIL;
   }
-  return S_OK;
+  return E_FAIL;
 }
 
 }  // namespace
@@ -323,19 +325,28 @@ HRESULT TipRangeUtil::VerifySelectionInputScopes(
   input_scopes->clear();
   wil::com_ptr_nothrow<ITfContext> context;
   wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
-  wil::com_ptr_nothrow<IEnumTfRanges> ranges;
   if (!range || FAILED(range->GetContext(&context)) || !context ||
       FAILED(context->GetAppProperty(kGuidPropInputscope, &property)) ||
       !property) {
     return E_FAIL;
   }
+  return VerifySelectionInputScopes(property.get(), range, cookie, input_scopes,
+                                    require_single_run, max_fallback_units);
+}
+
+HRESULT TipRangeUtil::VerifySelectionInputScopes(
+    ITfReadOnlyProperty* property, ITfRange* range, TfEditCookie cookie,
+    std::vector<InputScope>* input_scopes, bool require_single_run,
+    LONG max_fallback_units) {
+  input_scopes->clear();
+  wil::com_ptr_nothrow<IEnumTfRanges> ranges;
   const HRESULT enumerated = property->EnumRanges(cookie, &ranges, range);
   // Some TSF builds report E_OUTOFMEMORY when an ACP store cannot enumerate
   // attribute transitions. The fallback still requires explicit unit scopes.
   if (max_fallback_units > 0 &&
       (enumerated == E_FAIL || enumerated == E_NOTIMPL ||
        enumerated == E_OUTOFMEMORY)) {
-    return VerifyExplicitInputScopes(property.get(), range, cookie,
+    return VerifyExplicitInputScopes(property, range, cookie,
                                      max_fallback_units, input_scopes);
   }
   if (FAILED(enumerated) || !ranges) {
@@ -416,17 +427,41 @@ bool TipRangeUtil::EditTouchesRange(ITfEditRecord* record, TfEditCookie cookie,
     if (next == S_FALSE && fetched == 0) {
       return false;
     }
-    LONG start_to_end = 0;
-    LONG end_to_start = 0;
     if (next != S_OK || fetched != 1 || !changed ||
-        FAILED(changed->CompareStart(cookie, target, TF_ANCHOR_END,
-                                     &start_to_end)) ||
-        FAILED(changed->CompareEnd(cookie, target, TF_ANCHOR_START,
-                                   &end_to_start)) ||
-        (start_to_end <= 0 && end_to_start >= 0)) {
+        RangesTouch(changed.get(), target, cookie)) {
       return true;
     }
   }
+}
+
+std::optional<std::vector<wil::com_ptr_nothrow<ITfRange>>>
+TipRangeUtil::GetTextUpdates(ITfEditRecord* record) {
+  wil::com_ptr_nothrow<IEnumTfRanges> updates;
+  if (FAILED(record->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, nullptr, 0,
+                                               &updates)) ||
+      !updates) {
+    return std::nullopt;
+  }
+  std::vector<wil::com_ptr_nothrow<ITfRange>> ranges;
+  for (;;) {
+    wil::com_ptr_nothrow<ITfRange> changed;
+    ULONG fetched = 0;
+    const HRESULT next = updates->Next(1, &changed, &fetched);
+    if (next == S_FALSE && fetched == 0) return ranges;
+    if (next != S_OK || fetched != 1 || !changed) return std::nullopt;
+    ranges.push_back(std::move(changed));
+  }
+}
+
+bool TipRangeUtil::RangesTouch(ITfRange* changed, ITfRange* target,
+                               TfEditCookie cookie) {
+  LONG start_to_end = 0;
+  LONG end_to_start = 0;
+  return FAILED(changed->CompareStart(cookie, target, TF_ANCHOR_END,
+                                      &start_to_end)) ||
+         FAILED(changed->CompareEnd(cookie, target, TF_ANCHOR_START,
+                                    &end_to_start)) ||
+         (start_to_end <= 0 && end_to_start >= 0);
 }
 
 HRESULT TipRangeUtil::IsVerticalWriting(ITfRange* range,

@@ -736,6 +736,7 @@ mozc_cc_library(
         ":tip_edit_session",
         ":tip_query_provider",
         ":tip_text_service",
+        ":tip_thread_context",
         "//base/win32:com",
         "//base/win32:com_implements",
         "@com_google_absl//absl/base:nullability",

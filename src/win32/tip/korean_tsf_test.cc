@@ -608,6 +608,31 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   STDMETHODIMP OnEndEdit(ITfContext* context, TfEditCookie cookie,
                          ITfEditRecord* record) override {
     ++edits;
+    if (text_update_queries) {
+      class CountedRecord final
+          : public ComImplements<ComImplementsTraits, ITfEditRecord> {
+       public:
+        CountedRecord(ITfEditRecord* record, int* count)
+            : record_(record), count_(count) {}
+        STDMETHODIMP GetSelectionStatus(BOOL* changed) override {
+          return record_->GetSelectionStatus(changed);
+        }
+        STDMETHODIMP GetTextAndPropertyUpdates(
+            DWORD flags, const GUID** properties, ULONG count,
+            IEnumTfRanges** ranges) override {
+          ++*count_;
+          return record_->GetTextAndPropertyUpdates(flags, properties, count,
+                                                    ranges);
+        }
+
+       private:
+        ITfEditRecord* record_;
+        int* count_;
+      };
+      auto counted = MakeComPtr<CountedRecord>(record, text_update_queries);
+      return TipEditSessionImpl::OnEndEdit(this, context, cookie,
+                                           counted.get());
+    }
     return TipEditSessionImpl::OnEndEdit(this, context, cookie, record);
   }
   TfClientId GetClientID() const override { return client_id; }
@@ -763,6 +788,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   std::vector<hanja::Choice> pending_hanja_choices;
   std::optional<commands::RendererCommand> pending_render;
   int edits = 0;
+  int* text_update_queries = nullptr;
   int rendered = 0;
   int replays = 0;
   int receipts = 0;
@@ -2102,7 +2128,7 @@ TEST_F(KoreanTsfTest, HostReconvertUsesWholeWordAtStartAndInteriorCaret) {
 }
 
 TEST_F(KoreanTsfTest, HostReconvertDisplaysAfterSynchronousReadIsRefused) {
-  store_->SetDocument(L"학교");
+  store_->SetDocument(L"학교 학생");
   store_->Select(0, 2);
   auto input = ReadSelection();
   ASSERT_TRUE(input);
@@ -2117,10 +2143,37 @@ TEST_F(KoreanTsfTest, HostReconvertDisplaysAfterSynchronousReadIsRefused) {
   EXPECT_FALSE(store_->deny_sync_read);
   EXPECT_FALSE(State().session.HasHanja());
   ASSERT_TRUE(WaitForPendingLock());
+  ASSERT_EQ(RunOwnerEdit([&](TfEditCookie cookie) {
+              LONG shifted = 0;
+              if (FAILED(target->ShiftEnd(cookie, 3, &shifted, nullptr)) ||
+                  shifted != 3 ||
+                  FAILED(target->ShiftStart(cookie, 3, &shifted, nullptr)) ||
+                  shifted != 3) {
+                return E_FAIL;
+              }
+              return S_OK;
+            }),
+            S_OK);
   store_->GrantPending();
   service_.Pump();
   EXPECT_EQ(State().session.candidate_reading(), "학교");
   EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, DeferredHostReconvertDropsARequestAfterFocusChanges) {
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  store_->deny_sync_read = true;
+  store_->hold_async = true;
+  ASSERT_EQ(function->Reconvert(input.get()), S_OK);
+  ASSERT_TRUE(WaitForPendingLock());
+  service_.thread.IncrementFocusRevision();
+  store_->GrantPending();
+  service_.Pump();
+  EXPECT_FALSE(State().session.HasHanja());
 }
 
 TEST_F(KoreanTsfTest, HostReconvertEnterDoesNotWriteOverForeignComposition) {
@@ -2295,6 +2348,26 @@ TEST_F(KoreanTsfTest, DeferredHostReconversionRejectsAnIdenticalReplacement) {
   service_.Pump();
   EXPECT_EQ(store_->text, L"대학교");
   EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, RetainedHostCandidateListsShareTheEditEnumeration) {
+  store_->SetDocument(L"학교 밖");
+  store_->Select(0, 2);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  std::array<wil::com_ptr_nothrow<ITfCandidateList>, 100> lists;
+  for (auto& list : lists) {
+    ASSERT_EQ(function->GetReconversion(input.get(), &list), S_OK);
+  }
+  int queries = 0;
+  service_.text_update_queries = &queries;
+  store_->ReplaceFromHost(3, L'앞');
+  service_.text_update_queries = nullptr;
+  EXPECT_EQ(queries, 1);
+  ASSERT_EQ(lists.front()->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"學校 앞");
 }
 
 TEST_F(KoreanTsfTest, HanjaReopensWholeWordAtAnInteriorCaret) {

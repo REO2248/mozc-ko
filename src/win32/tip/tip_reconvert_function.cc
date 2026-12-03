@@ -48,6 +48,7 @@
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_edit_session_impl.h"
 #include "win32/tip/tip_query_provider.h"
+#include "win32/tip/tip_thread_context.h"
 
 namespace mozc {
 namespace win32 {
@@ -238,9 +239,19 @@ STDMETHODIMP TipReconvertFunction::Reconvert(ITfRange* absl_nullable range) {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   wil::com_ptr_nothrow<ITfContext> context;
   if (FAILED(range->GetContext(&context)) || !context) return E_FAIL;
+  const auto* thread = text_service_->GetThreadContext();
+  if (!thread) return E_FAIL;
+  const auto focus_revision = thread->GetFocusRevision();
+  wil::com_ptr_nothrow<ITfRange> target;
+  const HRESULT cloned = range->Clone(&target);
+  if (FAILED(cloned) || !target) return FAILED(cloned) ? cloned : E_FAIL;
   const auto show =
-      [service = text_service_, context,
-       target = wil::com_ptr_nothrow<ITfRange>(range)](TfEditCookie cookie) {
+      [service = text_service_, context, target = std::move(target),
+       focus_revision](TfEditCookie cookie) {
+        const auto* current = service->GetThreadContext();
+        if (!current || current->GetFocusRevision() != focus_revision) {
+          return S_FALSE;
+        }
         return TipEditSessionImpl::ReconvertKorean(
             service.get(), context.get(), cookie, target.get(), nullptr);
       };
