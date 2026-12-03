@@ -30,3 +30,13 @@ combine { a: "Tㅌ" b: "Tㅌ" result: "Tㄾ" when: "!repeat && !last_repeat && l
 combine { a: "Tㅁ" b: "Tㅁ" result: "Tㄻ" when: "!repeat && !last_repeat && last_key == KeyZ" group: COMPOUND_FINAL_BY_STROKES }
 combine { a: "Tㅋ" b: "Tㅋ" result: "Tㄳ" when: "!repeat && !last_repeat && last_key == KeyC" group: COMPOUND_FINAL_BY_STROKES }
 combine { a: "Tㅍ" b: "Tㅍ" result: "Tㄿ" when: "!repeat && !last_repeat && last_key == KeyV" group: COMPOUND_FINAL_BY_STROKES }
+
+test { name: "Auto-repeat does not make a repeated-key compound final"
+       keymap: "sebeolsik-2014"
+       keys: "j f e Repeat+e"
+       expect: "–｜ㅇ → –｜아 → –｜앚 → 앚｜ㅈ" }
+test { name: "Disabling compound finals by strokes keeps one-key Shift finals"
+       keymap: "sebeolsik-2014"
+       options { compound_final_by_strokes: false }
+       keys: "j f s e Flush j f E"
+       expect: "–｜ㅇ → –｜아 → –｜안 → 안｜ㅈ → ㅈ｜– → –｜ㅇ → –｜아 → –｜앉" }

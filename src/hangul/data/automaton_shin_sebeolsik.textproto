@@ -19,3 +19,12 @@ combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" when: "!L || last_key == KeyO" grou
 combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "!L || last_key == KeyI" group: COMPOUND_VOWEL_BY_STROKES }
 combine { a: "VU+119E" b: "Vㅣ" result: "VU+11A1" when: "(last_key == BracketLeft || last_key == KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
 combine { a: "VU+119E" b: "VU+119E" result: "VU+11A2" when: "(last_key == BracketLeft || last_key == KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
+
+test { name: "P2 combines right ㅡ and left ㅣ"
+       keymap: "shin-sebeolsik-p2"
+       keys: "j i d"
+       expect: "–｜ㅇ → –｜으 → –｜의" }
+test { name: "2012 combines araea from the bracket with ㅣ"
+       keymap: "shin-sebeolsik-2012"
+       keys: "j [ d"
+       expect: "–｜ㅇ → –｜{Lㅇ,VU+119E} → –｜{Lㅇ,VU+11A1}" }
