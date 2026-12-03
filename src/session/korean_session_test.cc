@@ -873,12 +873,19 @@ TEST_F(KoreanHanjaTest,
 
 TEST_F(KoreanHanjaTest, HanjaCyclesCompoundSpansAndPerCharacterMode) {
   ASSERT_TRUE(Open("학교생활").hanja_ui_only);
+  EXPECT_EQ(session.candidate_reading(), "학교생활");
+  EXPECT_EQ(session.SendKey(Number(0), true).commit, "學校生活");
+
+  ASSERT_TRUE(Open("학교생활").hanja_ui_only);
+  Open({});
   EXPECT_EQ(session.candidate_reading(), "학교");
   Open({});
   EXPECT_EQ(session.candidate_reading(), "생활");
   Open({});
+  EXPECT_EQ(session.candidate_reading(), "학");
+  Open({});
   EXPECT_EQ(session.candidate_reading(), "학교생활");
-  EXPECT_EQ(session.SendKey(Number(0), true).commit, "學校生活");
+  session.CancelHanja();
 
   ASSERT_TRUE(Open("학교생활에서").hanja_ui_only);
   EXPECT_EQ(session.candidate_reading(), "학교");

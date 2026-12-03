@@ -165,11 +165,23 @@ def run_wix4(args) -> None:
       '-src', args.wxs_path,
   ]
   if branding == 'Mozc':
+    # Korean prediction loads kPredictionModel directly from the TIP image.
+    # Validate the full payload in each DLL WiX is about to package.
+    prediction_bundle = pathlib.Path(args.prediction_bundle).read_bytes()
+    tips = [mozc_tip32, mozc_tip64]
+    if (args.enable_win_universal_installer and args.mozc_tip64arm
+        and args.mozc_tip64x):
+      tips.extend([pathlib.Path(args.mozc_tip64arm),
+                   pathlib.Path(args.mozc_tip64x)])
+    for tip in tips:
+      if not prediction_bundle or prediction_bundle not in tip.read_bytes():
+        raise ValueError(f'{tip} is missing the Korean prediction bundle')
     commands += [
         '-define', f'HanjaDataPath={pathlib.Path(args.hanja_data).resolve()}',
         '-define', f'SymbolDataPath={pathlib.Path(args.symbol_data).resolve()}',
         '-define', f'HanjaNoticePath={pathlib.Path(args.hanja_notice).resolve()}',
         '-define', f'ContextNoticePath={pathlib.Path(args.context_notice).resolve()}',
+        '-define', f'UnicodeNoticePath={pathlib.Path(args.unicode_notice).resolve()}',
     ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
@@ -203,6 +215,8 @@ def main():
   parser.add_argument('--symbol_data', type=str)
   parser.add_argument('--hanja_notice', type=str)
   parser.add_argument('--context_notice', type=str)
+  parser.add_argument('--unicode_notice', type=str)
+  parser.add_argument('--prediction_bundle', type=str)
   parser.add_argument('--qt_core_dll', type=str)
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)

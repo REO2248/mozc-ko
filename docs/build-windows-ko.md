@@ -32,7 +32,7 @@ Visual Studio Build Tools 2022 を使う場合も同じ ATL コンポーネン�
 ATL 導入前に Bazel を実行していた場合は、導入後の最初のビルドで新しい
 output base を使う。既存の `local_config_cc` には ATL 導入前の `INCLUDE` と
 `LIB` が残り、`atlbase.h` が見つからないことがある。セットアップを再実行し、
-`src` から未使用のパスを指定してビルドする。
+`src` から D: 上の未使用のパスを指定してビルドする。
 
 ```powershell
 & D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" "--output_base=$env:MOZC_BAZEL_STORAGE/after-atl" build //:package --config release_build
@@ -67,6 +67,10 @@ PowerShell 7 で worktree のルートから実行する。既に旧制御スク
 Set-Location src
 & D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" "--output_user_root=D:/bz/mk/out" build //:package --config release_build
 ```
+
+MSI のビルドとテストの一覧は [開発者ガイド](mozc-ko-development.md#windows-msi) も参照。
+Bazel の出力とキャッシュは `D:/bz/mk` に置き、JVM を `-Xmx3g`、並列ジョブを 4 に制限する。
+作業が終わったら同じ設定で `bazelisk shutdown` を実行する。
 
 セットアップは `src/third_party` に共有依存関係へのジャンクションを作成し、そのシェルの
 PATH から Anaconda を外す。`BAZEL_VC` が未設定なら、ATL が入った Visual Studio を検出する。

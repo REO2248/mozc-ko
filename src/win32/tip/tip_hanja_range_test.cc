@@ -1,6 +1,7 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <inputscope.h>
 #include <msctf.h>
 #include <wil/com.h>
 
@@ -55,9 +56,13 @@ class Range final : public FakeCom<ITfRange> {
                           const TF_HALTCOND*) override {
     return E_NOTIMPL;
   }
-  STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*,
-                        const TF_HALTCOND*) override {
-    return E_NOTIMPL;
+  STDMETHODIMP ShiftEnd(TfEditCookie, LONG count, LONG* shifted,
+                        const TF_HALTCOND* halt) override {
+    EXPECT_EQ(count, 1);
+    EXPECT_EQ(halt->aHaltPos, TF_ANCHOR_END);
+    *shifted = end_ < static_cast<Range*>(halt->pHaltRange)->end_;
+    end_ += *shifted;
+    return S_OK;
   }
   STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange* other,
                                  TfAnchor anchor) override {
@@ -74,7 +79,10 @@ class Range final : public FakeCom<ITfRange> {
     return E_NOTIMPL;
   }
   STDMETHODIMP IsEmpty(TfEditCookie, BOOL*) override { return E_NOTIMPL; }
-  STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
+  STDMETHODIMP Collapse(TfEditCookie, TfAnchor anchor) override {
+    start_ = end_ = Position(anchor);
+    return S_OK;
+  }
   STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override {
     return E_NOTIMPL;
   }
@@ -88,10 +96,14 @@ class Range final : public FakeCom<ITfRange> {
   STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override {
     return E_NOTIMPL;
   }
-  STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
+  STDMETHODIMP Clone(ITfRange** clone) override {
+    *clone = MakeComPtr<Range>(start_, end_, scoped).detach();
+    return S_OK;
+  }
   STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
 
   const bool scoped;
+  LONG start() const { return start_; }
 
  private:
   LONG Position(TfAnchor anchor) const {
@@ -127,13 +139,42 @@ class RangeEnumerator final : public FakeCom<IEnumTfRanges> {
   size_t index_ = 0;
 };
 
+class InputScopeValue final : public FakeCom<ITfInputScope> {
+ public:
+  explicit InputScopeValue(InputScope scope) : scope_(scope) {}
+  STDMETHODIMP GetInputScopes(InputScope** scopes, UINT* count) override {
+    *scopes = static_cast<InputScope*>(::CoTaskMemAlloc(sizeof(InputScope)));
+    if (!*scopes) return E_OUTOFMEMORY;
+    **scopes = scope_;
+    *count = 1;
+    return S_OK;
+  }
+  STDMETHODIMP GetPhrase(BSTR**, UINT*) override { return E_NOTIMPL; }
+  STDMETHODIMP GetRegularExpression(BSTR*) override { return E_NOTIMPL; }
+  STDMETHODIMP GetSRGS(BSTR*) override { return E_NOTIMPL; }
+  STDMETHODIMP GetXML(BSTR*) override { return E_NOTIMPL; }
+
+ private:
+  InputScope scope_;
+};
+
 class ScopeProperty final : public FakeCom<ITfReadOnlyProperty> {
  public:
   std::vector<ITfRange*> parts;
   bool enumeration_fails = false;
+  bool explicit_scopes = false;
+  LONG private_position = -1;
 
   STDMETHODIMP GetValue(TfEditCookie, ITfRange* range,
                         VARIANT* value) override {
+    if (explicit_scopes) {
+      const auto scope = static_cast<Range*>(range)->start() == private_position
+                             ? IS_PRIVATE
+                             : IS_DEFAULT;
+      value->vt = VT_UNKNOWN;
+      value->punkVal = MakeComPtr<InputScopeValue>(scope).detach();
+      return S_OK;
+    }
     if (static_cast<Range*>(range)->scoped) {
       // A nonempty scope for a subrange makes the full-range VT_EMPTY
       // ambiguous.
@@ -188,6 +229,25 @@ TEST(TipHanjaRangeTest, MixedOrUnreadableScopesFailClosed) {
   property->enumeration_fails = true;
   EXPECT_TRUE(FAILED(TipRangeUtil::GetUniformInputScopes(
       property.get(), selected.get(), 0, &scopes)));
+}
+
+TEST(TipHanjaRangeTest, ScopeFallbackChecksEveryAnchorWithoutAnAcpRange) {
+  const auto selected = MakeComPtr<Range>(5, 7);
+  ASSERT_FALSE(ComQuery<ITfRangeACP>(selected));
+  const auto property = MakeComPtr<ScopeProperty>();
+  property->enumeration_fails = true;
+  property->explicit_scopes = true;
+  std::vector<InputScope> scopes;
+  const auto verify = [&](LONG limit) {
+    return TipRangeUtil::VerifySelectionInputScopes(
+        property.get(), selected.get(), 0, &scopes, /*require_single_run=*/true,
+        limit);
+  };
+  EXPECT_EQ(verify(2), S_OK);
+  EXPECT_EQ(scopes, (std::vector<InputScope>{IS_DEFAULT}));
+  EXPECT_EQ(verify(1), E_FAIL);
+  property->private_position = 6;
+  EXPECT_EQ(verify(2), E_FAIL);
 }
 
 TEST(TipHanjaRangeTest, IdenticalHostReplacementInvalidatesLiveAnchors) {
