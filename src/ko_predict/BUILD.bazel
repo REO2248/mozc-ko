@@ -15,7 +15,15 @@ filegroup(
     visibility = [
         "//ko_morph:__pkg__",
         "//ko_typo:__pkg__",
+        "//session:__pkg__",
     ],
+)
+
+filegroup(
+    name = "cc0_authored_spacing",
+    srcs = ["corpus/cc0/authored/spacing.tsv"] +
+           glob(["corpus/cc0/authored/spacing.d/*.tsv"]),
+    visibility = ["//session:__pkg__"],
 )
 
 filegroup(
