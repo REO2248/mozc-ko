@@ -9,7 +9,7 @@ package mozc.fcitx5ko;
 message Request {
   enum Operation {
     UNSPECIFIED = 0;
-    OPEN = 4;
+    reserved 4;
     CLOSE = 1;
     KEY = 2;
     ACKNOWLEDGE = 3;
@@ -18,6 +18,7 @@ message Request {
   uint64 session_id = 2;
   Key key = 3;
   uint64 revision = 4;
+  bool active = 5;
 }
 
 message Key {
@@ -53,13 +54,13 @@ message Key {
   // A bounded document selection or suffix, excluding the IME's preedit.
   string document_text = 8;
   bool selected = 9;
-  bool sensitive = 10;
+  reserved 10, 13;
   bool show_suggestions = 11;
-  // Required for a candidate click, to guard against a different result page.
+  // The revision the frontend verified and handed to its UI.
   uint64 candidate_revision = 12;
-  bool discard_candidates = 13;
   // Document token including the digit this raw key will insert if passed on.
   string number_token = 14;
+  bool clicked = 15;
 }
 
 message Response {
@@ -79,4 +80,5 @@ message Response {
   bool hanja = 9;
   bool acknowledge = 10;
   uint64 revision = 11;
+  string candidate_original = 12;
 }

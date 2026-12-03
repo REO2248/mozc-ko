@@ -1,20 +1,15 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "absl/time/time.h"
 #include "fcitx-utils/capabilityflags.h"
-#include "fcitx-utils/utf8.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/addonmanager.h"
@@ -28,7 +23,8 @@
 #include "fcitx/instance.h"
 #include "fcitx/surroundingtext.h"
 #include "fcitx/text.h"
-#include "ipc/ipc.h"
+#include "fcitx/userinterfacemanager.h"
+#include "unix/fcitx5/document.h"
 #include "unix/fcitx5/key_event.h"
 #include "unix/fcitx5/korean_ipc.h"
 #include "unix/fcitx5/korean_ipc.pb.h"
@@ -38,136 +34,29 @@ namespace {
 
 using Capability = fcitx::CapabilityFlag;
 
-bool Exchange(const Request& request, Response& response) {
-  const char* path = std::getenv("MOZC_KO_SERVER");
-  const std::string_view server =
-      path ? path : "/usr/local/lib/mozc-ko/mozc_server";
-  if (!server.starts_with('/')) {
-    return false;
-  }
-  IPCClient client(kEndpoint, server);
-  std::string reply;
-  return client.Connected() &&
-         client.Call(request.SerializeAsString(), &reply,
-                     absl::Milliseconds(50)) &&
-         response.ParseFromString(reply) && response.session_id() != 0 &&
-         (request.operation() == Request::OPEN ||
-          request.session_id() == response.session_id());
-}
-
-size_t CharacterCount(std::string_view text) {
-  return text.empty() ? 0 : fcitx::utf8::lengthValidated(text);
-}
-
-struct Document {
-  std::string text;
-  unsigned int cursor;
-  unsigned int anchor;
-  bool selected() const { return cursor != anchor; }
-  bool operator==(const Document&) const = default;
+struct Offer {
+  Response response;
+  std::optional<Document> target;
+  std::optional<Document> waiting_from;
+  std::weak_ptr<fcitx::CandidateList> visible;
+  std::string ui;
+  bool delivered = false;
 };
 
-std::optional<Document> ReadDocument(fcitx::InputContext& ic) {
-  const auto flags = ic.capabilityFlags();
-  const auto& surrounding = ic.surroundingText();
-  if (!flags.test(Capability::SurroundingText) ||
-      flags.testAny(Capability::PasswordOrSensitive) ||
-      flags.test(Capability::Disable) || !surrounding.isValid()) {
-    return std::nullopt;
-  }
-  const std::string& text = surrounding.text();
-  const auto cursor = surrounding.cursor();
-  const auto anchor = surrounding.anchor();
-  const size_t count = CharacterCount(text);
-  if (count == fcitx::utf8::INVALID_LENGTH ||
-      std::max(cursor, anchor) > count) {
-    return std::nullopt;
-  }
-  const size_t end = std::max(cursor, anchor);
-  // A conjoining Hangul syllable can use three Unicode code points.
-  constexpr size_t kMaxCharacters = 3 * kMaxReadingCharacters;
-  const size_t begin = cursor == anchor ? end - std::min(end, kMaxCharacters)
-                                        : std::min(cursor, anchor);
-  if (end - begin > kMaxCharacters) {
-    return std::nullopt;
-  }
-  const auto first =
-      begin == 0 ? text.begin() : fcitx::utf8::nextNChar(text.begin(), begin);
-  const auto last =
-      end == begin ? first : fcitx::utf8::nextNChar(first, end - begin);
-  return Document{std::string(first, last), cursor, anchor};
-}
-
-bool IsHangul(uint32_t ch) {
-  return (ch >= 0xac00 && ch <= 0xd7a3) || (ch >= 0x1100 && ch <= 0x11ff) ||
-         (ch >= 0x3131 && ch <= 0x318e);
-}
-
-std::string_view HangulSuffix(std::string_view text) {
-  auto first = text.begin();
-  for (auto it = text.begin(); it != text.end();) {
-    const bool hangul = IsHangul(fcitx::utf8::getChar(it, text.end()));
-    it = fcitx::utf8::nextChar(it);
-    if (!hangul) {
-      first = it;
-    }
-  }
-  return {first, text.end()};
-}
-
-std::string_view RepairSuffix(std::string_view text) {
-  constexpr std::string_view kNonToken = " \t\n\r";
-  const auto end_of_separator = text.find_last_of(kNonToken);
-  return end_of_separator == std::string_view::npos
-             ? text
-             : text.substr(end_of_separator + 1);
-}
-
-struct Deletion {
-  int offset = 0;
-  unsigned int size = 0;
+struct PendingLearning {
+  uint64_t revision;
+  Document before;
+  Document after;
+  std::optional<Document> deleted;
 };
-
-std::optional<Deletion> Replacement(std::string_view original,
-                                    std::string_view preedit,
-                                    const std::optional<Document>& document) {
-  if (!original.ends_with(preedit)) {
-    return std::nullopt;
-  }
-  original.remove_suffix(preedit.size());
-  if (original.empty()) {
-    return document && document->selected() ? std::nullopt
-                                            : std::optional(Deletion{});
-  }
-  if (!document) {
-    return std::nullopt;
-  }
-  const size_t length = CharacterCount(original);
-  if (length == fcitx::utf8::INVALID_LENGTH) {
-    return std::nullopt;
-  }
-  if (document->selected()) {
-    if (!preedit.empty() || document->text != original) {
-      return std::nullopt;
-    }
-    return Deletion{
-        document->cursor > document->anchor ? -static_cast<int>(length) : 0,
-        static_cast<unsigned int>(length)};
-  }
-  if (!std::string_view(document->text).ends_with(original)) {
-    return std::nullopt;
-  }
-  return Deletion{-static_cast<int>(length), static_cast<unsigned int>(length)};
-}
 
 struct State : fcitx::InputContextProperty {
   uint64_t id = 0;
-  uint64_t revision = 0;
   bool active = true;
-  bool has_candidates = false;
-  bool hanja = false;
+  bool offer_invalidated = false;
   std::string preedit;
-  std::optional<Document> hanja_target;
+  std::optional<Offer> offer;
+  std::optional<PendingLearning> learning;
 };
 
 class Addon;
@@ -194,14 +83,40 @@ class Candidate final : public fcitx::CandidateWord {
 class Addon final : public fcitx::InputMethodEngineV2 {
  public:
   explicit Addon(fcitx::Instance& instance)
-      : instance_(instance), profile_ready_(ConfigureProfile()) {
+      : instance_(instance), endpoint_(Endpoint::ForProfile()) {
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
+    capability_watch_ = instance_.watchEvent(
+        fcitx::EventType::InputContextCapabilityAboutToChange,
+        fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& event) {
+          auto& change =
+              static_cast<fcitx::CapabilityAboutToChangeEvent&>(event);
+          auto& ic = *change.inputContext();
+          if (instance_.inputMethod(&ic) != "mozc-ko") {
+            return;
+          }
+          auto& state = GetState(ic);
+          if (DirectInput(change.newFlags())) {
+            Close(ic, state);
+          } else if (change.newFlags() != change.oldFlags()) {
+            state.learning.reset();
+            DropOffer(ic, state, true);
+          }
+        });
+    document_watch_ = instance_.watchEvent(
+        fcitx::EventType::InputContextSurroundingTextUpdated,
+        fcitx::EventWatcherPhase::PostInputMethod, [this](fcitx::Event& event) {
+          auto& ic =
+              *static_cast<fcitx::InputContextEvent&>(event).inputContext();
+          if (ic.hasFocus() && instance_.inputMethod(&ic) == "mozc-ko") {
+            DocumentChanged(ic);
+          }
+        });
   }
 
   void keyEvent(const fcitx::InputMethodEntry&,
                 fcitx::KeyEvent& event) override {
     Key key;
-    if (!profile_ready_ || !TranslateKey(event, key)) {
+    if (!endpoint_ || !TranslateKey(event, key)) {
       return;
     }
     const auto sym = event.rawKey().sym();
@@ -250,14 +165,15 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   void Select(fcitx::InputContext& ic, uint64_t session_id, uint64_t revision,
               int index) {
     const auto& state = GetState(ic);
-    if (!ic.hasFocus() || !state.has_candidates || state.id != session_id ||
-        state.revision != revision) {
+    if (!state.offer || state.id != session_id ||
+        state.offer->response.revision() != revision ||
+        !Visible(ic, *state.offer)) {
       return;
     }
     Key key;
     key.set_action(Key::SELECT_NUMBER);
     key.set_candidate_number(index);
-    key.set_candidate_revision(revision);
+    key.set_clicked(true);
     Send(ic, std::move(key));
   }
 
@@ -266,194 +182,298 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     return *ic.propertyFor(&factory_);
   }
 
+  void UpdatePanel(fcitx::InputContext& ic) {
+    ic.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel, true);
+  }
+
+  void DropOffer(fcitx::InputContext& ic, State& state, bool stale) {
+    if (!state.offer) {
+      return;
+    }
+    const auto list = state.offer->visible.lock();
+    state.offer_invalidated = stale && state.offer->delivered;
+    state.offer.reset();
+    if (list && list == ic.inputPanel().candidateList()) {
+      ic.inputPanel().setCandidateList(nullptr);
+      UpdatePanel(ic);
+    }
+  }
+
   void Close(fcitx::InputContext& ic, State& state) {
-    if (state.id) {
+    if (endpoint_ && state.id) {
       Request request;
       request.set_operation(Request::CLOSE);
       request.set_session_id(state.id);
-      Response ignored;
-      Exchange(request, ignored);
+      endpoint_->Exchange(request, nullptr);
     }
     state.id = 0;
-    state.revision = 0;
-    state.active = true;
-    state.has_candidates = false;
-    state.hanja = false;
+    state.offer.reset();
+    state.offer_invalidated = false;
+    state.learning.reset();
     state.preedit.clear();
-    state.hanja_target.reset();
     ic.inputPanel().reset();
     ic.updatePreedit();
-    ic.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+    UpdatePanel(ic);
+  }
+
+  bool Visible(fcitx::InputContext& ic, const Offer& offer) const {
+    const auto list = offer.visible.lock();
+    return ic.hasFocus() && !DirectInput(ic) && list &&
+           list == ic.inputPanel().candidateList() &&
+           offer.ui == instance_.userInterfaceManager().currentUI();
+  }
+
+  void ConfirmLearning(State& state, const std::optional<Document>& document) {
+    if (!state.learning) {
+      return;
+    }
+    const auto& pending = *state.learning;
+    if (document == pending.after) {
+      Request ack;
+      ack.set_operation(Request::ACKNOWLEDGE);
+      ack.set_session_id(state.id);
+      ack.set_revision(pending.revision);
+      endpoint_->Exchange(ack, nullptr);
+      state.learning.reset();
+    } else if (!document ||
+               (*document != pending.before && document != pending.deleted)) {
+      state.learning.reset();
+    }
+  }
+
+  void DocumentChanged(fcitx::InputContext& ic) {
+    auto& state = GetState(ic);
+    if (!state.offer && !state.learning) {
+      return;
+    }
+    const auto document = ReadDocument(ic);
+    ConfirmLearning(state, document);
+    if (!state.offer) {
+      return;
+    }
+    auto& offer = *state.offer;
+    if (offer.waiting_from && document == offer.target) {
+      offer.waiting_from.reset();
+      ShowOffer(ic, state);
+    } else if (!offer.waiting_from || document != offer.waiting_from) {
+      // A fresh host notification also invalidates an already shown range
+      // recreated with identical text and selection.
+      DropOffer(ic, state, true);
+    }
   }
 
   bool Send(fcitx::InputContext& ic, Key key, char digit = 0) {
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
-    if (flags.test(Capability::Disable)) {
-      if (state.id) {
+    if (DirectInput(ic)) {
+      if (state.id || !state.preedit.empty() || state.offer) {
         Close(ic, state);
       }
       return false;
     }
-    const bool sensitive = flags.testAny(Capability::PasswordOrSensitive);
-    key.set_sensitive(sensitive);
-    key.set_show_suggestions(!sensitive &&
-                             !flags.test(Capability::NoSpellCheck));
+    key.set_show_suggestions(!flags.test(Capability::NoSpellCheck));
 
-    std::optional<Document> document;
-    const bool candidate_key =
-        key.action() != Key::NONE || key.kind() == Key::ENTER;
+    const auto document = ReadDocument(ic);
+    ConfirmLearning(state, document);
+    const bool visible = state.offer && Visible(ic, *state.offer) &&
+                         document == state.offer->target;
+    const bool stale = state.offer_invalidated ||
+                       (state.offer && state.offer->delivered && !visible);
+    state.offer_invalidated = false;
+    if (visible) {
+      key.set_candidate_revision(state.offer->response.revision());
+    } else {
+      DropOffer(ic, state, false);
+      if (key.clicked() || key.action() == Key::TAB ||
+          (stale && (key.action() != Key::NONE || key.kind() == Key::ENTER ||
+                     key.kind() == Key::SPACE))) {
+        return false;
+      }
+    }
+
     const bool reading_key = key.kind() == Key::HANJA ||
                              key.kind() == Key::RIGHT_CTRL ||
                              key.kind() == Key::REPAIR;
-    const bool number_key = digit && state.active && state.preedit.empty() &&
-                            key.show_suggestions();
-    if (state.hanja || (state.has_candidates && candidate_key) || reading_key ||
-        number_key) {
-      document = ReadDocument(ic);
-    }
-    if (state.hanja && document != state.hanja_target) {
-      if (key.candidate_revision() || !state.preedit.empty()) {
-        Close(ic, state);
+    if (reading_key && document) {
+      const auto reading = document->selected() ? document->selection()
+                           : key.kind() == Key::REPAIR
+                               ? TokenSuffix(document->before())
+                               : HangulSuffix(document->before());
+      const size_t start = document->selected()
+                               ? document->begin
+                               : document->begin - reading.size();
+      if (reading.size() > kMaxDocumentBytes ||
+          (document->selected() && !state.preedit.empty()) ||
+          !document->GraphemeRange(start, document->end)) {
+        DropOffer(ic, state, true);
         return false;
       }
-      key.set_discard_candidates(true);
-    }
-    if (document && reading_key) {
-      if (document->selected() && !state.preedit.empty()) {
-        key.set_sensitive(true);
-      } else {
-        const std::string_view text = document->text;
-        const auto reading = document->selected()        ? text
-                             : key.kind() == Key::REPAIR ? RepairSuffix(text)
-                                                         : HangulSuffix(text);
-        key.set_selected(document->selected());
-        if (reading.size() <= kMaxDocumentBytes) {
-          key.set_document_text(reading);
-        }
-      }
+      key.set_selected(document->selected());
+      key.set_document_text(reading);
+    } else if (reading_key && (state.preedit.empty() ||
+                               (flags.test(Capability::SurroundingText) &&
+                                ic.surroundingText().isValid()))) {
+      DropOffer(ic, state, true);
+      return false;
     }
 
-    if (number_key && document && !document->selected()) {
-      const auto token = RepairSuffix(document->text);
+    if (digit && state.active && state.preedit.empty() && document &&
+        !document->selected() && key.show_suggestions()) {
+      const auto token = TokenSuffix(document->before());
       if (token.size() < kMaxDocumentBytes) {
         key.set_number_token(std::string(token) + digit);
       }
     }
 
     Request request;
-    Response response;
-    if (!state.id) {
-      request.set_operation(Request::OPEN);
-      if (!Exchange(request, response)) {
-        return false;
-      }
-      state.id = response.session_id();
-    }
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
+    request.set_active(state.active);
     *request.mutable_key() = std::move(key);
-    if (!Exchange(request, response)) {
-      // An interrupted request might have mutated the server. Drop it without
-      // replay and start a fresh session at the next press.
-      if (!state.preedit.empty() && !sensitive && ic.hasFocus()) {
-        ic.commitString(state.preedit);
-      }
-      state.id = 0;
+    Response response;
+    if (!endpoint_->Exchange(request, &response)) {
+      // The server might have changed its state after the deadline. Abandon
+      // that session and let the application handle this event exactly once.
       Close(ic, state);
       return false;
     }
 
+    const auto* presented = visible ? &*state.offer : nullptr;
+    Deletion deletion;
     if (response.has_original()) {
-      auto deletion = Replacement(response.original(), state.preedit, document);
-      if (!deletion || sensitive) {
-        // Keep already typed Hangul if the client cannot safely replace it.
-        if (!state.preedit.empty() && !sensitive) {
-          ic.commitString(state.preedit);
-        }
-        Close(ic, state);
-        return response.consumed();
+      const auto edit = presented &&
+                                response.original() ==
+                                    presented->response.candidate_original() &&
+                                ReadDocument(ic) == document &&
+                                Visible(ic, *presented)
+                            ? Replacement(response.original(), state.preedit,
+                                          document, presented->response.hanja())
+                            : std::nullopt;
+      if (!edit) {
+        // The backend converted its state. Preserve the existing local
+        // preedit until the host resets or the next composition begins.
+        request.Clear();
+        request.set_operation(Request::CLOSE);
+        request.set_session_id(response.session_id());
+        endpoint_->Exchange(request, nullptr);
+        state.id = 0;
+        DropOffer(ic, state, true);
+        return false;
       }
-      if (deletion->size) {
-        ic.deleteSurroundingText(deletion->offset, deletion->size);
-        ic.surroundingText().deleteText(deletion->offset, deletion->size);
-      }
+      deletion = *edit;
     }
 
+    const bool context_edited = deletion.size || !response.commit().empty();
+    std::optional<Document> expected = document;
+    if (document && context_edited) {
+      expected = document->AfterEdit(response.commit(), deletion);
+    } else if (document && !request.key().number_token().empty() &&
+               !response.consumed() &&
+               response.candidate_original() == request.key().number_token()) {
+      expected = document->AfterEdit(std::string_view(&digit, 1), {});
+    }
+
+    DropOffer(ic, state, false);
+    state.id = response.session_id();
+    state.learning.reset();
+    if (deletion.size) {
+      ic.deleteSurroundingText(deletion.offset, deletion.size);
+    }
     if (!response.commit().empty()) {
       ic.commitString(response.commit());
     }
-    if (response.acknowledge()) {
-      Request ack;
-      ack.set_operation(Request::ACKNOWLEDGE);
-      ack.set_session_id(state.id);
-      ack.set_revision(response.revision());
-      Response ignored;
-      Exchange(ack, ignored);
+    if (response.acknowledge() && context_edited && document && expected &&
+        *expected != *document) {
+      state.learning = PendingLearning{
+          response.revision(), *document, *expected,
+          deletion.size ? std::optional(document->AfterEdit("", deletion))
+                        : std::nullopt};
+      ConfirmLearning(state, ReadDocument(ic));
     }
-    if (response.hanja() &&
-        (!state.hanja || request.key().discard_candidates())) {
-      state.hanja_target = std::move(document);
-    }
-    if (!response.hanja()) {
-      state.hanja_target.reset();
-    }
-    state.hanja = response.hanja();
+
     if (state.active != response.active()) {
       state.active = response.active();
       ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
     }
-    state.revision = response.revision();
-    Present(ic, state, response);
-    return response.consumed();
+    const bool consumed = response.consumed();
+    Present(ic, state, std::move(response), document, expected);
+    return consumed;
   }
 
-  void Present(fcitx::InputContext& ic, State& state,
-               const Response& response) {
+  void Present(fcitx::InputContext& ic, State& state, Response response,
+               const std::optional<Document>& before,
+               const std::optional<Document>& expected) {
     const bool preedit_changed = state.preedit != response.preedit();
-    const bool has_candidates = response.candidates_size() != 0;
-    if (!preedit_changed && !state.has_candidates && !has_candidates) {
+    if (preedit_changed) {
+      state.preedit = response.preedit();
+      auto& panel = ic.inputPanel();
+      fcitx::Text text;
+      if (!state.preedit.empty()) {
+        text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
+        text.setCursor(static_cast<int>(state.preedit.size()));
+      }
+      const bool client = ic.capabilityFlags().test(Capability::Preedit);
+      panel.setClientPreedit(client ? text : fcitx::Text());
+      panel.setPreedit(client ? fcitx::Text() : text);
+      ic.updatePreedit();
+      UpdatePanel(ic);
+    }
+    if (!response.candidates_size()) {
       return;
     }
+    const auto current = ReadDocument(ic);
+    if (!Replacement(response.candidate_original(), state.preedit, expected,
+                     response.hanja()) ||
+        (!expected && ic.capabilityFlags().test(Capability::SurroundingText) &&
+         ic.surroundingText().isValid()) ||
+        (current != expected && current != before)) {
+      return;
+    }
+    state.offer.emplace(Offer{std::move(response), expected,
+                              current == expected ? std::nullopt : before});
+    if (current == expected) {
+      ShowOffer(ic, state);
+    }
+  }
 
-    state.preedit = response.preedit();
-    auto& panel = ic.inputPanel();
-    panel.reset();
-    if (!state.preedit.empty()) {
-      fcitx::Text text(state.preedit, fcitx::TextFormatFlag::Underline);
-      text.setCursor(static_cast<int>(state.preedit.size()));
-      const auto flags = ic.capabilityFlags();
-      if (flags.test(Capability::Preedit)) {
-        panel.setClientPreedit(text);
-      } else if (!flags.testAny(Capability::PasswordOrSensitive)) {
-        panel.setPreedit(text);
+  void ShowOffer(fcitx::InputContext& ic, State& state) {
+    auto& offer = *state.offer;
+    const auto flags = ic.capabilityFlags();
+    offer.ui = instance_.userInterfaceManager().currentUI();
+    if (!ic.hasFocus() || DirectInput(ic) || offer.ui.empty() ||
+        flags.test(Capability::ClientSideInputPanel)) {
+      DropOffer(ic, state, true);
+      return;
+    }
+    auto list = std::make_unique<fcitx::CommonCandidateList>();
+    list->setPageSize(kPageSize);
+    list->setLabels({"1", "2", "3", "4", "5", "6", "7", "8", "9"});
+    for (int i = 0; i < offer.response.candidates_size(); ++i) {
+      const auto& row = offer.response.candidates(i);
+      std::string label = row.text();
+      if (!row.annotation().empty()) {
+        label.append("  ").append(row.annotation());
       }
+      list->append<Candidate>(fcitx::Text(std::move(label)), *this, state.id,
+                              offer.response.revision(), i);
     }
-    if (has_candidates) {
-      auto list = std::make_unique<fcitx::CommonCandidateList>();
-      list->setPageSize(kPageSize);
-      list->setLabels({"1", "2", "3", "4", "5", "6", "7", "8", "9"});
-      for (int i = 0; i < response.candidates_size(); ++i) {
-        const auto& row = response.candidates(i);
-        std::string label = row.text();
-        if (!row.annotation().empty()) {
-          label.append("  ").append(row.annotation());
-        }
-        list->append<Candidate>(fcitx::Text(std::move(label)), *this, state.id,
-                                response.revision(), i);
-      }
-      list->setGlobalCursorIndex(response.cursor());
-      panel.setCandidateList(std::move(list));
+    list->setGlobalCursorIndex(offer.response.cursor());
+    ic.inputPanel().setCandidateList(std::move(list));
+    const auto installed = ic.inputPanel().candidateList();
+    const auto revision = offer.response.revision();
+    UpdatePanel(ic);
+    if (state.offer && state.offer->response.revision() == revision &&
+        ic.inputPanel().candidateList() == installed &&
+        state.offer->ui == instance_.userInterfaceManager().currentUI()) {
+      state.offer->visible = installed;
+      state.offer->delivered = true;
     }
-    state.has_candidates = has_candidates;
-    if (preedit_changed) {
-      ic.updatePreedit();
-    }
-    ic.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
   }
 
   fcitx::Instance& instance_;
-  const bool profile_ready_;
+  const std::optional<Endpoint> endpoint_;
+  std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
+      capability_watch_, document_watch_;
   fcitx::FactoryFor<State> factory_{
       [](fcitx::InputContext&) { return new State; }};
 };

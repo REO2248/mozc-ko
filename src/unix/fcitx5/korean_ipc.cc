@@ -3,25 +3,211 @@
 
 #include "unix/fcitx5/korean_ipc.h"
 
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "absl/log/log.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
+#include "unix/fcitx5/korean_ipc.pb.h"
 
 namespace mozc::fcitx5ko {
+namespace {
 
-bool ConfigureProfile() {
-  const char* path = std::getenv("MOZC_KO_PROFILE_DIR");
-  if (!path) {
-    return true;
+using Clock = std::chrono::steady_clock;
+constexpr auto kTimeout = std::chrono::milliseconds(5);
+constexpr int kMaxRequest = 4096;
+constexpr int kMaxResponse = 16384;
+
+class Socket {
+ public:
+  explicit Socket(int fd) : fd_(fd) {}
+  ~Socket() {
+    if (fd_ >= 0) {
+      close(fd_);
+    }
   }
-  if (path[0] != '/' || !FileUtil::DirectoryExists(path).ok()) {
-    LOG(ERROR) << "MOZC_KO_PROFILE_DIR must be an existing absolute directory";
+  Socket(const Socket&) = delete;
+  Socket& operator=(const Socket&) = delete;
+  int get() const { return fd_; }
+
+ private:
+  int fd_;
+};
+
+bool SameUser(int fd) {
+  ucred peer{};
+  socklen_t length = sizeof(peer);
+  return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &length) == 0 &&
+         length == sizeof(peer) && peer.uid == geteuid();
+}
+
+bool Send(int fd, std::string_view bytes) {
+  return send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT) ==
+         static_cast<ssize_t>(bytes.size());
+}
+
+template <size_t kSize, typename Message>
+bool Receive(int fd, Clock::time_point deadline, Message& message) {
+  std::array<char, kSize> buffer;
+  for (;;) {
+    const auto remaining = deadline - Clock::now();
+    if (remaining <= Clock::duration::zero()) {
+      return false;
+    }
+    pollfd ready{fd, POLLIN, 0};
+    const auto ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
+    const timespec timeout{0, static_cast<long>(ns)};
+    const int result = ppoll(&ready, 1, &timeout, nullptr);
+    if (result < 0 && errno == EINTR) {
+      continue;
+    }
+    if (result <= 0 || !(ready.revents & POLLIN) || Clock::now() >= deadline) {
+      return false;
+    }
+    const ssize_t length =
+        recv(fd, buffer.data(), buffer.size(), MSG_TRUNC | MSG_DONTWAIT);
+    if (length < 0 && errno == EINTR) {
+      continue;
+    }
+    return length > 0 && length <= buffer.size() &&
+           message.ParseFromArray(buffer.data(), static_cast<int>(length));
+  }
+}
+
+}  // namespace
+
+std::optional<Endpoint> Endpoint::ForProfile() {
+  std::error_code error;
+  const char* override = std::getenv("MOZC_KO_PROFILE_DIR");
+  std::filesystem::path profile;
+  if (override) {
+    profile = override;
+    if (!profile.is_absolute()) {
+      LOG(ERROR) << "MOZC_KO_PROFILE_DIR must be absolute";
+      return std::nullopt;
+    }
+  } else {
+    profile = SystemUtil::GetUserProfileDirectory();
+  }
+  std::filesystem::create_directories(profile.parent_path(), error);
+  if (error) {
+    LOG(ERROR) << "Could not create the Korean profile parent: "
+               << error.message();
+    return std::nullopt;
+  }
+  if (auto status = FileUtil::CreateDirectory(profile.string()); !status.ok()) {
+    LOG(ERROR) << "Could not create the Korean profile: " << status;
+    return std::nullopt;
+  }
+  profile = std::filesystem::canonical(profile, error);
+  if (error) {
+    LOG(ERROR) << "Could not resolve the Korean profile: " << error.message();
+    return std::nullopt;
+  }
+  SystemUtil::SetUserProfileDirectory(profile.string());
+
+  // Abstract sockets keep profile paths of any length out of sockaddr_un
+  // and are automatically removed when the owning process exits.
+  uint64_t hash = 14695981039346656037ULL;
+  for (unsigned char byte : profile.string()) {
+    hash = (hash ^ byte) * 1099511628211ULL;
+  }
+  const std::string name = "mozc-ko-fcitx5-v2-" + std::to_string(geteuid()) +
+                           "-" + std::to_string(hash);
+  Endpoint endpoint;
+  endpoint.address_.sun_family = AF_UNIX;
+  std::memcpy(endpoint.address_.sun_path + 1, name.data(), name.size());
+  endpoint.address_size_ = offsetof(sockaddr_un, sun_path) + 1 + name.size();
+  return endpoint;
+}
+
+bool Endpoint::Exchange(const Request& request, Response* response) const {
+  const auto deadline = Clock::now() + kTimeout;
+  const Socket socket_fd(
+      socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+  const int fd = socket_fd.get();
+  std::string bytes;
+  if (fd < 0 || !request.SerializeToString(&bytes) ||
+      bytes.size() > kMaxRequest ||
+      connect(fd, reinterpret_cast<const sockaddr*>(&address_),
+              address_size_) != 0 ||
+      !SameUser(fd) || Clock::now() >= deadline || !Send(fd, bytes)) {
     return false;
   }
-  SystemUtil::SetUserProfileDirectory(path);
-  return true;
+  return !response || (Receive<kMaxResponse>(fd, deadline, *response) &&
+                       Clock::now() < deadline && response->session_id() != 0 &&
+                       (request.session_id() == 0 ||
+                        request.session_id() == response->session_id()));
+}
+
+int Endpoint::Serve(
+    const std::function<void(const Request&, Response&)>& dispatch) const {
+  const Socket listener(socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
+  if (listener.get() < 0 ||
+      bind(listener.get(), reinterpret_cast<const sockaddr*>(&address_),
+           address_size_) != 0) {
+    const int error = errno;
+    if (error == EADDRINUSE) {
+      LOG(ERROR) << "The Korean Fcitx5 server is already running";
+    } else {
+      LOG(ERROR) << "Could not bind the Korean Fcitx5 socket: "
+                 << std::strerror(error);
+    }
+    return 1;
+  }
+  if (listen(listener.get(), 16) != 0) {
+    LOG(ERROR) << "Could not listen on the Korean Fcitx5 socket: "
+               << std::strerror(errno);
+    return 1;
+  }
+
+  LOG(INFO) << "Korean Fcitx5 endpoint ready";
+  for (;;) {
+    const Socket client(accept4(listener.get(), nullptr, nullptr,
+                                SOCK_NONBLOCK | SOCK_CLOEXEC));
+    if (client.get() < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      LOG(ERROR) << "Could not accept a Korean Fcitx5 client: "
+                 << std::strerror(errno);
+      return 1;
+    }
+    Request request;
+    if (!SameUser(client.get()) ||
+        !Receive<kMaxRequest>(client.get(), Clock::now() + kTimeout, request)) {
+      continue;
+    }
+    if (request.operation() == Request::KEY) {
+      pollfd peer{client.get(), 0, 0};
+      if (poll(&peer, 1, 0) > 0 && (peer.revents & POLLHUP)) {
+        continue;  // The caller timed out before we could start this edit.
+      }
+    }
+    Response response;
+    dispatch(request, response);
+    if (request.operation() == Request::KEY) {
+      std::string bytes;
+      if (response.SerializeToString(&bytes) && bytes.size() <= kMaxResponse) {
+        Send(client.get(), bytes);
+      }
+    }
+  }
 }
 
 }  // namespace mozc::fcitx5ko

@@ -57,7 +57,6 @@ mozc_cc_library(
         "//mac:__pkg__",
         "//renderer:__subpackages__",
         "//session:__pkg__",
-        "//unix/fcitx5:__pkg__",
         "//win32:__subpackages__",
     ],
     deps = [

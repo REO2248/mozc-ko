@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export CC="${CC:-clang}"
+"${BAZEL:-bazelisk}" test -c opt --test_output=errors "$@" \
+  //server:mozc_server //unix/fcitx5:fcitx5-mozc-ko.so \
+  //unix/fcitx5:key_event_test //session:all
+bash unix/fcitx5/headless_test.sh

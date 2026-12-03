@@ -14,6 +14,7 @@ server_pid=
 cleanup() {
   local status=$?
   if [[ -n "$server_pid" ]]; then
+    kill -CONT "$server_pid" 2>/dev/null || true
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
   fi
@@ -24,7 +25,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$temp"/{runtime,config/mozc,config/fcitx5,lib,share/addon,share/inputmethod}
+mkdir -p "$temp"/{runtime,config/fcitx5,lib,share/addon,share/inputmethod}
 chmod 700 "$temp/runtime"
 cp "$addon" "$temp/lib/"
 cp unix/fcitx5/mozc-ko-addon.conf "$temp/share/addon/mozc-ko.conf"
@@ -44,29 +45,41 @@ Name=mozc-ko
 0=Default
 EOF
 printf '[Behavior]\nAllowInputMethodForPassword=True\n' > "$temp/config/fcitx5/config"
-echo 'hanja_learning: false' > "$temp/config/mozc/korean-fcitx5.textproto"
 
 "${CXX:-c++}" -std=c++20 unix/fcitx5/headless_test.cc -o "$temp/headless_test" \
   $(pkg-config --cflags --libs Fcitx5Core Fcitx5Module)
-export MOZC_KO_PROFILE_DIR="$temp/config/mozc"
+export MOZC_KO_PROFILE_DIR="$temp/new/profile/mozc"
 export XDG_CONFIG_HOME="$temp/config"
 export XDG_DATA_HOME="$temp/share"
 export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$temp/lib:$fcitx_libdir"
-export MOZC_KO_SERVER="$server"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 "$server" --fcitx5_korean --log_dir="$temp" > "$temp/server.log" 2>&1 &
 server_pid=$!
 for ((attempt = 0; attempt < 100; ++attempt)); do
   kill -0 "$server_pid"
-  if [[ -f "$MOZC_KO_PROFILE_DIR/.mozc-ko-fcitx5-v1.ipc" ]]; then
+  if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log"; then
     break
   fi
   sleep 0.02
 done
+if ! grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" ||
+   [[ ! -d "$MOZC_KO_PROFILE_DIR" ]]; then
+  echo 'Korean server failed to create a fresh profile and listen' >&2
+  exit 1
+fi
+echo 'PASS server starts with a fresh profile and missing parents'
+echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+export MOZC_KO_TEST_SERVER_PID="$server_pid"
 if timeout 20 "$temp/headless_test" -D --disable all \
   --enable mozc-ko,testfrontend,testui -u testui > "$temp/headless.log" 2>&1; then
+  mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
+  if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then
+    cat "$temp/headless.log" >&2
+    echo 'Unexpected surrounding-text deletions' >&2
+    exit 1
+  fi
   grep -E '^(PASS |Warm key-to-Fcitx)' "$temp/headless.log"
 else
   cat "$temp/headless.log" >&2

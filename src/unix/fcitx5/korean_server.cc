@@ -12,17 +12,13 @@
 #include <utility>
 
 #include "absl/log/log.h"
-#include "absl/strings/string_view.h"
-#include "absl/time/time.h"
 #include "base/embedded_file.h"
-#include "base/process_mutex.h"
 #include "base/random.h"
 #include "base/system_util.h"
 #include "google/protobuf/text_format.h"
 #include "hangul/keycode.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
-#include "ipc/ipc.h"
 #include "protocol/config.pb.h"
 #include "session/korean_session.h"
 #include "session/korean_suggestions.h"
@@ -120,8 +116,10 @@ Action ToAction(Key::Action action) {
 }
 
 struct Context {
-  explicit Context(config::KoreanConfig config)
-      : settings(std::move(config)), session(ToLayout(settings.layout())) {
+  Context(config::KoreanConfig config, bool active)
+      : settings(std::move(config)),
+        session(ToLayout(settings.layout())),
+        active(active) {
     session.SetInputMethod(ToLayout(settings.layout()),
                            settings.engine_options());
     session.EnableSuggestions({
@@ -153,33 +151,22 @@ struct Context {
 
   config::KoreanConfig settings;
   KoreanSession session;
-  bool active = true;
+  bool active;
   uint64_t revision = 0;
   uint64_t last_used = 0;
   std::optional<KoreanSession::HanjaCommit> hanja_learning;
   std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
 };
 
-class KoreanServer final : public IPCServer {
+class KoreanServer {
  public:
   KoreanServer()
-      : IPCServer(kEndpoint, 10, absl::Milliseconds(500)),
-        dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
+      : dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
         symbols_(hanja::SymbolTable::Open(LoadEmbeddedFile(kSymbolTable))) {}
 
-  bool Process(absl::string_view bytes, std::string* response) override {
-    Request request;
-    Response result;
-    if (bytes.size() <= 4096 && request.ParseFromString(bytes)) {
-      Dispatch(request, result);
-    }
-    result.SerializeToString(response);
-    return true;
-  }
-
- private:
   void Dispatch(const Request& request, Response& response) {
-    if (request.operation() == Request::OPEN) {
+    uint64_t id = request.session_id();
+    if (!id && request.operation() == Request::KEY && request.has_key()) {
       if (auto settings = LoadSettings()) {
         if (settings->clear_history_token() != history_token_) {
           KoreanSuggestionModel::ClearHistory();
@@ -197,15 +184,12 @@ class KoreanServer final : public IPCServer {
                                                     b.second.last_used;
                                            }));
         }
-        auto it = contexts_.try_emplace(++next_id_, std::move(*settings)).first;
-        it->second.last_used = ++clock_;
-        response.set_session_id(it->first);
-        response.set_active(true);
+        id = ++next_id_;
+        contexts_.try_emplace(id, std::move(*settings), request.active());
       }
-      return;
     }
 
-    const auto it = contexts_.find(request.session_id());
+    const auto it = contexts_.find(id);
     if (it == contexts_.end()) {
       return;
     }
@@ -229,12 +213,26 @@ class KoreanServer final : public IPCServer {
     }
   }
 
+ private:
   void SendKey(Context& context, const Key& input, Response& response) {
     KoreanSession& session = context.session;
-    if (input.candidate_revision() != 0 &&
-        (input.candidate_revision() != context.revision ||
-         session.candidates() == nullptr)) {
-      response.set_session_id(0);
+    bool shown = input.candidate_revision() &&
+                 input.candidate_revision() == context.revision &&
+                 session.candidates();
+    if (shown) {
+      session.MarkHanjaPresented();
+      shown = !session.DiscardStaleHanja();
+    } else {
+      session.CancelHanja();
+      session.CancelSuggestions();
+    }
+    if (!shown && (input.clicked() || (input.candidate_revision() &&
+                                       (input.action() != Key::NONE ||
+                                        input.kind() == Key::SPACE ||
+                                        input.kind() == Key::ENTER)))) {
+      response.set_revision(++context.revision);
+      response.set_active(context.active);
+      response.set_preedit(session.Preedit());
       return;
     }
 
@@ -253,24 +251,16 @@ class KoreanServer final : public IPCServer {
         .physical_code = stroke ? stroke->code : std::string_view(),
     };
 
-    if (input.discard_candidates() || input.sensitive()) {
-      session.CancelHanja();
-      session.ResetSuggestionContext();
-    } else {
-      session.DiscardStaleHanja();
-    }
-
     const std::string_view document =
-        !input.sensitive() && input.document_text().size() <= kMaxDocumentBytes
+        input.document_text().size() <= kMaxDocumentBytes
             ? std::string_view(input.document_text())
             : std::string_view();
-    const bool allow_suggestions =
-        input.show_suggestions() && !input.sensitive();
+    const bool allow_suggestions = input.show_suggestions();
 
     std::string reading;
     std::optional<KoreanSession::HanjaRequest> hanja_request;
     if (key.kind == Kind::kHanja && context.active && !key.repeat &&
-        !session.HasHanja() && !input.sensitive()) {
+        !session.HasHanja()) {
       reading = document;
       if (!input.selected()) {
         std::string preedit = session.Preedit();
@@ -294,7 +284,7 @@ class KoreanServer final : public IPCServer {
 
     // A mouse selection can accept a visible suggestion before arrow keys have
     // armed its numeric shortcuts.
-    if (input.candidate_revision() && session.HasSuggestions() &&
+    if (input.clicked() && shown && session.HasSuggestions() &&
         !session.SuggestionArmed()) {
       session.SendKey(
           {.kind = Kind::kBoundary, .candidate_action = Action::kNext},
@@ -340,7 +330,7 @@ class KoreanServer final : public IPCServer {
       }
       response.set_cursor(focus - page);
       response.set_hanja(session.HasHanja());
-      session.MarkHanjaPresented();
+      response.set_candidate_original(session.candidate_original());
     }
   }
 
@@ -355,21 +345,14 @@ class KoreanServer final : public IPCServer {
 }  // namespace
 
 int RunKoreanServer() {
-  if (!ConfigureProfile()) {
-    return 1;
-  }
-  ProcessMutex mutex(kEndpoint);
-  if (!mutex.Lock()) {
-    LOG(ERROR) << "The Korean Fcitx5 server is already running";
+  const auto endpoint = Endpoint::ForProfile();
+  if (!endpoint) {
     return 1;
   }
   KoreanServer server;
-  if (!server.Connected()) {
-    LOG(ERROR) << "Could not listen on the Korean Fcitx5 endpoint";
-    return 1;
-  }
-  server.Loop();
-  return 0;
+  return endpoint->Serve([&](const Request& request, Response& response) {
+    server.Dispatch(request, response);
+  });
 }
 
 }  // namespace mozc::fcitx5ko

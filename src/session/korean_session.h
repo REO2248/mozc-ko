@@ -118,6 +118,11 @@ class KoreanSession {
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
+  std::string_view candidate_original() const {
+    if (conversion_) return conversion_->original;
+    return suggestions_ ? std::string_view(suggestions_->original)
+                        : std::string_view();
+  }
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   bool HanjaHistoryIsCurrent(bool allowed) const;

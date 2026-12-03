@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <linux/input-event-codes.h>
+#include <signal.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
@@ -81,6 +83,11 @@ void Run(fcitx::Instance& instance) {
     Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
             "Hangul syllable did not compose");
   };
+  const auto han = [&]() {
+    Require(send(FcitxKey_g, KEY_G) && send(FcitxKey_k, KEY_K) &&
+                send(FcitxKey_s, KEY_S) && preedit() == "한",
+            "completion source text");
+  };
   const auto candidate = [&](int index) {
     auto list = ic->inputPanel().candidateList();
     Require(list && list->size() > index, "candidate list is missing");
@@ -123,8 +130,8 @@ void Run(fcitx::Instance& instance) {
     Require(candidate(0) == first_hanja, "Hanja selection with UTF-8 prefix");
     expect_commit(first_hanja);
     Require(send(FcitxKey_1, KEY_1), "Hanja numeric selection");
-    Require(ic->surroundingText().text() == "🙂끝",
-            "did not delete exactly the selected Unicode character");
+    Require(ic->surroundingText().text() == "🙂가끝",
+            "candidate must not fake a host document update");
   }
   std::cout << "PASS Hanja selection with either anchor orientation\n";
 
@@ -139,9 +146,7 @@ void Run(fcitx::Instance& instance) {
 
   ic->reset();
   surrounding("", 0, 0);
-  Require(send(FcitxKey_g, KEY_G) && send(FcitxKey_k, KEY_K) &&
-              send(FcitxKey_s, KEY_S) && preedit() == "한",
-          "completion source text");
+  han();
   const auto completion = candidate(0);
   Require(completion.starts_with("한") && completion != "한",
           "expected a Korean completion");
@@ -151,25 +156,148 @@ void Run(fcitx::Instance& instance) {
   std::cout << "PASS Korean completion via IPC\n";
 
   surrounding("2026-12-0", 9, 9);
-  Require(!send(FcitxKey_3, KEY_3), "raw date digit should pass to the app");
+  Require(!send(FcitxKey_3, KEY_3) && !ic->inputPanel().candidateList(),
+          "date candidates appeared before the raw digit reached the app");
+  surrounding("2026-12-03", 10, 10);
   const auto date = candidate(0);
   Require(date != "2026-12-03", "expected a date rewrite");
-  surrounding("2026-12-03", 10, 10);
   expect_commit(date);
-  Require(send(FcitxKey_Tab, KEY_TAB) && ic->surroundingText().text().empty(),
-          "date rewrite did not replace the raw date");
-  std::cout << "PASS raw date suggestion and document replacement\n";
+  Require(send(FcitxKey_Tab, KEY_TAB), "date rewrite did not accept Tab");
+  std::cout << "PASS date rewrite waits for client text\n";
 
-  ic->setCapabilityFlags(capabilities | Capability::Password);
+  surrounding("2026-12-0 2026-12-03", 9, 9);
+  Require(!send(FcitxKey_3, KEY_3), "raw date digit should pass to the app");
+  surrounding("2026-12-03 2026-12-03", 10, 10);
+  Require(candidate(0) == date, "first date did not produce its offer");
+  auto stale_date = ic->inputPanel().candidateList();
+  surrounding("2026-12-03 2026-12-03", 21, 21);
+  stale_date->candidate(0).select(ic);
+  Require(!ic->inputPanel().candidateList() && !send(FcitxKey_Tab, KEY_TAB),
+          "stale date offer accepted at the duplicate date");
+  std::cout << "PASS date range invalidates on a move to identical text\n";
+
   ic->reset();
-  Require(send(FcitxKey_g, KEY_G) && send(FcitxKey_k, KEY_K) &&
-              send(FcitxKey_s, KEY_S) && !ic->inputPanel().candidateList(),
-          "protected field displayed suggestions");
-  Require(send(FcitxKey_Hangul_Hanja) && !ic->inputPanel().candidateList(),
-          "protected field displayed Hanja conversion");
+  surrounding("기존", 0, 0);
+  han();
+  expect_commit("한 ");
+  Require(send(FcitxKey_space, KEY_SPACE), "Space must commit Hangul");
+  surrounding("한 기존", 2, 2);
+  Require(!ic->inputPanel().candidateList() && !send(FcitxKey_Tab, KEY_TAB),
+          "next word would be glued to existing text");
+  surrounding("", 0, 0);
+  han();
+  expect_commit("한 ");
+  Require(send(FcitxKey_space, KEY_SPACE) && !ic->inputPanel().candidateList(),
+          "next word appeared before Space reached the app");
+  surrounding("한 ", 2, 2);
+  const auto next_word = candidate(0);
+  expect_commit(next_word);
+  Require(send(FcitxKey_Tab, KEY_TAB),
+          "could not accept next word after verified space");
+  std::cout << "PASS next word requires confirmed space and a right boundary\n";
+
+  ic->reset();
+  ic->setCapabilityFlags(fcitx::CapabilityFlags(Capability::Preedit));
+  expect_commit("있");
+  expect_commit("습");
+  for (const auto& key :
+       {fcitx::Key(FcitxKey_d, fcitx::KeyStates(), KEY_D + 8),
+        fcitx::Key(FcitxKey_l, fcitx::KeyStates(), KEY_L + 8),
+        fcitx::Key(FcitxKey_T, fcitx::KeyState::Shift, KEY_T + 8),
+        fcitx::Key(FcitxKey_t, fcitx::KeyStates(), KEY_T + 8),
+        fcitx::Key(FcitxKey_m, fcitx::KeyStates(), KEY_M + 8),
+        fcitx::Key(FcitxKey_q, fcitx::KeyStates(), KEY_Q + 8),
+        fcitx::Key(FcitxKey_s, fcitx::KeyStates(), KEY_S + 8),
+        fcitx::Key(FcitxKey_l, fcitx::KeyStates(), KEY_L + 8)}) {
+    Require(frontend->call<TestFrontend::sendKeyEvent>(uuid, key, false),
+            "multi-syllable completion source");
+  }
+  Require(preedit() == "니" && !ic->inputPanel().candidateList() &&
+              !send(FcitxKey_Tab, KEY_TAB) && preedit() == "니",
+          "completion without surrounding text stole Tab");
+  ic->reset();
+  ga();
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == first_hanja,
+          "preedit-only Hanja requires no surrounding text");
   ic->reset();
   ic->setCapabilityFlags(capabilities);
-  std::cout << "PASS protected context suppresses candidate UI\n";
+  std::cout
+      << "PASS missing surrounding text preserves Tab and preedit-only Hanja\n";
+
+  for (const auto anchor : {0u, 1u}) {
+    surrounding("가\u0301", 1, anchor);
+    Require(!send(FcitxKey_Hangul_Hanja) && !ic->inputPanel().candidateList(),
+            "Hanja could split a combining sequence");
+  }
+  std::string overlong;
+  for (int i = 0; i < 97; ++i) {
+    overlong += "가";
+  }
+  surrounding(overlong, 97, 97);
+  Require(!send(FcitxKey_Hangul_Hanja),
+          "Hanja accepted a truncated Hangul suffix");
+  surrounding("가", 2, 2);
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == first_hanja,
+          "complete NFD grapheme did not match its NFC reading");
+  ic->reset();
+  std::cout
+      << "PASS grapheme boundaries, NFD reading and overlong Hanja checks\n";
+
+  surrounding("", 0, 0);
+  han();
+  Require(ic->inputPanel().candidateList() != nullptr, "missing visible offer");
+  ic->inputPanel().setCandidateList(nullptr);
+  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit() == "한",
+          "invisible candidate stole Tab");
+  ic->reset();
+  han();
+  Require(ic->inputPanel().candidateList() != nullptr,
+          "missing sensitive test offer");
+  ic->setCapabilityFlags(capabilities | Capability::Sensitive);
+  Require(!ic->inputPanel().candidateList() && preedit().empty(),
+          "candidate or preedit remained immediately after protection");
+  for (const auto flag :
+       {Capability::Sensitive, Capability::Password, Capability::Url,
+        Capability::Email, Capability::Number, Capability::Digit,
+        Capability::Dialable}) {
+    ic->setCapabilityFlags(capabilities | flag);
+    Require(!send(FcitxKey_g, KEY_G) && !send(FcitxKey_Hangul_Hanja) &&
+                !ic->inputPanel().candidateList() && preedit().empty(),
+            "protected field consumed input or displayed candidates");
+  }
+  ic->setCapabilityFlags(capabilities);
+  std::cout
+      << "PASS hidden and protected candidates lose selection immediately\n";
+
+  SetSettings("hanja_learning: true\n");
+  ic->reset();
+  const auto history =
+      std::filesystem::path(std::getenv("MOZC_KO_PROFILE_DIR")) /
+      "hanja-history.db";
+  surrounding("가", 1, 1);
+  Require(send(FcitxKey_Hangul_Hanja), "Hanja learning source");
+  const auto learned = candidate(1);
+  expect_commit(learned);
+  Require(send(FcitxKey_2, KEY_2) && !std::filesystem::exists(history),
+          "history written without a confirmed edit");
+  ic->setCapabilityFlags(capabilities | Capability::Sensitive);
+  ic->setCapabilityFlags(capabilities);
+  surrounding(learned, 1, 1);
+  Require(!std::filesystem::exists(history),
+          "history write survived a protection change");
+
+  surrounding("가", 1, 1);
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(1) == learned,
+          "unconfirmed choice changed Hanja ranking");
+  expect_commit(learned);
+  Require(send(FcitxKey_2, KEY_2), "Hanja learning acceptance");
+  surrounding(learned, 1, 1);
+  for (int attempt = 0; attempt < 50 && !std::filesystem::exists(history);
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  Require(std::filesystem::exists(history), "confirmed edit was not learned");
+  std::cout << "PASS learning waits for the client and expires on protection\n";
 
   SetSettings("right_alt_toggles: false\ncompletion: false\n");
   ic->reset();
@@ -179,6 +307,15 @@ void Run(fcitx::Instance& instance) {
   Require(send(FcitxKey_Hangul), "internal Korean toggle");
   Require(!send(FcitxKey_a, KEY_A) && preedit().empty(),
           "direct mode did not pass raw input");
+  ic->focusOut();
+  ic->focusIn();
+  Require(!send(FcitxKey_r, KEY_R), "focus regain reset the direct mode");
+  ic->reset();
+  Require(!send(FcitxKey_r, KEY_R), "reset changed the direct mode");
+  const auto repeat = fcitx::KeyStates(fcitx::KeyState::Repeat);
+  send(FcitxKey_Hangul, KEY_HANGEUL, repeat);
+  Require(!send(FcitxKey_r, KEY_R), "repeat changed the direct mode");
+  std::cout << "PASS direct mode survives focus changes, reset and repeat\n";
   surrounding("gksrmf", 6, 6);
   const auto repair_modifiers =
       fcitx::KeyStates(fcitx::KeyState::Ctrl) | fcitx::KeyState::Shift;
@@ -186,8 +323,7 @@ void Run(fcitx::Instance& instance) {
       send(FcitxKey_F12, KEY_F12, repair_modifiers) && candidate(0) == "한글",
       "mode repair did not offer Hangul");
   expect_commit("한글");
-  Require(send(FcitxKey_Tab, KEY_TAB) && ic->surroundingText().text().empty(),
-          "mode repair did not replace the original text");
+  Require(send(FcitxKey_Tab, KEY_TAB), "mode repair did not accept Tab");
   Require(send(FcitxKey_Hangul), "could not return to Korean mode");
   std::cout << "PASS direct-mode repair via surrounding text\n";
   SetSettings("layout: SEBEOLSIK_390\ncompletion: false\n");
@@ -198,16 +334,43 @@ void Run(fcitx::Instance& instance) {
   SetSettings("completion: false\n");
   std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
 
+  const char* server_env = std::getenv("MOZC_KO_TEST_SERVER_PID");
+  Require(server_env, "missing isolated server process ID");
+  const pid_t server = std::stoi(server_env);
+  Require(!kill(server, SIGSTOP), "could not pause isolated server");
+  const auto paused = Clock::now();
+  const bool consumed = send(FcitxKey_r, KEY_R);
+  const auto wait = Clock::now() - paused;
+  const int resume_result = kill(server, SIGCONT);
+  Require(resume_result == 0 && !consumed && preedit().empty() &&
+              wait < std::chrono::milliseconds(40),
+          "unresponsive IPC failed to pass the original key within budget");
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  ga();
+  ic->reset();
+  std::cout << "PASS stalled IPC passes through and recovers ("
+            << std::chrono::duration<double, std::milli>(wait).count()
+            << " ms)\n";
+
   const auto start = Clock::now();
   constexpr int kEvents = 100;
+  int sent = 0;
+  int pass_through = 0;
   for (int i = 0; i < kEvents; ++i) {
-    Require(send(FcitxKey_r, KEY_R) && send(FcitxKey_BackSpace, KEY_BACKSPACE),
-            "warm IPC timing loop lost a key");
+    ++sent;
+    if (!send(FcitxKey_r, KEY_R)) {
+      ++pass_through;
+      continue;
+    }
+    ++sent;
+    if (!send(FcitxKey_BackSpace, KEY_BACKSPACE)) {
+      ++pass_through;
+    }
   }
   const double microseconds =
       std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-  std::cout << "Warm key-to-Fcitx mean: " << microseconds / (2 * kEvents)
-            << " us (" << 2 * kEvents << " keys)\n";
+  std::cout << "Warm key-to-Fcitx mean: " << microseconds / sent << " us ("
+            << sent << " keys, " << pass_through << " timeout pass-throughs)\n";
 
   ic->reset();
   frontend->call<TestFrontend::destroyInputContext>(uuid);

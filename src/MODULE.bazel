@@ -238,6 +238,13 @@ pkg_config_repository(
     packages = ["Fcitx5Core"],
 )
 
+# Unicode grapheme boundaries for the Fcitx5 document adapter.
+pkg_config_repository(
+    name = "icu_linux",
+    exec_os = ["linux"],
+    packages = ["icu-i18n"],
+)
+
 # Qt for Linux
 pkg_config_repository(
     name = "qt_linux",

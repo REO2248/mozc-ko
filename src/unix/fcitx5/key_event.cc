@@ -28,6 +28,7 @@ std::string_view PhysicalCode(unsigned int xkb_code) {
       return "IntlYen";
     case KEY_KPEQUAL:
       return "NumpadEqual";
+    case KEY_KPJPCOMMA:
     case KEY_KPCOMMA:
       return "NumpadComma";
     case KEY_KPSLASH:

@@ -5,6 +5,7 @@ load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("//build_tools:embed_file.bzl", "mozc_embed_file")
 
 cc_library(
@@ -12,6 +13,7 @@ cc_library(
     srcs = ["korean_ipc.cc"],
     hdrs = ["korean_ipc.h"],
     deps = [
+        ":korean_ipc_cc_proto",
         "//base:file_util",
         "//base:system_util",
         "@com_google_absl//absl/log",
@@ -32,6 +34,8 @@ cc_binary(
     name = "fcitx5-mozc-ko.so",
     srcs = [
         "addon.cc",
+        "document.cc",
+        "document.h",
         "key_event.cc",
         "key_event.h",
     ],
@@ -46,8 +50,25 @@ cc_binary(
         ":endpoint",
         ":korean_ipc_cc_proto",
         "//hangul:keycode",
-        "//ipc",
-        "@com_google_absl//absl/time",
+        "@fcitx5_core",
+        "@icu_linux",
+    ],
+)
+
+cc_test(
+    name = "key_event_test",
+    size = "small",
+    srcs = [
+        "key_event.cc",
+        "key_event.h",
+        "key_event_test.cc",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":korean_ipc_cc_proto",
+        "//hangul:keycode",
+        "//testing:gunit",
+        "//testing:gunit_main",
         "@fcitx5_core",
     ],
 )
@@ -79,18 +100,14 @@ cc_library(
         ":endpoint",
         ":korean_ipc_cc_proto",
         "//base:embedded_file",
-        "//base:process_mutex",
         "//base:random",
         "//base:system_util",
         "//hangul:keycode",
         "//hanja:dictionary",
         "//hanja:history",
-        "//ipc",
         "//protocol:config_cc_proto",
         "//session:korean_session",
         "@com_google_absl//absl/log",
-        "@com_google_absl//absl/strings:string_view",
-        "@com_google_absl//absl/time",
         "@com_google_protobuf//:protobuf",
     ],
 )
