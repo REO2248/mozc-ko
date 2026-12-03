@@ -33,6 +33,7 @@
 #include <windows.h>
 #include <atlbase.h>
 #include <msiquery.h>
+#include <tlhelp32.h>
 #include <wow64apiset.h>
 // clang-format on
 
@@ -40,6 +41,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -189,6 +191,47 @@ bool WriteOmahaError(const wchar_t (&function)[num_elements], int line) {
 // dialog.
 #define LOG_ERROR_FOR_OMAHA() WriteOmahaError(_T(__FUNCTION__), __LINE__)
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+void StopInstalledMozcProcesses(MSIHANDLE msi_handle) {
+  // Resolve the actual MSI installation directory before InstallValidate.
+  wchar_t directory[MAX_PATH];
+  DWORD size = std::size(directory);
+  if (::MsiGetTargetPathW(msi_handle, L"MozcDir", directory, &size) !=
+          ERROR_SUCCESS ||
+      size == 0) {
+    return;
+  }
+  const HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  const ATL::CHandle processes(snapshot);
+  PROCESSENTRY32W entry{.dwSize = sizeof(entry)};
+  for (BOOL found = ::Process32FirstW(processes, &entry); found;
+       found = ::Process32NextW(processes, &entry)) {
+    const std::wstring_view name(entry.szExeFile);
+    if (name != L"mozc_server.exe" && name != L"mozc_renderer.exe" &&
+        name != L"mozc_broker.exe" && name != L"mozc_tool.exe") {
+      continue;
+    }
+    // Upstream Mozc uses the same executable names. Match the full path
+    // before terminating anything.
+    const ATL::CHandle process(::OpenProcess(
+        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
+        FALSE, entry.th32ProcessID));
+    wchar_t image[MAX_PATH];
+    DWORD image_size = std::size(image);
+    const std::wstring expected = std::wstring(directory) + entry.szExeFile;
+    if (process && ::QueryFullProcessImageNameW(process, 0, image, &image_size) &&
+        ::CompareStringOrdinal(image, image_size, expected.c_str(), -1, TRUE) ==
+            CSTR_EQUAL &&
+        ::TerminateProcess(process, 0)) {
+      ::WaitForSingleObject(process, 3000);
+    }
+  }
+}
+#endif  // GOOGLE_JAPANESE_INPUT_BUILD
+
 }  // namespace
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD ul_reason_for_call,
@@ -260,10 +303,15 @@ UINT __stdcall ShutdownServer(MSIHANDLE msi_handle) {
     // they are still running. Just log error then go ahead.
     LOG_ERROR_FOR_OMAHA();
   }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  if (GetProperty(msi_handle, L"REMOVE") == L"ALL" &&
+      GetProperty(msi_handle, L"UPGRADINGPRODUCTCODE").empty()) {
+    StopInstalledMozcProcesses(msi_handle);
+  }
+#endif  // GOOGLE_JAPANESE_INPUT_BUILD
   return ERROR_SUCCESS;
 }
 
-// [Return='ignore']
 UINT __stdcall RestoreUserIMEEnvironment(MSIHANDLE msi_handle) {
   DEBUG_BREAK_FOR_DEBUGGER();
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
@@ -284,6 +332,14 @@ UINT __stdcall RestoreUserIMEEnvironment(MSIHANDLE msi_handle) {
   }
 #endif
   return result ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+}
+
+UINT __stdcall RemoveUserTIPRegistration(MSIHANDLE msi_handle) {
+  if (!mozc::win32::UninstallHelper::RemoveKoreanUserRegistration()) {
+    LOG(ERROR) << "Unable to remove the mozc-ko user TIP registration";
+    return ERROR_INSTALL_FAILURE;
+  }
+  return ERROR_SUCCESS;
 }
 
 UINT __stdcall PrepareUserIMEEnvironment(MSIHANDLE msi_handle) {
