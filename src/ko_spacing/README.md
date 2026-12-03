@@ -135,12 +135,17 @@ spelling in the TSVs, including where another spacing is permissible.
 To measure reconversion, replay the same held-out no-space input and
 press Enter in the session benchmark. The evaluator counts exact
 reference matches at each rank among runs whose committed spacing was
-wrong. Run from `src` with the worktree's Windows Bazel startup settings.
+wrong. Build `//session:korean_no_space_benchmark` with the worktree's
+Windows Bazel startup settings, then run the evaluator from `src`.
 
 ```powershell
-bazelisk --bazelrc=D:/bz/respace/user.bazelrc build --jobs=4 //session:korean_no_space_benchmark
 python ko_spacing/evaluate.py bazel-bin/session/korean_no_space_benchmark.exe --session --respace
 ```
+
+Among 985 Hangul runs from 836 held-out sentences, 390 had a spacing
+error after Enter. Candidate 1 exactly repaired 159 (40.77%) and
+candidate 2 exactly repaired 63 (16.15%). Either candidate repaired
+222 runs (56.92%).
 
 | Evaluation set | Runs | Gaps | Model P / R / F1 | Baseline P / R / F1 |
 | --- | ---: | ---: | --- | --- |
