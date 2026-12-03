@@ -921,8 +921,16 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         return std::nullopt;
       },
       [&] {
+        // An Enter at the head of the queue can commit an existing
+        // composition asynchronously even when native replay is unavailable.
+        // Passing it through while ending the composition inserts a newline.
+        const bool commit_enter =
+            state->keys.size() == 1 && key.open &&
+            key.key.kind == KoreanSession::Key::Kind::kEnter &&
+            state->composition && state->session.IsComposing() &&
+            !state->close.pending && !state->abandoned;
         const bool can_defer =
-            !native ||
+            commit_enter || !native ||
             (key.keyboard_valid && service->CanDeferKoreanInput(key.window));
         if (can_defer && state->keys.size() > 1) {
           // The queued head owns its callback and retry budget.
@@ -937,8 +945,9 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         state->keys.pop_back();
         if (state->keys.empty()) {
           state->AbandonEdit();
-          if (!can_defer) {
-            SubmitKorean(service, context, false);
+          if (!can_defer || commit_enter) {
+            const bool submitted = SubmitKorean(service, context, false);
+            return applied != FALSE || (commit_enter && submitted);
           }
         }
         return applied != FALSE;

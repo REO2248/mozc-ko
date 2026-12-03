@@ -26,6 +26,7 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
 
 #ifdef _WIN32
 std::optional<uint32_t> ReadKoreanRegistryDword(const wchar_t* name);
+KoreanConfig::Layout ReadKoreanLayout(const KoreanConfig& config);
 KoreanConfig ReadKoreanConfig(const Config& config);
 #endif
 

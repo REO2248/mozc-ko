@@ -588,7 +588,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool KoreanSuggestionPolicyCurrent() const override {
     return !simulate_failed_watch || IsKoreanConfigWatchCurrent(nullptr);
   }
-  bool CanDeferKoreanInput(HWND) override { return true; }
+  bool CanDeferKoreanInput(HWND) override { return can_defer_input; }
   bool PostKoreanReplay(ITfContext*, const KoreanNativeKey& key) override {
     ++replays;
     if (key.wparam == VK_RETURN || key.wparam == VK_SPACE ||
@@ -696,6 +696,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool posted = false;
   bool work_posted = false;
   bool simulate_failed_watch = false;
+  bool can_defer_input = true;
   std::optional<commands::RendererCommand> pending_render;
   int edits = 0;
   int rendered = 0;
@@ -794,10 +795,13 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     }
     if (!eaten && !store_->read_only &&
         (vk == VK_RETURN || vk == VK_SPACE || vk == VK_TAB ||
-         vk == VK_OEM_MINUS || (vk >= '0' && vk <= '9'))) {
-      store_->TypeNative(vk == VK_RETURN ? L'\n'
-                         : vk == VK_OEM_MINUS ? L'-'
-                                             : static_cast<wchar_t>(vk));
+         vk == VK_OEM_MINUS || (vk >= '0' && vk <= '9') ||
+         (vk >= 'A' && vk <= 'Z'))) {
+      wchar_t character = static_cast<wchar_t>(vk);
+      if (vk == VK_RETURN) character = L'\n';
+      if (vk == VK_OEM_MINUS) character = L'-';
+      if (vk >= 'A' && vk <= 'Z') character = L'a' + (vk - 'A');
+      store_->TypeNative(character);
     }
     if (pump) service_.Pump();
   }
@@ -930,15 +934,15 @@ TEST_F(KoreanTsfTest, NoSpaceDisabledInPrivateAndStructuredScopes) {
   store_->SetScope(IS_URL);
   Type("rksk");
   EXPECT_FALSE(State().session.IsComposing());
-  EXPECT_EQ(store_->text, L"가나 ");
+  EXPECT_EQ(store_->text, L"가나 rksk");
   store_->SetScope(IS_DEFAULT);
   Type("dhsmfgkrrydp");
   EXPECT_TRUE(State().session.HasNoSpacePreedit());
-  EXPECT_EQ(store_->text, L"가나 오늘 학교에");
+  EXPECT_EQ(store_->text, L"가나 rksk오늘 학교에");
   store_->SetScope(IS_PRIVATE);
   Key(VK_RETURN);
   EXPECT_FALSE(State().session.HasNoSpacePreedit());
-  EXPECT_EQ(store_->text, L"가나 오늘학교에");
+  EXPECT_EQ(store_->text, L"가나 rksk오늘학교에");
 }
 
 TEST_F(KoreanTsfTest, NoSpaceIsNotStartedOnAMixedSelection) {
@@ -1091,6 +1095,101 @@ TEST_F(KoreanTsfTest, NoSpaceSegmentFocusKeepsCompositionOpen) {
   Key(VK_RETURN);
   EXPECT_FALSE(State().composition);
   EXPECT_EQ(store_->text, L"오늘학교에");
+}
+
+TEST_F(KoreanTsfTest, CompositionEnterCommitsAndNextEnterPassesThrough) {
+  Type("gksrmf");
+  ASSERT_EQ(State().session.Preedit(), "글");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글");
+  EXPECT_FALSE(State().composition);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글\n");
+}
+
+TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
+  for (const UINT toggle : {VK_HANGUL, VK_RMENU}) {
+    SCOPED_TRACE(toggle);
+    Type("g");
+    Key(toggle);
+    Type("abc");
+    Key(toggle);
+    Type("g");
+    const std::wstring composed = store_->text;
+    ASSERT_TRUE(composed.ends_with(L"ㅎabcㅎ"));
+    ASSERT_TRUE(State().composition);
+    service_.can_defer_input = false;
+    store_->deny_sync = true;
+    const int refused = store_->refused;
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    service_.Pump();
+    EXPECT_GT(store_->refused, refused);
+    EXPECT_EQ(store_->text, composed);
+    EXPECT_FALSE(State().composition);
+    Key(VK_RETURN);
+    EXPECT_EQ(store_->text, composed + L"\n");
+  }
+}
+
+TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
+  // Redirect HKCU in this process so the test does not touch the user's
+  // configuration. Set up the real TSF context before redirecting it.
+  const std::wstring path =
+      L"Software\\mozc-ko-tsf-test-" + std::to_wstring(::GetCurrentProcessId());
+  wil::unique_hkey root;
+  ASSERT_EQ(::RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr,
+                             REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                             root.put(), nullptr), ERROR_SUCCESS);
+  const auto remove = wil::scope_exit([&] {
+    ::RegDeleteTreeW(root.get(), nullptr);
+    root.reset();
+    ::RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
+  });
+  wil::unique_hkey settings;
+  ASSERT_EQ(::RegCreateKeyExW(root.get(), kMozcRegKey, 0, nullptr,
+                             REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                             settings.put(), nullptr), ERROR_SUCCESS);
+  ASSERT_EQ(::RegOverridePredefKey(HKEY_CURRENT_USER, root.get()),
+            ERROR_SUCCESS);
+  const auto restore = wil::scope_exit(
+      [&] { ::RegOverridePredefKey(HKEY_CURRENT_USER, nullptr); });
+  const auto set_layout = [&](DWORD layout) {
+    ASSERT_EQ(::RegSetValueExW(settings.get(), L"KoreanLayout", 0,
+                              REG_DWORD, reinterpret_cast<const BYTE*>(&layout),
+                              sizeof(layout)), ERROR_SUCCESS);
+  };
+
+  Type("gksrmf");
+  ASSERT_EQ(store_->text, L"한글");
+  set_layout(1);
+  Key(VK_RETURN);
+  ASSERT_EQ(store_->text, L"한글");
+  Type("mfskgw");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글한글");
+
+  set_layout(2);
+  Type("mfskgw");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글한글한글");
+  Type("uf");
+  ShiftKey('2', 0x03);
+  EXPECT_EQ(State().session.Preedit(), "닭");
+  Key(VK_RETURN);
+
+  set_layout(3);
+  Key('R', 0x13);
+  ShiftKey('K', 0x25);
+  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
+  Key(VK_RETURN);
+
+  set_layout(4);
+  Key('K', 0x25);
+  ShiftKey(VK_OEM_2, 0x35);
+  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글한글한글닭\u1100\u119E\u1100\u119E");
 }
 
 TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
