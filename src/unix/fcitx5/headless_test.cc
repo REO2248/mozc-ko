@@ -4,15 +4,18 @@
 #include <linux/input-event-codes.h>
 #include <signal.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
@@ -474,25 +477,35 @@ void Run(fcitx::Instance& instance, bool& draw) {
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
-  const auto start = Clock::now();
-  constexpr int kEvents = 100;
-  int sent = 0;
-  int pass_through = 0;
-  for (int i = 0; i < kEvents; ++i) {
-    ++sent;
-    if (!send(FcitxKey_r, KEY_R)) {
-      ++pass_through;
-      continue;
-    }
-    ++sent;
-    if (!send(FcitxKey_BackSpace, KEY_BACKSPACE)) {
-      ++pass_through;
+  constexpr int kPairs = 100;
+  std::vector<double> samples;
+  samples.reserve(2 * kPairs);
+  int timeouts = 0;
+  const auto send_warm_key = [&](fcitx::KeySym sym, unsigned evdev) {
+    const auto start = Clock::now();
+    const bool accepted = send(sym, evdev);
+    samples.push_back(
+        std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+    timeouts += !accepted;
+    return accepted;
+  };
+  for (int i = 0; i < kPairs; ++i) {
+    if (send_warm_key(FcitxKey_r, KEY_R)) {
+      send_warm_key(FcitxKey_BackSpace, KEY_BACKSPACE);
     }
   }
-  const double microseconds =
-      std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-  std::cout << "Warm key-to-Fcitx mean: " << microseconds / sent << " us ("
-            << sent << " keys, " << pass_through << " timeout pass-throughs)\n";
+  std::sort(samples.begin(), samples.end());
+  const auto percentile = [&](size_t percent) {
+    return samples[(samples.size() * percent + 99) / 100 - 1];
+  };
+  const double mean =
+      std::accumulate(samples.begin(), samples.end(), 0.0) / samples.size();
+  std::cout << "Warm key-to-Fcitx latency: mean " << mean << ", p95 "
+            << percentile(95) << ", p99 " << percentile(99) << " us ("
+            << samples.size() << " keys, " << timeouts
+            << " timeout pass-throughs)\n";
+  Require(timeouts == 0, "warm input did not accept every key");
+  std::cout << "PASS warm input accepted every key\n";
 
   ic->reset();
   frontend->call<TestFrontend::destroyInputContext>(uuid);

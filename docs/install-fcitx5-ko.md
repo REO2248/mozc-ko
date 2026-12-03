@@ -20,8 +20,8 @@ sudo make -C packaging/linux install
 
 ```sh
 sudo apt install dpkg-dev
-make -C packaging/linux deb VERSION=0.1.0-1 OUT_DIR="$PWD"
-sudo apt install "./fcitx5-mozc-ko_0.1.0-1_$(dpkg --print-architecture).deb"
+make -C packaging/linux deb VERSION=0.1.0-2 OUT_DIR="$PWD"
+sudo apt install "./fcitx5-mozc-ko_0.1.0-2_$(dpkg --print-architecture).deb"
 ```
 
 ## Arch Linux
@@ -32,6 +32,22 @@ sudo apt install "./fcitx5-mozc-ko_0.1.0-1_$(dpkg --print-architecture).deb"
 cd packaging/linux
 makepkg -si
 ```
+
+## 削除とパッケージ版への移行
+
+直接インストール版から移行するときは、デスクトップの自動起動やユーザーサービスに登録したサーバーを停止し、その登録を無効にする。手動起動していた場合は起動元の端末で `Ctrl+C` を押す。旧版の起動コマンドは `/usr/local/lib/mozc-ko/mozc_server --fcitx5_korean`。同じプロファイルを使うサーバーが残っていると、新しいサーバーは IPC ソケットを開けない。
+
+```sh
+pgrep -a -u "$(id -u)" -f 'mozc-ko-server|mozc_server.*--fcitx5_korean'
+```
+
+プロセスが表示されたら、韓国語用と確認できた PID を通常ユーザーで停止してから削除する。削除にはインストール時と同じ Fcitx5 の `pkg-config` 設定を使う。
+
+```sh
+sudo make -C packaging/linux uninstall
+```
+
+この削除ターゲットは旧手順で配置したファイルにも対応し、Mozc のプロファイル、設定、辞書、学習履歴を保持する。その後に `apt` または `makepkg -si` で導入し、自動起動を使う場合は `mozc-ko-server` を登録する。パッケージで導入済みの版は `apt remove fcitx5-mozc-ko` または `pacman -R fcitx5-mozc-ko` で削除する。
 
 ## 起動と確認
 
@@ -44,9 +60,11 @@ bash src/unix/fcitx5/test_linux.sh --nocache_test_results
 
 # ビルド済みの Debian パッケージから同じテストを実行する。
 stage=$(mktemp -d)
-dpkg-deb -x "./fcitx5-mozc-ko_0.1.0-1_$(dpkg --print-architecture).deb" "$stage"
+dpkg-deb -x "./fcitx5-mozc-ko_0.1.0-2_$(dpkg --print-architecture).deb" "$stage"
 bash src/unix/fcitx5/headless_test.sh "$stage"
 ```
+
+パッケージの配置、削除、オフラインライセンス、必須ファイルの欠落を検証するには、Debian のビルド環境で `bash packaging/linux/test-packaging.sh` を実行する。
 
 配布物には BSD-3-Clause の独自アドオン・設定・アイコン、CC0 の AppStream メタデータ、韓国語専用サーバーとライセンス文書を収録する。Fcitx5 の共有ライブラリはディストリビューションから導入する。組み込みデータと静的ライブラリのライセンスは NOTICE を参照。 [NOTICE](../packaging/linux/NOTICE) · [比較対象の LGPL 版 Fcitx Mozc エンジン](https://github.com/fcitx/mozc/blob/a62e5979ba7ed185aec0d6bc8d3c3ea5c0f2eedb/src/unix/fcitx5/mozc_engine.cc) · [アイコンテーマ仕様](https://specifications.freedesktop.org/icon-theme-spec/latest/) · [AppStream のアドオン仕様](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Addon.html)
 

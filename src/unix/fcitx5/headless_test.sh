@@ -35,6 +35,7 @@ trap cleanup EXIT
 mkdir -p "$temp"/{runtime,config/fcitx5,share/addon}
 chmod 700 "$temp/runtime"
 if [[ -n "$stage" ]]; then
+  DESTDIR="$stage" bash ../packaging/linux/install.sh --check
   server="$stage$prefix/bin/mozc-ko-server"
   addon_dir="$stage$fcitx_libdir"
   data_dir="$stage$fcitx_datadir"

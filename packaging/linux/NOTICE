@@ -2,7 +2,8 @@ Mozc Korean for Fcitx 5
 
 Copyright 2026, mozc-ko contributors.
 Mozc Korean code, Fcitx5 configuration and icon: BSD-3-Clause (LICENSE).
-AppStream metainfo: CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+AppStream metainfo and CC0 data: CC0-1.0 (CC0-1.0.txt).
+https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt
 
 Statically included libraries (third-party-licenses.txt):
 - Abseil: Apache-2.0.
@@ -15,11 +16,14 @@ Data embedded in mozc-ko-server:
   ko-morph-NOTICE).
 - Korean prediction statistics: CC0-1.0, CC BY 2.0 France and KOGL Type 1
   (ko-predict-NOTICE includes source credits and processing details).
+  Full terms: CC0-1.0.txt, CC-BY-2.0-FR.txt and KOGL-Type-1.txt.
+  https://creativecommons.org/licenses/by/2.0/fr/legalcode
+  https://www.kogl.or.kr/info/licenseType1.do (공공누리 이용약관)
 - Korean spacing model: CC0-1.0 (ko-spacing-NOTICE).
 - Korean typo correction: BSD-3-Clause (ko-typo-LICENSE).
 - Unicode emoji data: Unicode License v3 (LICENSE.unicode).
 
-The Fcitx5 addon links to the distribution's Fcitx5 (LGPL-2.1-or-later)
-and ICU shared libraries. System libraries, upstream Fcitx Mozc assets,
-libhangul engine code, and the Japanese Mozc server are separate from this
-package.
+The addon uses the distribution's Fcitx5 shared libraries (LGPL-2.1-or-later).
+The Fcitx5 license is included in Fcitx5-LGPL-2.1-or-later.txt.
+https://github.com/fcitx/fcitx5/blob/5.1.12/LICENSES/LGPL-2.1-or-later.txt
+The addon also links to the distribution's ICU shared libraries.

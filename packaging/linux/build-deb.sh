@@ -10,6 +10,14 @@ version=${2:?Supply an explicit Debian package VERSION}
 out=${3:?Supply an output directory}
 dpkg --validate-version "$version"
 arch=$(dpkg --print-architecture)
+prefix=/usr
+libdir="/usr/lib/$(dpkg-architecture -a"$arch" -qDEB_HOST_MULTIARCH)"
+if [[ $(pkg-config --variable=prefix Fcitx5Core) != "$prefix" ||
+      $(pkg-config --variable=libdir Fcitx5Core) != "$libdir" ]]; then
+  printf 'Debian packaging requires Fcitx5Core.pc with prefix=%s and libdir=%s\n' \
+    "$prefix" "$libdir" >&2
+  exit 1
+fi
 mkdir -p -- "$out"
 out=$(realpath -e -- "$out")
 work=$(mktemp -d)
@@ -25,8 +33,6 @@ trap cleanup EXIT
 package_dir=debian/fcitx5-mozc-ko
 stage="$work/$package_dir"
 DESTDIR="$stage" bash "$script_dir/install.sh" "$bin_dir"
-libdir=$(pkg-config --variable=libdir Fcitx5Core)
-prefix=$(pkg-config --variable=prefix Fcitx5Core)
 
 mkdir -p "$stage/DEBIAN"
 printf 'Source: fcitx5-mozc-ko\n\nPackage: fcitx5-mozc-ko\nArchitecture: any\n' \
@@ -41,7 +47,11 @@ doc="$stage$prefix/share/doc/fcitx5-mozc-ko"
 cat "$doc/NOTICE" "$doc/LICENSE" "$doc/third-party-licenses.txt" \
   "$doc/libhangul-NOTICE" "$doc/hanja-context-NOTICE" "$doc/ko-morph-NOTICE" \
   "$doc/ko-predict-NOTICE" "$doc/ko-typo-LICENSE" "$doc/LICENSE.unicode" \
-  "$doc/ko-spacing-NOTICE" > "$doc/copyright"
+  "$doc/ko-spacing-NOTICE" "$doc/Fcitx5-LGPL-2.1-or-later.txt" \
+  "$doc/CC-BY-2.0-FR.txt" "$doc/KOGL-Type-1.txt" "$doc/CC0-1.0.txt" > "$doc/copyright"
+sed "1s/@VERSION@/$version/" "$script_dir/changelog.Debian" |
+  gzip -n -9 > "$doc/changelog.Debian.gz"
+gzip -n -9 "$stage$prefix/share/man/man1/mozc-ko-server.1"
 size=$(du -sk --exclude=DEBIAN "$stage" | cut -f1)
 cat > "$stage/DEBIAN/control" <<EOF
 Package: fcitx5-mozc-ko
