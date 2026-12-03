@@ -124,6 +124,8 @@ bool PlaceKoreanCaret(ITfContext* context, TfEditCookie cookie,
 }
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+constexpr LONG kMaxHanjaUnits = 3 * KoreanSession::kMaxHanjaReading;
+
 bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
   std::vector<InputScope> scopes;
   return range &&
@@ -142,7 +144,8 @@ bool AllowsHostHanjaAt(ITfRange* range, TfEditCookie cookie) {
   // enumerates different scopes at positions inside the range.
   std::vector<InputScope> scopes;
   return SUCCEEDED(TipRangeUtil::VerifySelectionInputScopes(
-             range, cookie, &scopes, /*require_single_run=*/true)) &&
+             range, cookie, &scopes, /*require_single_run=*/true,
+             kMaxHanjaUnits)) &&
          TipInputModeManager::AllowsKoreanInput(scopes) &&
          std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
 }
@@ -200,8 +203,6 @@ constexpr bool IsCompatibilityConsonant(wchar_t c) {
 constexpr bool IsHangulReadingUnit(wchar_t c) {
   return IsHangulSyllable(c) || (c >= 0x1100 && c <= 0x11ff);
 }
-
-constexpr LONG kMaxHanjaUnits = 3 * KoreanSession::kMaxHanjaReading;
 
 template <size_t Limit = kMaxHanjaUnits>
 bool ReadHanjaRange(ITfRange* range, TfEditCookie cookie, std::wstring* text) {
@@ -376,8 +377,17 @@ bool ReadHanjaTarget(ITfRange* range, TfEditCookie cookie, std::wstring* text,
          !text->empty() && HasHanjaBoundaries(range, cookie, *text, allows);
 }
 
-// The host owns the document and may have another composition in progress.
 // Reject unknown composition state as well as an active composition.
+bool HasNoComposition(ITfContext* context, TfEditCookie cookie) {
+  auto compositions = ComQuery<ITfContextComposition>(context);
+  wil::com_ptr_nothrow<IEnumITfCompositionView> views;
+  wil::com_ptr_nothrow<ITfCompositionView> view;
+  ULONG fetched = 0;
+  return compositions &&
+         SUCCEEDED(compositions->FindComposition(cookie, nullptr, &views)) &&
+         views && views->Next(1, &view, &fetched) == S_FALSE && fetched == 0;
+}
+
 bool CanReconvertKorean(TipTextService* service, ITfContext* context,
                         TfEditCookie cookie, const KoreanContextState& state) {
   auto* manager = service->GetThreadManager();
@@ -395,13 +405,7 @@ bool CanReconvertKorean(TipTextService* service, ITfContext* context,
       (status.dwDynamicFlags & TF_SD_READONLY)) {
     return false;
   }
-  auto compositions = ComQuery<ITfContextComposition>(context);
-  wil::com_ptr_nothrow<IEnumITfCompositionView> views;
-  wil::com_ptr_nothrow<ITfCompositionView> view;
-  ULONG fetched = 0;
-  return compositions &&
-         SUCCEEDED(compositions->FindComposition(cookie, nullptr, &views)) &&
-         views && views->Next(1, &view, &fetched) == S_FALSE && fetched == 0;
+  return HasNoComposition(context, cookie);
 }
 
 wil::com_ptr_nothrow<ITfRange> HanjaReplacementRange(ITfRange* range,
@@ -455,6 +459,14 @@ bool ExtendHanjaWord(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
   return SUCCEEDED(
       before ? range->ShiftStartToRange(cookie, adjacent.get(), TF_ANCHOR_END)
              : range->ShiftEndToRange(cookie, adjacent.get(), TF_ANCHOR_START));
+}
+
+bool ExtendHanjaWordRight(ITfRange* range, TfEditCookie cookie,
+                          HanjaScopeCheck allows = AllowsHanjaAt) {
+  std::wstring left;
+  return allows(range, cookie) && ReadHanjaRange(range, cookie, &left) &&
+         ((left.size() == 1 && IsCompatibilityConsonant(left.front())) ||
+          ExtendHanjaWord(range, cookie, TF_ANCHOR_END, left.size(), allows));
 }
 
 // Record the exact range when the store accepts a commit. An external edit
@@ -563,16 +575,9 @@ bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
         !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_START, known.size())) {
       return false;
     }
-    if (known.empty()) {
-      // An ordinary caret may be inside an existing word. A recent commit
-      // already defines its right edge, including when followed by Space.
-      std::wstring left;
-      if (!AllowsHanjaAt(range.get(), cookie) ||
-          !ReadHanjaRange(range.get(), cookie, &left) ||
-          (!(left.size() == 1 && IsCompatibilityConsonant(left.front())) &&
-           !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_END, left.size()))) {
-        return false;
-      }
+    // A recent commit already defines the right edge, including after Space.
+    if (known.empty() && !ExtendHanjaWordRight(range.get(), cookie)) {
+      return false;
     }
     if (!ReadHanjaTarget(range.get(), cookie, original)) {
       return false;
@@ -1180,6 +1185,21 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   const auto current = GetKoreanState(text_service, context);
+  if (current) {
+    const auto targets = current->reconversion_targets;
+    for (const auto& weak_target : targets) {
+      const auto target = weak_target.lock();
+      if (target && target->range &&
+          TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                         target->range.get())) {
+        target->valid = false;
+      }
+    }
+    std::erase_if(current->reconversion_targets, [](const auto& weak_target) {
+      const auto target = weak_target.lock();
+      return !target || !target->valid;
+    });
+  }
   BOOL own_write = FALSE;
   const bool external_edit = current && !current->editing &&
                              (FAILED(context->InWriteSession(
@@ -1649,7 +1669,7 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
   if (!state || !CanReconvertKorean(service, context, cookie, *state)) {
     return S_FALSE;
   }
-  const uint64_t focus = service->GetThreadContext()->GetFocusRevision();
+  const int32_t focus = service->GetThreadContext()->GetFocusRevision();
   const uint64_t revision = state->revision;
   const uint64_t input_revision = state->input_revision;
   wil::com_ptr_nothrow<ITfRange> target;
@@ -1657,9 +1677,11 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
   BOOL empty = FALSE;
   if (FAILED(input->Clone(&target)) ||
       FAILED(target->IsEmpty(cookie, &empty)) ||
-      (empty && (!AllowsHostHanjaAt(target.get(), cookie) ||
-                 !ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_START, 0,
-                                  AllowsHostHanjaAt))) ||
+      (empty &&
+       (!AllowsHostHanjaAt(target.get(), cookie) ||
+        !ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_START, 0,
+                         AllowsHostHanjaAt) ||
+        !ExtendHanjaWordRight(target.get(), cookie, AllowsHostHanjaAt))) ||
       !ReadHanjaTarget(target.get(), cookie, &original, AllowsHostHanjaAt)) {
     return S_FALSE;
   }
@@ -1693,7 +1715,8 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
   if (result) {
     const auto span = next.HanjaCandidateSpan();
     *result = {
-        .range = std::move(target),
+        .target = std::make_shared<KoreanReconversionTarget>(
+            KoreanReconversionTarget{std::move(target)}),
         .original = std::move(original),
         .prefix_units = static_cast<LONG>(
             Utf8ToWide(std::string_view(reading).substr(0, span.begin)).size()),
@@ -1704,6 +1727,9 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
     for (const auto& row : *next.candidates()) {
       result->replacements.push_back(Utf8ToWide(row.text));
     }
+    std::erase_if(state->reconversion_targets,
+                  [](const auto& target) { return target.expired(); });
+    state->reconversion_targets.push_back(result->target);
   } else {
     state->CancelSuggestions();
     state->session = std::move(next);
@@ -1722,14 +1748,14 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
     const KoreanReconversion& result, size_t index) {
   const auto state = result.state.lock();
   const auto is_current = [&] {
-    return GetKoreanState(service, context) == state &&
+    return result.target->valid && GetKoreanState(service, context) == state &&
            service->GetThreadContext()->GetFocusRevision() ==
                result.focus_revision;
   };
   std::wstring original;
   if (!state || !is_current() ||
       !CanReconvertKorean(service, context, cookie, *state) ||
-      !ReadHanjaTarget(result.range.get(), cookie, &original,
+      !ReadHanjaTarget(result.target->range.get(), cookie, &original,
                        AllowsHostHanjaAt) ||
       original != result.original) {
     return S_FALSE;
@@ -1741,7 +1767,7 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
       replacement) {
     return S_OK;
   }
-  auto target = HanjaReplacementRange(result.range.get(), cookie,
+  auto target = HanjaReplacementRange(result.target->range.get(), cookie,
                                       result.prefix_units, result.suffix_units);
   if (!target || !is_current()) return S_FALSE;
   return target->SetText(cookie, 0, replacement.data(), replacement.size());
@@ -2213,7 +2239,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             }
             text = Utf8ToWide(commit.span_replacement);
           }
-          if (!can_edit_hanja() || !is_current() || !policy_current()) {
+          if ((state->hanja_from_host && !HasNoComposition(context, cookie)) ||
+              !can_edit_hanja() || !is_current() || !policy_current()) {
             return Result::kInvalidated;
           }
           if (changes_text &&

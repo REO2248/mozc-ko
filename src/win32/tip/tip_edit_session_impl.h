@@ -52,12 +52,17 @@ struct KoreanContextState;
 struct KoreanNativeKey;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-struct KoreanReconversion {
+struct KoreanReconversionTarget {
   wil::com_ptr_nothrow<ITfRange> range;
+  bool valid = true;
+};
+
+struct KoreanReconversion {
+  std::shared_ptr<KoreanReconversionTarget> target;
   std::wstring original;
   LONG prefix_units = 0;
   LONG suffix_units = 0;
-  uint64_t focus_revision = 0;
+  int32_t focus_revision = 0;
   std::weak_ptr<KoreanContextState> state;
   std::vector<std::wstring> replacements;
 };

@@ -111,6 +111,41 @@ HRESULT ReadInputScopes(const VARIANT& variant,
   return hr;
 }
 
+HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
+                                  ITfRange* range, TfEditCookie cookie,
+                                  LONG max_units,
+                                  std::vector<InputScope>* scopes) {
+  wil::unique_variant value;
+  if (property->GetValue(cookie, range, value.addressof()) != S_OK ||
+      FAILED(ReadInputScopes(value, scopes)) || scopes->empty()) {
+    return E_FAIL;
+  }
+  // GetValue on the full range can reflect only its first position. Use the
+  // store's own ACP extent to check its properties without requesting text.
+  wil::com_ptr_nothrow<ITfRange> part;
+  if (FAILED(range->Clone(&part))) return E_FAIL;
+  const auto acp = ComQuery<ITfRangeACP>(part);
+  LONG start = 0;
+  LONG length = 0;
+  if (!acp || FAILED(acp->GetExtent(&start, &length)) || length <= 0 ||
+      length > max_units || start < 0 ||
+      start > std::numeric_limits<LONG>::max() - length) {
+    return E_FAIL;
+  }
+  std::vector<InputScope> unit_scopes;
+  for (LONG offset = 0; offset < length; ++offset) {
+    unit_scopes.clear();
+    if (FAILED(acp->SetExtent(start + offset, 1)) ||
+        property->GetValue(cookie, part.get(), value.reset_and_addressof()) !=
+            S_OK ||
+        FAILED(ReadInputScopes(value, &unit_scopes)) ||
+        unit_scopes != *scopes) {
+      return E_FAIL;
+    }
+  }
+  return S_OK;
+}
+
 }  // namespace
 
 HRESULT TipRangeUtil::SetSelection(ITfContext* context,
@@ -284,15 +319,26 @@ HRESULT TipRangeUtil::GetUniformInputScopes(
 
 HRESULT TipRangeUtil::VerifySelectionInputScopes(
     ITfRange* range, TfEditCookie cookie, std::vector<InputScope>* input_scopes,
-    bool require_single_run) {
+    bool require_single_run, LONG max_fallback_units) {
   input_scopes->clear();
   wil::com_ptr_nothrow<ITfContext> context;
   wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
   wil::com_ptr_nothrow<IEnumTfRanges> ranges;
   if (!range || FAILED(range->GetContext(&context)) || !context ||
       FAILED(context->GetAppProperty(kGuidPropInputscope, &property)) ||
-      !property || FAILED(property->EnumRanges(cookie, &ranges, range)) ||
-      !ranges) {
+      !property) {
+    return E_FAIL;
+  }
+  const HRESULT enumerated = property->EnumRanges(cookie, &ranges, range);
+  // Some TSF builds report E_OUTOFMEMORY when an ACP store cannot enumerate
+  // attribute transitions. The fallback still requires explicit unit scopes.
+  if (max_fallback_units > 0 &&
+      (enumerated == E_FAIL || enumerated == E_NOTIMPL ||
+       enumerated == E_OUTOFMEMORY)) {
+    return VerifyExplicitInputScopes(property.get(), range, cookie,
+                                     max_fallback_units, input_scopes);
+  }
+  if (FAILED(enumerated) || !ranges) {
     return E_FAIL;
   }
   wil::com_ptr_nothrow<ITfRange> previous;

@@ -40,6 +40,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "client/client_interface.h"
 #include "protocol/commands.pb.h"
@@ -57,6 +58,7 @@ namespace win32 {
 namespace tsf {
 
 class TipUiElementManager;
+struct KoreanReconversionTarget;
 
 struct KoreanNativeKey {
   enum class Action { kKey, kClose, kSetMode, kModeChanged };
@@ -174,6 +176,7 @@ struct KoreanContextState {
   uint32_t hanja_visibility_token = 0;
   int32_t hanja_focus_revision = 0;
   bool hanja_from_host = false;
+  std::vector<std::weak_ptr<KoreanReconversionTarget>> reconversion_targets;
   wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
   std::wstring recent_hangul;
   wil::com_ptr_nothrow<ITfRange> committed_prefix_range;

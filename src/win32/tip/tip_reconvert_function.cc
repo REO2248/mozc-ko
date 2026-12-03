@@ -31,6 +31,7 @@
 
 #include <ctffunc.h>
 #include <msctf.h>
+#include <textstor.h>
 #include <wil/com.h>
 #include <windows.h>
 
@@ -123,7 +124,7 @@ STDMETHODIMP TipReconvertFunction::QueryRange(
   const HRESULT hr = ReconvertKorean(text_service_.get(), range, &result);
   if (FAILED(hr)) return hr;
   if (hr == S_OK) {
-    if (new_range) *new_range = result.range.detach();
+    if (new_range) *new_range = result.target->range.detach();
     SaveToOptionalOutParam(TRUE, opt_convertible);
   }
   return S_OK;
@@ -185,7 +186,9 @@ TipReconvertFunction::GetReconversion(
       [service = text_service_, result = std::move(result)](
           size_t index, std::wstring_view) mutable {
         wil::com_ptr_nothrow<ITfContext> context;
-        if (FAILED(result.range->GetContext(&context)) || !context) return;
+        if (FAILED(result.target->range->GetContext(&context)) || !context) {
+          return;
+        }
         RequestReconversionEdit(
             service.get(), context.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
             [service, context, result = std::move(result),
@@ -233,8 +236,21 @@ STDMETHODIMP TipReconvertFunction::Reconvert(ITfRange* absl_nullable range) {
   }
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  const HRESULT hr = ReconvertKorean(text_service_.get(), range, nullptr);
-  if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
+  wil::com_ptr_nothrow<ITfContext> context;
+  if (FAILED(range->GetContext(&context)) || !context) return E_FAIL;
+  const auto show =
+      [service = text_service_, context,
+       target = wil::com_ptr_nothrow<ITfRange>(range)](TfEditCookie cookie) {
+        return TipEditSessionImpl::ReconvertKorean(
+            service.get(), context.get(), cookie, target.get(), nullptr);
+      };
+  HRESULT hr = RequestReconversionEdit(text_service_.get(), context.get(),
+                                       TF_ES_SYNC | TF_ES_READ, show);
+  if (hr == TF_E_SYNCHRONOUS || hr == TS_E_SYNCHRONOUS) {
+    hr = RequestReconversionEdit(text_service_.get(), context.get(),
+                                 TF_ES_ASYNC | TF_ES_READ, show);
+  }
+  if (hr != S_OK && hr != TF_S_ASYNC) return FAILED(hr) ? hr : E_FAIL;
 #else
   if (!TipEditSession::ReconvertFromApplicationSync(text_service_.get(),
                                                     range)) {

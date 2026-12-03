@@ -81,9 +81,12 @@ class TipRangeUtil {
   // return the first scope when GetValue is called over the whole selection.
   // With require_single_run, a reported transition is rejected even when its
   // values are unavailable.
+  // If max_fallback_units is positive and transitions are unavailable, verify
+  // an explicit scope at each position of a bounded ACP range.
   static HRESULT VerifySelectionInputScopes(
       ITfRange* range, TfEditCookie cookie,
-      std::vector<InputScope>* input_scopes, bool require_single_run = false);
+      std::vector<InputScope>* input_scopes, bool require_single_run = false,
+      LONG max_fallback_units = 0);
 
   static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
                                 TfEditCookie cookie);
