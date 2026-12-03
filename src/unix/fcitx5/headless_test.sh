@@ -120,11 +120,22 @@ else
   exit 1
 fi
 
-mv "$temp/config/fcitx5/conf/mozc-ko.conf" "$temp/settings-backup.conf"
-mkdir "$temp/config/fcitx5/conf/mozc-ko.conf"
-if MOZC_KO_BAD_CONFIG_AT_STARTUP=1 timeout 20 "${headless[@]}" > "$temp/startup.log" 2>&1; then
-  grep '^PASS ' "$temp/startup.log"
-else
-  cat "$temp/startup.log" >&2
-  exit 1
-fi
+bad_config="$temp/config/fcitx5/conf/mozc-ko.conf"
+rm -- "$bad_config"
+
+check_bad_config_at_startup() {
+  if MOZC_KO_BAD_CONFIG_AT_STARTUP="$1" timeout 20 "${headless[@]}" > "$temp/startup.log" 2>&1; then
+    grep '^PASS ' "$temp/startup.log"
+  else
+    cat "$temp/startup.log" >&2
+    return 1
+  fi
+}
+
+mkdir "$bad_config"
+check_bad_config_at_startup unreadable
+rmdir "$bad_config"
+printf '[\nIncognito True\nHanjaLearning False\nHistoryPolicy disabled\n' > "$bad_config"
+check_bad_config_at_startup malformed
+printf 'Incognito=False\nHanjaLearning=True\n' > "$bad_config"
+check_bad_config_at_startup partial

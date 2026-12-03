@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <initializer_list>
 #include <iostream>
@@ -163,14 +164,16 @@ void Run(fcitx::Instance& instance, bool& draw,
     Require(value != nullptr, "missing config option: " + name);
     return value->value();
   };
-  if (std::getenv("MOZC_KO_BAD_CONFIG_AT_STARTUP")) {
+  if (const char* bad_config = std::getenv("MOZC_KO_BAD_CONFIG_AT_STARTUP")) {
     Require(setting("Incognito") == "True" &&
                 setting("HanjaLearning") == "False" &&
+                setting("HistoryPolicy") == "disabled" &&
                 !notifications.messages.empty() &&
                 notifications.messages.back().find("Started in incognito") !=
                     std::string::npos,
             "unreadable config at startup enabled history or missed notice");
-    std::cout << "PASS unreadable config at startup keeps history disabled\n";
+    std::cout << "PASS " << bad_config
+              << " config at startup keeps history disabled\n";
     instance.exit(0);
     return;
   }
@@ -625,16 +628,48 @@ void Run(fcitx::Instance& instance, bool& draw,
   ic->reset();
 
   std::filesystem::rename(config_path, backup);
+  const auto expect_failed_reload = [&] {
+    const auto notice_count = notifications.messages.size();
+    addon->reloadConfig();
+    for (const auto& [name, value] : persisted) {
+      Require(setting(name) == value, "failed reload changed setting: " + name);
+    }
+    Require(notifications.messages.size() == notice_count + 1 &&
+                notifications.messages.back().starts_with("Could not reload"),
+            "failed reload missed notice");
+  };
+
+  // Use a complete file whose values would disable privacy if a malformed
+  // line were ignored, then test a valid-looking but incomplete snapshot.
+  saved.setValueByPath("Incognito", "False");
+  saved.setValueByPath("HanjaLearning", "True");
+  saved.setValueByPath("HistoryPolicy", "enabled");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed a complete config");
+  std::ofstream corrupt(config_path, std::ios::app);
+  corrupt << "[\nIncognito True\nHanjaLearning False\nHistoryPolicy disabled\n";
+  corrupt.close();
+  Require(corrupt.good(), "could not write malformed config");
+  expect_failed_reload();
+  std::cout << "PASS malformed INI reload preserves privacy settings\n";
+
+  saved.setValueByPath("Incognito", "Tru");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed invalid privacy value");
+  expect_failed_reload();
+  std::cout << "PASS invalid INI value preserves privacy settings\n";
+
+  saved.remove("Incognito");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed partial config");
+  expect_failed_reload();
+  std::cout << "PASS partial INI reload preserves privacy settings\n";
+
+  std::filesystem::remove(config_path);
   std::filesystem::create_directory(config_path);
-  auto notice_count = notifications.messages.size();
-  addon->reloadConfig();
-  Require(setting("Incognito") == "True" &&
-              setting("HanjaLearning") == "False" &&
-              notifications.messages.size() == notice_count + 1 &&
-              notifications.messages.back().find("Could not reload") == 0,
-          "failed reload changed privacy settings or missed notice");
+  expect_failed_reload();
   std::cout << "PASS failed reload preserves privacy settings\n";
-  notice_count = notifications.messages.size();
+  const auto notice_count = notifications.messages.size();
   bool failed = false;
   try {
     set_settings({{"Layout", "두벌식"}});
@@ -650,10 +685,10 @@ void Run(fcitx::Instance& instance, bool& draw,
   std::filesystem::rename(backup, config_path);
   std::cout << "PASS Fcitx config round trip and failed-save isolation\n";
 
-  Require(fcitx::safeSaveAsIni(fcitx::RawConfig(), "conf/mozc-ko.conf"),
-          "could not restore test configuration defaults");
+  Require(std::filesystem::remove(config_path),
+          "could not restore legacy configuration defaults");
   addon->reloadConfig();
-  set_settings({{"Completion", "False"}});
+  set_settings({{"Completion", "False"}, {"HanjaLearning", "True"}});
   ga();
   Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
           "no-space setting changed syllable composition");
@@ -787,7 +822,8 @@ void Run(fcitx::Instance& instance, bool& draw,
                                              key_processed] {
         Check(instance, [&] {
           Require(!frontend->call<TestFrontend::sendKeyEvent>(
-                      uuid, fcitx::Key(FcitxKey_r, {}, KEY_R + 8), false) &&
+                      uuid, fcitx::Key(FcitxKey_r, fcitx::KeyStates(), KEY_R + 8),
+                      false) &&
                       notifications.messages.size() == count,
                   "Fcitx did not process a key while history clear was pending");
           *key_processed = true;

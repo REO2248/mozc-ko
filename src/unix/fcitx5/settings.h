@@ -59,8 +59,17 @@ struct HistoryPolicyLabels : fcitx::NoAnnotation {
 struct HistoryPolicyMarshaller : fcitx::DefaultMarshaller<HistoryPolicy> {
   bool unmarshall(HistoryPolicy& value, const fcitx::RawConfig& raw,
                    bool partial) const {
-    if (fcitx::DefaultMarshaller<HistoryPolicy>::unmarshall(value, raw,
-                                                            partial)) {
+    if (Parse(value, raw, partial)) {
+      return true;
+    }
+    value = HistoryPolicy::Disabled;
+    return true;
+  }
+
+  static bool Parse(HistoryPolicy& value, const fcitx::RawConfig& raw,
+                    bool partial = false) {
+    if (fcitx::DefaultMarshaller<HistoryPolicy>{}.unmarshall(value, raw,
+                                                             partial)) {
       return true;
     }
     // Accept the labels saved by the first version of the addon.
@@ -73,8 +82,7 @@ struct HistoryPolicyMarshaller : fcitx::DefaultMarshaller<HistoryPolicy> {
         return true;
       }
     }
-    value = HistoryPolicy::Disabled;
-    return true;
+    return false;
   }
 };
 

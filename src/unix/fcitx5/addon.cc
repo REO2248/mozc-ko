@@ -28,6 +28,7 @@
 #include "fcitx-utils/fs.h"
 #include "fcitx-utils/log.h"
 #include "fcitx-utils/standardpath.h"
+#include "fcitx-utils/stringutils.h"
 #include "fcitx-utils/unixfd.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
@@ -76,6 +77,57 @@ std::optional<fcitx::StandardPathFile> OpenSettingsFile(
   return file;
 }
 
+std::optional<std::string> ReadSettingsText(FILE* input) {
+  constexpr size_t kMaxSettingsBytes = 65536;
+  std::string text(kMaxSettingsBytes + 1, '\0');
+  text.resize(std::fread(text.data(), 1, text.size(), input));
+  if (std::ferror(input) || text.size() > kMaxSettingsBytes ||
+      text.find('\0') != std::string::npos) {
+    return std::nullopt;
+  }
+  return text;
+}
+
+bool ParseSettingsIni(std::string_view text, Settings& settings) {
+  // SaveSettings writes flat options. Fcitx's general-purpose INI reader
+  // silently skips malformed lines, which could turn missing values into
+  // defaults that enable history.
+  fcitx::RawConfig raw;
+  while (!text.empty()) {
+    const size_t newline = text.find('\n');
+    const auto line = fcitx::stringutils::trimView(text.substr(0, newline));
+    text.remove_prefix(newline == text.npos ? text.size() : newline + 1);
+    if (line.empty() || line.starts_with('#')) {
+      continue;
+    }
+    const size_t separator = line.find('=');
+    if (separator == line.npos) {
+      return false;
+    }
+    const std::string name(fcitx::stringutils::trimView(line.substr(0, separator)));
+    const auto value = fcitx::stringutils::unescapeForValue(
+        fcitx::stringutils::trimView(line.substr(separator + 1)));
+    if (!value || name.empty() || name.starts_with('[') ||
+        name.find('/') != name.npos || raw.get(name)) {
+      return false;
+    }
+    raw.setValueByPath(name, *value);
+  }
+
+  // Validate the entire snapshot, including values the configuration loader
+  // would silently replace with defaults. Accept old history policy labels.
+  const auto history = raw.get("HistoryPolicy");
+  HistoryPolicy policy;
+  if (!history || !HistoryPolicyMarshaller::Parse(policy, *history)) {
+    return false;
+  }
+  fcitx::DefaultMarshaller<HistoryPolicy>{}.marshall(*history, policy);
+  settings.load(raw);
+  fcitx::RawConfig canonical;
+  settings.save(canonical);
+  return canonical == raw;
+}
+
 std::optional<Settings> ReadSettings() {
   Settings settings;
   std::optional<fcitx::StandardPathFile> file(std::in_place);
@@ -93,12 +145,10 @@ std::optional<Settings> ReadSettings() {
     if (!input) {
       return std::nullopt;
     }
-    fcitx::RawConfig raw;
-    fcitx::readFromIni(raw, input.get());
-    if (std::ferror(input.get())) {
+    const auto text = ReadSettingsText(input.get());
+    if (!text || !ParseSettingsIni(*text, settings)) {
       return std::nullopt;
     }
-    settings.load(raw);
     return settings;
   }
 
@@ -115,11 +165,9 @@ std::optional<Settings> ReadSettings() {
   if (!legacy) {
     return std::nullopt;
   }
-  std::string text(65537, '\0');
-  text.resize(std::fread(text.data(), 1, text.size(), legacy.get()));
+  const auto text = ReadSettingsText(legacy.get());
   config::KoreanConfig korean;
-  if (std::ferror(legacy.get()) || text.size() > 65536 ||
-      !google::protobuf::TextFormat::ParseFromString(text, &korean)) {
+  if (!text || !google::protobuf::TextFormat::ParseFromString(*text, &korean)) {
     return std::nullopt;
   }
   settings.Import(korean);
@@ -239,6 +287,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     } else {
       settings_.incognito.setValue(true);
       settings_.hanja_learning.setValue(false);
+      settings_.history_policy.setValue(HistoryPolicy::Disabled);
       Notify("Could not read Mozc Korean settings. Started in incognito mode.",
              /*error=*/true);
     }
