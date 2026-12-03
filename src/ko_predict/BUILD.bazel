@@ -83,6 +83,7 @@ cc_test(
     deps = [
         ":benchmark_support",
         ":predictor",
+        "//hangul:jamo",
         "@com_google_googletest//:gtest",
         "@rules_cc//cc/runfiles",
     ],

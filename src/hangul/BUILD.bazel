@@ -216,6 +216,7 @@ mozc_cc_test(
     size = "small",
     srcs = ["layout_test.cc"],
     deps = [
+        ":jamo",
         ":keycode",
         ":layout",
         "//testing:gunit_main",
@@ -241,7 +242,6 @@ mozc_cc_test(
         ":layout",
         ":test_case_runner",
         "//testing:gunit_main",
-        "@com_google_absl//absl/random",
         "@com_google_absl//absl/strings",
     ],
 )
