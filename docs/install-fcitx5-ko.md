@@ -74,7 +74,7 @@ learning: false
 hanja_learning: true
 ```
 
-配列は `DUBEOLSIK`、`SEBEOLSIK_390`、`SEBEOLSIK_FINAL`。設定を省略するとプロトコルの既定値を使う。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。漢字履歴の `hanja_learning` と候補学習の `learning` は独立している。候補学習のメモリ内履歴を消すには `clear_history_token` を別の文字列に変えるか、韓国語サーバーを再起動する。
+配列は `DUBEOLSIK`、`SEBEOLSIK_390`、`SEBEOLSIK_FINAL`、`SHIN_SEBEOLSIK_P2`、`SHIN_SEBEOLSIK_2012`、`SEBEOLSIK_2014`。모아치기 を使う場合は `engine_options { order: FILL }` を指定する。既定では初声・中声・終声の順に合成する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。漢字履歴の `hanja_learning` と候補学習の `learning` は独立している。候補学習のメモリ内履歴を消すには `clear_history_token` を別の文字列に変えるか、韓国語サーバーを再起動する。
 
 ## フロントエンドごとの確認点
 

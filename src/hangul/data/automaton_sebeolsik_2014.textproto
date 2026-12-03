@@ -1,0 +1,32 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The author's basic and repeated-key compound rules (https://pat.im/1088).
+# The left-hand ㅗ and ㅜ can start a compound without an initial.
+
+id: "sebeolsik-2014"
+name: "갈마들이 공세벌식 3-2014"
+base: "sebeolsik"
+
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" when: "!L || last_key == Slash" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" when: "!L || last_key == Slash" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" when: "!L || last_key == Slash" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" when: "!L || last_key == Digit9" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" when: "!L || last_key == Digit9" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" when: "!L || last_key == Digit9" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅐ" b: "Vㅐ" result: "Vㅒ" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅣ" b: "Vㅐ" result: "Vㅒ" group: COMPOUND_VOWEL_BY_STROKES }
+
+# Repeated-key compounds require distinct key presses.
+combine { a: "Tㅅ" b: "Tㅅ" result: "Tㅀ" when: "!repeat && !last_repeat && last_key == KeyQ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄹ" b: "Tㄹ" result: "Tㄺ" when: "!repeat && !last_repeat && last_key == KeyW" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅈ" b: "Tㅈ" result: "Tㄵ" when: "!repeat && !last_repeat && last_key == KeyE" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅊ" b: "Tㅊ" result: "Tㄽ" when: "!repeat && !last_repeat && last_key == KeyR" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅇ" b: "Tㅇ" result: "Tㅄ" when: "!repeat && !last_repeat && last_key == KeyA" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄴ" b: "Tㄴ" result: "Tㄶ" when: "!repeat && !last_repeat && last_key == KeyS" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㄷ" b: "Tㄷ" result: "Tㄼ" when: "!repeat && !last_repeat && last_key == KeyD" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅌ" b: "Tㅌ" result: "Tㄾ" when: "!repeat && !last_repeat && last_key == KeyF" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅁ" b: "Tㅁ" result: "Tㄻ" when: "!repeat && !last_repeat && last_key == KeyZ" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅋ" b: "Tㅋ" result: "Tㄳ" when: "!repeat && !last_repeat && last_key == KeyC" group: COMPOUND_FINAL_BY_STROKES }
+combine { a: "Tㅍ" b: "Tㅍ" result: "Tㄿ" when: "!repeat && !last_repeat && last_key == KeyV" group: COMPOUND_FINAL_BY_STROKES }

@@ -1,0 +1,145 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Pat-Al, 2015-03-12 revised basic layout. Independently implemented
+# from the published chart and input examples (https://pat.im/978,
+# https://pat.im/1100).
+
+id: "shin-sebeolsik-2012"
+name: "신세벌식 2012"
+automaton: "shin-sebeolsik"
+
+# Left-hand vowel/final keys.
+key { key: "KeyQ"
+  case { when: "L && !V && !T" jamo: "Vㅒ" }
+  case { jamo: "Tㅅ" }
+}
+key { key: "Shift+KeyQ" jamo: "Vㅒ" }
+key { key: "KeyW"
+  case { when: "L && !V && !T" jamo: "Vㅑ" }
+  case { jamo: "Tㄹ" }
+}
+key { key: "Shift+KeyW" jamo: "Vㅑ" }
+key { key: "KeyE"
+  case { when: "L && !V && !T" jamo: "Vㅕ" }
+  case { jamo: "Tㅂ" }
+}
+key { key: "Shift+KeyE" jamo: "Vㅕ" }
+key { key: "KeyR"
+  case { when: "L && !V && !T" jamo: "Vㅓ" }
+  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅓ" }
+  case { jamo: "Tㅌ" }
+}
+key { key: "Shift+KeyR" jamo: "Vㅓ" }
+key { key: "KeyT"
+  case { when: "L && !V && !T" jamo: "Vㅐ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅐ" }
+  case { jamo: "Tㄷ" }
+}
+key { key: "Shift+KeyT" jamo: "Vㅐ" }
+key { key: "KeyA"
+  case { when: "L && !V && !T" jamo: "Vㅠ" }
+  case { jamo: "Tㅇ" }
+}
+key { key: "Shift+KeyA" jamo: "Vㅠ" }
+key { key: "KeyS"
+  case { when: "L && !V && !T" jamo: "Vㅖ" }
+  case { jamo: "Tㄴ" }
+}
+key { key: "Shift+KeyS" jamo: "Vㅖ" }
+key { key: "KeyD"
+  case { when: "L && !V && !T" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅣ" }
+  case { when: "last == V && V == ㅡ && last_key == KeyI" jamo: "Vㅣ" }
+  case { when: "last == V && V == U+119E && (last_key == BracketLeft || last_key == KeyP)" jamo: "Vㅣ" }
+  case { jamo: "Tㅆ" }
+}
+key { key: "Shift+KeyD" jamo: "Vㅣ" }
+key { key: "KeyF"
+  case { when: "L && !V && !T" jamo: "Vㅏ" }
+  case { when: "last == V && V == ㅗ && (last_key == Slash || last_key == KeyP)" jamo: "Vㅏ" }
+  case { jamo: "Tㅊ" }
+}
+key { key: "Shift+KeyF" jamo: "Vㅏ" }
+key { key: "KeyG"
+  case { when: "L && !V && !T" jamo: "Vㅡ" }
+  case { jamo: "Tㅈ" }
+}
+key { key: "Shift+KeyG" jamo: "Vㅡ" }
+key { key: "KeyZ"
+  case { when: "L && !V && !T" jamo: "VU+119E" }
+  case { when: "last == V && V == U+119E && (last_key == BracketLeft || last_key == KeyP)" jamo: "VU+119E" }
+  case { jamo: "Tㅁ" }
+}
+key { key: "Shift+KeyZ" jamo: "VU+119E" }
+key { key: "KeyX"
+  case { when: "L && !V && !T" jamo: "Vㅛ" }
+  case { jamo: "Tㄱ" }
+}
+key { key: "Shift+KeyX" jamo: "Vㅛ" }
+key { key: "KeyC"
+  case { when: "L && !V && !T" jamo: "Vㅔ" }
+  case { when: "last == V && V == ㅜ && last_key == KeyO" jamo: "Vㅔ" }
+  case { jamo: "Tㅎ" }
+}
+key { key: "Shift+KeyC" jamo: "Vㅔ" }
+key { key: "KeyV"
+  case { when: "L && !V && !T" jamo: "Vㅗ" }
+  case { jamo: "Tㅍ" }
+}
+key { key: "Shift+KeyV" jamo: "Vㅗ" }
+key { key: "KeyB"
+  case { when: "L && !V && !T" jamo: "Vㅜ" }
+  case { jamo: "Tㅋ" }
+}
+key { key: "Shift+KeyB" jamo: "Vㅜ" }
+
+# Right-hand initials, compound-vowel prefixes and symbols.
+key { key: "KeyY" jamo: "Lㄹ" }
+key { key: "KeyU" jamo: "Lㄷ" }
+key { key: "KeyI"
+  case { when: "L && !V && !T" jamo: "Vㅢ" }
+  case { jamo: "Lㅁ" }
+}
+key { key: "KeyO"
+  case { when: "L && !V && !T" jamo: "Vㅜ" }
+  case { jamo: "Lㅊ" }
+}
+key { key: "KeyP"
+  case { when: "L && !V && !T" jamo: "Vㅗ" }
+  case { jamo: "Lㅍ" }
+}
+key { key: "KeyH" jamo: "Lㄴ" }
+key { key: "KeyJ" jamo: "Lㅇ" }
+key { key: "KeyK" jamo: "Lㄱ" }
+key { key: "KeyL" jamo: "Lㅈ" }
+key { key: "Semicolon" jamo: "Lㅂ" }
+key { key: "Quote" jamo: "Lㅌ" }
+key { key: "KeyN" jamo: "Lㅅ" }
+key { key: "KeyM" jamo: "Lㅎ" }
+key { key: "Slash"
+  case { when: "L && !V && !T" jamo: "Vㅗ" }
+  case { jamo: "Lㅋ" }
+}
+key { key: "Shift+KeyY" text: "×" }
+key { key: "Shift+KeyU" text: "○" }
+key { key: "Shift+KeyH" text: "□" }
+key { key: "Shift+KeyJ" text: "―" }
+key { key: "Shift+KeyK" text: "·" }
+key { key: "Shift+KeyL" text: ";" }
+key { key: "Shift+Quote" text: "/" }
+key { key: "Shift+KeyN" text: "'" }
+key { key: "Shift+KeyM" text: "\"" }
+key { key: "BracketLeft"
+  case { when: "L && !V && !T" jamo: "VU+119E" }
+  case { text: "[" }
+}
+
+test { name: "Pat-Al: 있습니다"
+       keys: "j d d n g e h d u f"
+       expect: "–｜ㅇ → –｜이 → –｜있 → 있｜ㅅ → –｜스 → –｜습 → 습｜ㄴ → –｜니 → 니｜ㄷ → –｜다" }
+test { name: "Pat-Al: ᄒᆞᆫ uses the araea on Z"
+       keys: "m z s"
+       expect: "–｜ㅎ → –｜{Lㅎ,VU+119E} → –｜{Lㅎ,VU+119E,Tㄴ}" }

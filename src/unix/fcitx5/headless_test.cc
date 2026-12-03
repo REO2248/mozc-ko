@@ -416,6 +416,22 @@ void Run(fcitx::Instance& instance, bool& draw) {
   ic->reset();
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
+  SetSettings("layout: SHIN_SEBEOLSIK_P2\ncompletion: false\n");
+  ic->reset();
+  Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_t, KEY_T) &&
+              send(FcitxKey_e, KEY_E) && preedit() == "엽",
+          "Shin Sebeolsik P2 layout setting ignored");
+  SetSettings("layout: SHIN_SEBEOLSIK_2012\ncompletion: false\n");
+  ic->reset();
+  Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_e, KEY_E) &&
+              send(FcitxKey_e, KEY_E) && preedit() == "엽",
+          "Shin Sebeolsik 2012 layout setting ignored");
+  SetSettings("layout: SEBEOLSIK_2014\ncompletion: false\n"
+              "engine_options { order: FILL }\n");
+  ic->reset();
+  Require(send(FcitxKey_s, KEY_S) && send(FcitxKey_m, KEY_M) &&
+              send(FcitxKey_f, KEY_F) && preedit() == "한",
+          "Sebeolsik 3-2014 or FILL layout setting ignored");
   ic->reset();
   SetSettings("completion: false\n");
   std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
