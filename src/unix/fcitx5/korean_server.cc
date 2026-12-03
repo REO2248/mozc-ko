@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -11,11 +11,9 @@
 #include <unordered_map>
 #include <utility>
 
-#include "absl/log/log.h"
 #include "base/embedded_file.h"
 #include "base/random.h"
-#include "base/system_util.h"
-#include "google/protobuf/text_format.h"
+#include "config/korean_config.h"
 #include "hangul/keycode.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
@@ -38,32 +36,16 @@ using Action = SessionKey::CandidateAction;
 static_assert(kPageSize == KoreanSession::kHanjaPageSize);
 static_assert(kMaxReadingCharacters == KoreanSession::kMaxHanjaReading);
 
-std::optional<config::KoreanConfig> LoadSettings() {
-  const std::string path =
-      SystemUtil::GetUserProfileDirectory() + "/korean-fcitx5.textproto";
-  std::ifstream file(path, std::ios::binary);
-  config::KoreanConfig settings;
-  if (!file) {
-    return settings;
-  }
-
-  std::string text(65537, '\0');
-  file.read(text.data(), text.size());
-  text.resize(file.gcount());
-  if (file.bad() || text.size() > 65536 ||
-      !google::protobuf::TextFormat::ParseFromString(text, &settings)) {
-    LOG(ERROR) << "Invalid Korean settings file: " << path;
-    return std::nullopt;
-  }
-  return settings;
-}
-
 KoreanLayout ToLayout(config::KoreanConfig::Layout layout) {
   switch (layout) {
     case config::KoreanConfig::SEBEOLSIK_390:
       return KoreanLayout::kSebeolsik390;
     case config::KoreanConfig::SEBEOLSIK_FINAL:
       return KoreanLayout::kSebeolsikFinal;
+    case config::KoreanConfig::DUBEOLSIK_OLD:
+      return KoreanLayout::kDubeolsikOld;
+    case config::KoreanConfig::SEBEOLSIK_OLD:
+      return KoreanLayout::kSebeolsikOld;
     case config::KoreanConfig::SHIN_SEBEOLSIK_P2:
       return KoreanLayout::kShinSebeolsikP2;
     case config::KoreanConfig::SHIN_SEBEOLSIK_2012:
@@ -122,26 +104,49 @@ Action ToAction(Key::Action action) {
 }
 
 struct Context {
-  Context(config::KoreanConfig config, bool active)
-      : settings(std::move(config)),
-        session(ToLayout(settings.layout())),
-        active(active) {
-    session.SetInputMethod(ToLayout(settings.layout()),
-                           settings.engine_options());
+  explicit Context(bool active)
+      : session(KoreanLayout::kDubeolsik), active(active) {
     // Fcitx5 has no no-space segment editing or caret handoff.
     session.SetNoSpaceMode(false);
     session.SetNoSpaceToggleEnabled(false);
-    session.EnableSuggestions({
-        .completion = settings.completion(),
-        .next_word = settings.next_word(),
-        .typo = settings.typo(),
-        .number = settings.number(),
-        .date = settings.date(),
-        .emoji = settings.emoji(),
-        .repair = settings.repair(),
-        .spacing = settings.spacing(),
-        .learning = settings.learning(),
-    });
+  }
+
+  void ApplySettings(const config::Config& settings,
+                     bool relaxed_test_timing) {
+    auto serialized = settings.SerializeAsString();
+    if (settings_bytes && *settings_bytes == serialized) {
+      return;
+    }
+    settings_bytes = std::move(serialized);
+    InvalidateHistory();
+    const auto& korean = settings.korean_config();
+    session.SetInputMethod(ToLayout(korean.layout()), korean.engine_options());
+    hanja_history = config::KoreanHanjaHistoryLevel(settings);
+    const bool suggestions = !settings.incognito_mode() &&
+                             settings.history_learning_level() ==
+                                 config::Config::DEFAULT_HISTORY;
+    KoreanSuggestionOptions options{
+        .completion = suggestions && korean.completion(),
+        .next_word = suggestions && korean.next_word(),
+        .typo = suggestions && korean.typo(),
+        .number = suggestions && korean.number(),
+        .date = suggestions && korean.date(),
+        .emoji = suggestions && korean.emoji(),
+        .repair = suggestions && korean.repair(),
+        .spacing = suggestions && korean.spacing(),
+        .learning = suggestions && korean.learning(),
+    };
+    if (relaxed_test_timing) {
+      options.budget = std::chrono::milliseconds(25);
+    }
+    session.EnableSuggestions(std::move(options));
+  }
+
+  void InvalidateHistory() {
+    session.CancelHanja();
+    session.ResetSuggestionContext();
+    hanja_learning.reset();
+    suggestion_learning.reset();
   }
 
   void Acknowledge(uint64_t applied_revision) {
@@ -158,44 +163,45 @@ struct Context {
     suggestion_learning.reset();
   }
 
-  config::KoreanConfig settings;
+  std::optional<std::string> settings_bytes;
   KoreanSession session;
   bool active;
   uint64_t revision = 0;
   uint64_t last_used = 0;
+  config::Config::HistoryLearningLevel hanja_history = config::Config::NO_HISTORY;
   std::optional<KoreanSession::HanjaCommit> hanja_learning;
   std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
 };
 
 class KoreanServer {
  public:
-  KoreanServer()
-      : dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
+  explicit KoreanServer(bool relaxed_test_timing)
+      : relaxed_test_timing_(relaxed_test_timing),
+        dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
         symbols_(hanja::SymbolTable::Open(LoadEmbeddedFile(kSymbolTable))) {}
 
   void Dispatch(const Request& request, Response& response) {
+    if (request.operation() == Request::CLEAR_HISTORY) {
+      for (auto& entry : contexts_) {
+        entry.second.InvalidateHistory();
+      }
+      const bool hanja_cleared = hanja::History::Clear();
+      const bool suggestions_cleared = KoreanSuggestionModel::ClearHistory();
+      response.set_history_cleared(hanja_cleared && suggestions_cleared);
+      return;
+    }
     uint64_t id = request.session_id();
     if (!id && request.operation() == Request::KEY && request.has_key()) {
-      if (auto settings = LoadSettings()) {
-        if (settings->clear_history_token() != history_token_) {
-          KoreanSuggestionModel::ClearHistory();
-          history_token_ = settings->clear_history_token();
-          for (auto& [id, context] : contexts_) {
-            context.session.ResetSuggestionContext();
-            context.suggestion_learning.reset();
-          }
-        }
-        // Bound the number of abandoned input contexts after a frontend crash.
-        if (contexts_.size() == 256) {
-          contexts_.erase(std::min_element(contexts_.begin(), contexts_.end(),
-                                           [](const auto& a, const auto& b) {
-                                             return a.second.last_used <
-                                                    b.second.last_used;
-                                           }));
-        }
-        id = ++next_id_;
-        contexts_.try_emplace(id, std::move(*settings), request.active());
+      // Bound the number of abandoned input contexts after a frontend crash.
+      if (contexts_.size() == 256) {
+        contexts_.erase(std::min_element(contexts_.begin(), contexts_.end(),
+                                         [](const auto& a, const auto& b) {
+                                           return a.second.last_used <
+                                                  b.second.last_used;
+                                         }));
       }
+      id = ++next_id_;
+      contexts_.try_emplace(id, request.active());
     }
 
     const auto it = contexts_.find(id);
@@ -214,7 +220,9 @@ class KoreanServer {
         break;
       case Request::KEY:
         if (request.has_key()) {
-          SendKey(context, request.key(), response);
+          context.ApplySettings(request.settings(), relaxed_test_timing_);
+          SendKey(context, request.key(), request.settings().korean_config(),
+                  response);
         }
         break;
       default:
@@ -223,7 +231,8 @@ class KoreanServer {
   }
 
  private:
-  void SendKey(Context& context, const Key& input, Response& response) {
+  void SendKey(Context& context, const Key& input,
+               const config::KoreanConfig& settings, Response& response) {
     KoreanSession& session = context.session;
     bool shown = input.candidate_revision() &&
                  input.candidate_revision() == context.revision &&
@@ -242,6 +251,7 @@ class KoreanServer {
       response.set_revision(++context.revision);
       response.set_active(context.active);
       response.set_preedit(session.Preedit());
+      response.set_commit_preedit(session.CommitPreedit());
       return;
     }
 
@@ -250,7 +260,7 @@ class KoreanServer {
 
     const auto stroke = hangul::ParseKeyName(input.physical_code());
     SessionKey key{
-        .kind = ToKind(input.kind(), context.settings),
+        .kind = ToKind(input.kind(), settings),
         .shift = input.shift(),
         .repeat = input.repeat(),
         .horizontal_arrow = input.horizontal_arrow(),
@@ -279,15 +289,15 @@ class KoreanServer {
           reading += preedit;
         }
       }
-      const bool learn = context.settings.hanja_learning();
+      const bool use_history = context.hanja_history != config::Config::NO_HISTORY;
       hanja_request.emplace(KoreanSession::HanjaRequest{
           .reading = reading,
           .dictionary = dictionary_ ? &*dictionary_ : nullptr,
           .symbols = symbols_ ? &*symbols_ : nullptr,
-          .history = learn ? std::make_shared<const hanja::History>(
-                                 hanja::History::Load())
-                           : nullptr,
-          .learn = learn,
+          .history = use_history ? std::make_shared<const hanja::History>(
+                                       hanja::History::Load())
+                                 : nullptr,
+          .learn = context.hanja_history == config::Config::DEFAULT_HISTORY,
       });
     }
 
@@ -320,6 +330,7 @@ class KoreanServer {
     response.set_consumed(output.consumed || output.toggle);
     response.set_commit(std::move(output.commit));
     response.set_preedit(std::move(output.preedit));
+    response.set_commit_preedit(session.CommitPreedit());
     if (output.hanja_commit) {
       response.set_original(output.hanja_commit->original);
       if (!output.hanja_commit->choices.empty()) {
@@ -346,10 +357,10 @@ class KoreanServer {
     }
   }
 
+  const bool relaxed_test_timing_;
   const std::optional<hanja::Dictionary> dictionary_;
   const std::optional<hanja::SymbolTable> symbols_;
   std::unordered_map<uint64_t, Context> contexts_;
-  std::string history_token_;
   uint64_t clock_ = 0;
   uint64_t next_id_ = Random()();
 };
@@ -361,7 +372,13 @@ int RunKoreanServer() {
   if (!endpoint) {
     return 1;
   }
-  KoreanServer server;
+  const bool relaxed_test_timing = UseRelaxedTestTiming();
+  KoreanServer server(relaxed_test_timing);
+  // Cold model loading can exceed the key IPC deadline. Prepare the
+  // shared resources for composition, suggestions and Hanja before listening.
+  Context(/*active=*/true).ApplySettings(config::Config::default_instance(),
+                                         relaxed_test_timing);
+  KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);
   });

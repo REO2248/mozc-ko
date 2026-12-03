@@ -21,6 +21,8 @@ namespace mozc::ko_typo::internal {
 
 enum class Edit { kSubstitute, kInsert, kDelete, kTranspose, kShift };
 int Cost(Edit edit);  // Quarter-bit penalties.
+int TouchTypingCost(Edit edit, hangul::KeyStroke typed,
+                    hangul::KeyStroke corrected);
 
 // Staggered physical writing-key rows, independent of their layout outputs.
 std::vector<hangul::KeyStroke> Neighbors(

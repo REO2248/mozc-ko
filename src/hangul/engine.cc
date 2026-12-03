@@ -142,6 +142,8 @@ std::string Engine::Render(const Syllable& s, bool committing) const {
 
 std::string Engine::Preedit() const { return Render(cur_, false); }
 
+std::string Engine::CommitPreedit() const { return Render(cur_, true); }
+
 bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt,
                       KeyOrigin origin) {
   Slot& slot = s->slot[static_cast<int>(role)];
@@ -362,7 +364,7 @@ Result Engine::DeleteSyllable() {
 
 Result Engine::Flush() {
   Result result;
-  result.commit = Render(cur_, true);
+  result.commit = CommitPreedit();
   Reset();
   return result;
 }

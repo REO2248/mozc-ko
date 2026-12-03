@@ -189,6 +189,8 @@ class KoreanSession {
   bool SuggestNumberOrDate(std::string_view word);
   const KoreanSuggestionModel* suggestion_model() const { return model_.get(); }
   std::string Preedit() const;
+  // Commit form of the current engine syllable, for plain composition.
+  std::string CommitPreedit() const { return engine_.CommitPreedit(); }
   bool IsComposing() const {
     return engine_.IsComposing() || !no_space_prefix_.empty();
   }

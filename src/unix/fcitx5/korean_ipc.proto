@@ -5,6 +5,8 @@ syntax = "proto3";
 
 package mozc.fcitx5ko;
 
+import "protocol/config.proto";
+
 // Only the Korean IPC endpoint accepts these messages.
 message Request {
   enum Operation {
@@ -13,12 +15,16 @@ message Request {
     CLOSE = 1;
     KEY = 2;
     ACKNOWLEDGE = 3;
+    CLEAR_HISTORY = 5;
   }
   Operation operation = 1;
   uint64 session_id = 2;
   Key key = 3;
   uint64 revision = 4;
   bool active = 5;
+  // The current Fcitx5 settings accompany each key so a new or existing
+  // session can apply them without a separate settings handshake.
+  mozc.config.Config settings = 6;
 }
 
 message Key {
@@ -81,4 +87,7 @@ message Response {
   bool acknowledge = 10;
   uint64 revision = 11;
   string candidate_original = 12;
+  optional bool history_cleared = 13;
+  // Exact commit text for local recovery when subsequent IPC is unavailable.
+  string commit_preedit = 14;
 }

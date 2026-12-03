@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026, mozc-ko contributors. SPDX-License-Identifier: CC0-1.0 -->
+<component type="addon">
+  <id>org.fcitx.Fcitx5.Addon.MozcKorean</id>
+  <extends>org.fcitx.Fcitx5</extends>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-3-Clause</project_license>
+  <name>Mozc Korean</name>
+  <summary>Korean input method for Fcitx 5</summary>
+  <description>
+    <p>Compose Hangul using Dubeolsik or Sebeolsik layouts, convert readings to
+    Hanja, and select Korean word suggestions.</p>
+  </description>
+  <developer id="com.sim1222.git.reo2248">
+    <name>mozc-ko contributors</name>
+  </developer>
+  <url type="homepage">https://git.sim1222.com/reo2248/mozc-ko</url>
+  <icon type="stock">fcitx-mozc-ko</icon>
+</component>
