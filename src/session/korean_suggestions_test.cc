@@ -14,7 +14,9 @@
 
 #include "base/file_util.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
+#include "hangul/layout.h"
 #include "session/korean_session.h"
+#include "session/korean_suggestions.h"
 #include "session/korean_user_dictionary.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -26,6 +28,24 @@ namespace {
 using Key = KoreanSession::Key;
 using Kind = Key::Kind;
 using Action = Key::CandidateAction;
+
+TEST(KoreanSuggestionsTest, CorrectorCacheReleasesReplacedLayouts) {
+  KoreanSuggestionOptions options;
+  options.typo = true;
+  const auto builtin = hangul::LoadBuiltinLayout("dubeolsik");
+  ASSERT_TRUE(builtin.ok());
+  auto layout = std::make_shared<hangul::CompiledLayout>(**builtin);
+  const std::weak_ptr<const hangul::CompiledLayout> old_layout = layout;
+  auto active = std::make_unique<KoreanSuggestionModel>(std::move(layout),
+                                                        options);
+  for (int i = 0; i < 32; ++i) {
+    KoreanSuggestionModel replacement(
+        std::make_shared<hangul::CompiledLayout>(**builtin), options);
+  }
+  EXPECT_FALSE(old_layout.expired());
+  active.reset();
+  EXPECT_TRUE(old_layout.expired());
+}
 
 Key Physical(char c) {
   constexpr std::array<uint8_t, 26> scans{

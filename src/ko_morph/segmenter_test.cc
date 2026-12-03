@@ -198,6 +198,18 @@ TEST(SegmenterTest, FallbackRequiresACompleteNominalSuffix) {
   EXPECT_FALSE(model->AnalyzeHanjaNounPrefix("일부터"));
 }
 
+TEST(SegmenterTest, CanRecoverACompletePredicateAnalysis) {
+  const auto model = Segmenter::Load(ReadModel(production_path));
+  ASSERT_TRUE(model);
+  for (const auto word : {"확인했다", "확인했어요"}) {
+    const auto result = model->AnalyzeKnownWord(word);
+    ASSERT_FALSE(result.morphemes.empty()) << word;
+    EXPECT_EQ(result.morphemes.front().lemma, "확인");
+    EXPECT_EQ(result.morphemes.front().pos, Pos::NNG);
+  }
+  EXPECT_TRUE(model->AnalyzeKnownWord("쀍했어요").morphemes.empty());
+}
+
 TEST(SegmenterTest, ViterbiUsesContextForAmbiguousSurface) {
   const auto model = Segmenter::Load(ReadFixture());
   ASSERT_TRUE(model);

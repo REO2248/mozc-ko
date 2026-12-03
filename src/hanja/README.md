@@ -21,14 +21,29 @@ before the caret, including syllables the host has already committed.
 The candidate window can anchor to the visible text-store view while
 character layout is unavailable.
 
-`context_examples.tsv` contains original CC0 sentences with a reading, its
-Hanja spelling, and a bracketed cue in a neighboring word. The ranker votes
-using the closest accessible Hangul word on either side, allowing a small
-set of Korean particle endings on the cue. It promotes a spelling only
-when it has a unique positive score. The ranker uses explicit selection
-history and then dictionary order for the other candidates. Neighbor words
-are used in memory for the conversion and only the reading and selected
-spelling are eligible for history.
+`context_examples.tsv` and `context_expansion.tsv` contain 1,154 original
+CC0 sense-labelled sentences for 341 readings, with cues bracketed in the
+sentence. The ranker reads up to three complete Hangul words on each side.
+It scores surface matches and content lemmas from the Korean segmenter
+on both the authored cue and the input word, requiring matching POS for a
+pair of analyzed lemmas. A surface cue next to the target outweighs two
+equally strong matches farther away on one side. When neither surface nor lemma scores
+fire, two different words in the lexical groups from `context_topics.txt`
+can jointly support a spelling. A weak margin leaves the candidates in
+their inherited order. User dictionary entries retain their precedence.
+
+The frequency prior applies in the absence of surface or lemma matches,
+decisive topic evidence, and a history preference. It requires a count of at least ten and a
+three-fold lead over an observed runner-up, or at least 50 observations
+when there is only one attested sense. The NIKL survey provides the counts.
+A separate set
+of CC0 documents adds at most three observations per recorded NIKL sense.
+The ranker uses these priors only in the surrounding-text path. Neighbor
+words are used in memory for the conversion. Only the reading and selected
+spelling are eligible for history. See [context_NOTICE](context_NOTICE) for
+data provenance and [extract_nikl_frequency.py](extract_nikl_frequency.py) for
+the reproducible extraction. Distributions that bundle the ranker data must
+include the Hanja context notice.
 
 TSF initializes the dictionary, conversion models, Windows grapheme data,
 and an immutable history snapshot at activation. It refreshes history
@@ -45,25 +60,34 @@ top-1/top-3 accuracy on 143 held-out sentences in
 20 sentences where Hangul should remain the default, and four expected
 noninitial noun spans. A negative counts as correct only if there is no
 noun span and the first candidate preserves Hangul, or there are no candidates.
-The test checks that no labelled sentence activates a training cue.
+The test checks that no labelled sentence activates an original adjacent
+surface cue.
 Both ranking arms use the same span analysis. The output includes
 95% Wilson intervals, which describe this authored set at row level.
 Examples for the same reading can be correlated.
 
-| Metric | Hits | 95% Wilson interval |
-| --- | ---: | ---: |
-| Exact noun range or Hangul default | 123/143 | 79.4–90.8% |
-| Exact noun range on positive examples | 117/123 | 89.8–97.7% |
-| Hangul default on negative examples | 6/20 | 14.5–51.9% |
-| Noninitial noun range | 3/4 | 30.1–95.4% |
-| Correct reading available for ranking | 78/78 | 95.3–100% |
-| Top-1, dictionary order or context enabled | 35/78 | 34.3–55.9% |
-| Top-3, dictionary order or context enabled | 66/78 | 75.0–91.0% |
+`session/testdata/hanja_document_eval.tsv` fixes 323 sense-labelled sentences
+from nine independently authored CC0 spacing files by file and line number.
+The provenance test checks the source documents against the inputs of the
+morphology model and CC0 frequency table. The evaluation reports dictionary
+order, master's adjacent surface ranking, frequency alone, and combined ranking for
+each sentence, plus top-3 and first-key span outcomes. Run the following
+commands from `src` to reproduce the grouped report. A wrong promotion
+is any change of the top candidate to an incorrect spelling.
 
-The context ranker leaves dictionary order intact on this cue-disjoint
-set. The cue regression tests separately exercise known matches and ties.
-The release session test measured a warm p95 of 20.9 µs over 5,577
-conversion starts.
+After removing every source document that feeds the morphology model, no
+remaining sentence matches a known surface cue. On this document-disjoint set
+the combined ranking never changes the frequency top-1: both return 311/323
+(96.3%), with a paired document bootstrap difference of +0.00 pp
+(95% [0.00, 0.00] pp). Context therefore does not beat frequency alone here.
+The adjacent and inflected cue paths are covered by the
+`//session:korean_session_test` regression tests, not by this set.
+
+```sh
+bazelisk test --config release_build //session:korean_session_test
+bazelisk test --config release_build //session:hanja_eval_provenance_test
+python ../tools/ko/report_hanja_eval.py bazel-testlogs/session/korean_session_test/test.log
+```
 
 `//win32/tip:korean_tsf_test` measures the first and warm Hanja presses
 using a live TSF test store and captured renderer commands. The timed key
@@ -71,12 +95,11 @@ path begins after activation has loaded those resources and ends after the
 TSF edit and renderer dispatch. The two arms use the same Hanja reading,
 dictionary, morphology model, and history policy.
 
-In five fresh release-build test processes, measured initialization of
-the dictionary, models, grapheme data, and seeded encrypted history took
-22.8–34.1 ms before timing began. The first key after activation took
-0.23–3.62 ms. Warm p95 with context was 0.093–0.209 ms, and the paired
-context overhead p95 was 0.041–0.088 ms across 200 pairs per run.
-The full TSF suite measured 0.138 ms warm p95 with context.
+Each benchmark records the first press after activation and 200 alternating
+pairs of warm presses with and without surrounding text. The long-context
+test verifies that TSF reads a complete 38-syllable unknown word next to
+the target. Both tests measure through queued key handling and candidate
+updates in the TSF fixture.
 
 ## Dictionary and symbol tables
 

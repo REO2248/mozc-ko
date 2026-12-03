@@ -290,6 +290,7 @@ primary := "(" expr ")" | "true" | "false"
          | "last" ("==" | "!=") (SLOT | "none")   最後に入った字母のスロット
          | "last_key" ("==" | "!=") (KEY | "none") 最後の字母の物理キーと修飾キー
          | "repeat" | "last_repeat"    今回の打鍵／最後の字母の打鍵が自動リピート
+         | "T_combined"                終声を2打以上から合成した
 SLOT    := "L" | "V" | "T"
 JAMO    := 互換字母（ㅗ）、結合字母、U+XXXX。役割は左辺のスロットから決まる
 KEY     := キーマップと同じ物理キー名（Slash、Shift+KeyV など）
@@ -302,6 +303,7 @@ KEY     := キーマップと同じ物理キー名（Slash、Shift+KeyV など�
 | `L && !V` | 初声だけがある（신세벌식 の「初声の直後は母音」） |
 | `last == V && V == ㅗ && last_key == Slash` | `/` キーで入れた ㅗ を参照する。同じ ㅗ を入れる `v` キーとは分岐を分けられる |
 | `V && !T` | 母音まであり終声が空 |
+| `last == T && T_combined` | 直前の打鍵で終声を合成した。Shift による複合終声の一打入力では偽 |
 | `!L && !V && !T` | 空の状態 |
 
 `testdata/keymap_condition_demo.textproto` に、P2 の記述にある `k / f → 과` と `k f c j f → 각아` を条件言語で再現した例がある（P2 そのものではない）。
@@ -313,14 +315,23 @@ KEY     := キーマップと同じ物理キー名（Slash、Shift+KeyV など�
 | キーマップ | `dubeolsik` | `data/keymap_dubeolsik.textproto` | 두벌식 KS X 5002。26字＋Shift 7字（ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ）。数字・記号は素通し |
 | キーマップ | `sebeolsik-390` | `data/keymap_sebeolsik_390.textproto` | 세벌식 390。全キー（記号含む） |
 | キーマップ | `sebeolsik-final` | `data/keymap_sebeolsik_final.textproto` | 세벌식 최종（3-91）。27終声すべて直接入力可。記号配置も含む |
+| キーマップ | `shin-sebeolsik-p2` / `shin-sebeolsik-2012` | `data/keymap_shin_sebeolsik_p2.textproto` / `data/keymap_shin_sebeolsik_2012.textproto` | 신세벌식 P2（2018年4月改訂）と 2012（2015年3月改訂）の基本配列 |
+| キーマップ | `sebeolsik-2014` | `data/keymap_sebeolsik_2014.textproto` | 갈마들이 공세벌식 3-2014。基本配列に Shift・同打鍵による複合終声を追加 |
 | キーマップ | `dubeolsik-old` / `sebeolsik-old` | `data/keymap_dubeolsik_old.textproto` / `data/keymap_sebeolsik_old.textproto` | [旧字母・フィラー・傍点を入力する配列](old-hangul.md) |
 | オートマトン | `dubeolsik` | `data/automaton_dubeolsik.textproto` | 共用子音、도깨비불、복모음・겹받침の二打、連打濃音（既定 off）、ㄱ ㅅ → ㄳ（既定 on） |
 | オートマトン | `sebeolsik` | `data/automaton_sebeolsik.textproto` | 固定役割、厳格な順序、初声の連打濃音（常に有効）、終声の連打 ㄲ ㅆ（既定 on）、복모음・겹받침の二打 |
+| オートマトン | `shin-sebeolsik` / `sebeolsik-2014` | `data/automaton_shin_sebeolsik.textproto` / `data/automaton_sebeolsik_2014.textproto` | 右手の打鍵から始まる複合中声と配列固有の結合 |
 | オートマトン | `dubeolsik-old` / `sebeolsik-old` | `data/automaton_dubeolsik_old.textproto` / `data/automaton_sebeolsik_old.textproto` | 旧字母の結合規則、フィラー付きの単独字母出力、二ボル式のみ終声移動あり |
 
 テスト用（`testdata/`）: `old-hangul-demo`（아래아 で旧字母スロットを確認するキーマップとオートマトン）、`condition-demo`（条件言語の例）。
 
 390・최종 の記号キーは、研究ノートの字母表と OHI の配列表を照合して書いた。US QWERTY と同じ文字を出すキーは書かずに素通しにしている。
+
+新しい3配列は 팥알 の公開配列表・入力規則から独自に記述した。対応範囲は基本配列、3-2014 の複合終声入力、および配列表にある一部の 아래아 入力。記号拡張レイヤーは対象外。 [P2 の原案と打鍵例](https://pat.im/1136)、[P2 の2018年改訂](https://pat.im/1168)、[2012 の2015年改訂](https://pat.im/978)、[3-2014 の提案](https://pat.im/1088)
+
+2012 では Shift+I/O/P で中声を直接入力でき、`j P f` で「와」になる。P2 と 2012 の `Z D` は単独の ㆎ を結合字母 U+11A1 と初声フィラーで表す。3-2014 は `m [ [ s` で「ᄒᆢᆫ」を組み、2打で終声を組んだ直後の多役割キーは中声を入力する（`j f s e f` で「앉」を確定して「ㅏ」を合成）。 [2012 の 아래아 入力例](https://pat.im/978)、[3-2014 の入力規則](https://pat.im/1088)
+
+모아치기 は既定でオフ。Windows の設定画面で「空いている位置に入力（모아치기）」、Fcitx5 の **Jamo input order** で **Fill empty positions (모아치기)** を選ぶと、空いている初声・中声・終声の位置へ順不同で入力できる。갈마들이 の多役割キーは押した時点の状態で役割が決まるため、Shift で中声が固定される P2 の `F k c → 각` と、終声が固定される 3-2014 の `s m f → 한` のように、先に押すキーの役割が決まっている場合に使える。
 
 ## 配列の追加方法
 
@@ -328,7 +339,7 @@ KEY     := キーマップと同じ物理キー名（Slash、Shift+KeyV など�
 2. 合成規則が既存と違う場合だけ、オートマトン `automaton_<名前>.textproto` を作る（`base` で既存を継承して差分だけ書ける）。
 3. `test` に代表的な打鍵列と期待値を書く。資料の表があればそのまま写せる書式にしてある。
 4. 組込みにする場合は `src/hangul/BUILD.bazel` の `mozc_embed_file` の一覧と、`layout.cc` の `#include` と `kBuiltins` に1行ずつ足す。
-5. `bazelisk test //hangul:all` を実行する。`engine_test` がデータファイルのケース、全11,172音節の入力可否、全キーマップ×全オートマトンのランダム打鍵（無作為なスイッチ設定つき）を新しいデータにも自動で適用する。
+5. `bazelisk test //hangul:all` を実行する。`engine_test` がデータファイルのケース、全11,172音節の入力可否、全キーマップ×全オートマトンのランダム打鍵（無作為なスイッチ設定つき）を検証する。状態依存の配列には全音節テストで使う字母ごとの打鍵順も追加する。
 
 組込みにしないデータは、実行時に `LoadLayout(keymap_text, resolver)` で読み込める（`DataResolver` で ID からファイル内容を返す。既定は組込みデータ）。
 

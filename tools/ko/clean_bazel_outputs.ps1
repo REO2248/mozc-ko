@@ -13,9 +13,10 @@ if (-not $OutputUserRoot) {
 }
 
 $root = Get-Item -LiteralPath $OutputUserRoot -Force
-if (-not $root.PSIsContainer -or $root.Name -notlike '_bazel_*' -or
+$isSharedOutputRoot = $root.FullName -in 'C:\bz\mk\out', 'D:\bz\mk\out'
+if (-not $root.PSIsContainer -or ($root.Name -notlike '_bazel_*' -and !$isSharedOutputRoot) -or
     ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-    throw "Expected a real _bazel_* directory: $OutputUserRoot"
+    throw "Expected a real _bazel_* or shared mozc-ko output directory: $OutputUserRoot"
 }
 $rootPath = (Resolve-Path -LiteralPath $root.FullName).ProviderPath
 
