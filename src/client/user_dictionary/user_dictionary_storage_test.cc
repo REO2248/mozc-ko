@@ -209,6 +209,19 @@ TEST_F(UserDictionaryStorageTest, KoreanUnicodeTextExports) {
       storage.ExportDictionary(id, path, UserDictionaryTextFormat::kNalgaeset)
           .ok());
   expect_bytes(u"\ufeff학교\r\n\t學校𠮷\t뜻\r\n");
+
+  entry->set_value("韓");
+  entry->clear_comment();
+  for (size_t i = 0; i < kMaxNalgaesetCompactCandidates; ++i) {
+    *dictionary->add_entries() = *entry;
+  }
+  ASSERT_OK(
+      storage.ExportDictionary(id, path, UserDictionaryTextFormat::kNalgaeset));
+  ASSERT_OK_AND_ASSIGN(const auto decoded,
+                       user_dictionary::ReadDictionaryTextFile(
+                           path, user_dictionary::NALGAESET,
+                           user_dictionary::ENCODING_AUTO_DETECT));
+  EXPECT_TRUE(decoded.text.starts_with("학교\r\n\t韓\r\n"));
 }
 
 TEST_F(UserDictionaryStorageTest, LockTest) {

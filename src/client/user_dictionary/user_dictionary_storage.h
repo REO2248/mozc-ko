@@ -77,6 +77,8 @@ class ProcessMutex;
 
 enum class UserDictionaryTextFormat { kTsv, kKoreanTwoColumn, kNalgaeset };
 
+inline constexpr size_t kMaxNalgaesetCompactCandidates = 4096;
+
 class UserDictionaryStorage {
  public:
   using UserDictionary = user_dictionary::UserDictionary;

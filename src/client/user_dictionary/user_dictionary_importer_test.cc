@@ -203,6 +203,10 @@ TEST(UserDictionaryImporter, KoreanFilesDetectAndSelectCp949) {
     EXPECT_EQ(decoded.encoding, CP949);
     EXPECT_EQ(decoded.text, "학교\t학교");
   }
+  ASSERT_OK_AND_ASSIGN(const auto guessed,
+                       ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT,
+                                              ENCODING_AUTO_DETECT));
+  EXPECT_EQ(guessed.encoding, CP949);
   ASSERT_OK(FileUtil::SetContents(file.path(), "\xc7"));
   EXPECT_TRUE(absl::IsInvalidArgument(
       ReadDictionaryTextFile(file.path(), KOREAN_TSV, CP949).status()));

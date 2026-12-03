@@ -318,10 +318,11 @@ absl::Status UserDictionaryStorage::ExportDictionary(
         const auto end = std::find_if(
             it, grouped.end(),
             [&](const auto* entry) { return entry->key() != reading; });
-        const bool compact = std::all_of(it, end, [](const auto* entry) {
-          return entry->comment().empty() &&
-                 strings::CharsLen(entry->value()) == 1;
-        });
+        const bool compact = end - it <= kMaxNalgaesetCompactCandidates &&
+                             std::all_of(it, end, [](const auto* entry) {
+                               return entry->comment().empty() &&
+                                      strings::CharsLen(entry->value()) == 1;
+                             });
         WriteUtf16LE(ofs, reading);
         WriteUtf16LE(ofs, compact ? "\t" : "\r\n");
         for (; it != end; ++it) {

@@ -425,7 +425,7 @@ bool TextInputIterator::Next(RawEntry* entry) {
           // Return the first candidate now and queue the rest.
           if (values.size() == 2 && !korean_reading_.empty() &&
               !ContainsSpace(values[1]) && strings::IsValidUtf8(values[1]) &&
-              strings::CharsLen(values[1]) <= 4096) {
+              strings::CharsLen(values[1]) <= kMaxNalgaesetCompactCandidates) {
             korean_candidates_.clear();
             for (auto candidate : Utf8AsChars(values[1])) {
               korean_candidates_.emplace_back(candidate);
