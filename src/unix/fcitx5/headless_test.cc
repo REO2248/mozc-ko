@@ -4,15 +4,18 @@
 #include <linux/input-event-codes.h>
 #include <signal.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
@@ -144,6 +147,14 @@ void Run(fcitx::Instance& instance, bool& draw) {
 
   ga();
   expect_commit("가");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "first Enter did not commit the preedit without a newline");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "second Enter should reach the application");
+  std::cout << "PASS composing Enter commits and the next Enter passes through\n";
+
+  ga();
+  expect_commit("가");
   ic->focusOut();
   ic->focusIn();
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
@@ -161,6 +172,17 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
           "mouse selection did not complete Hanja conversion");
   std::cout << "PASS preedit-only Hanja and mouse selection\n";
+
+  ga();
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == first_hanja,
+          "Hanja candidate was not displayed before Enter");
+  expect_commit(first_hanja);
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty() &&
+              !ic->inputPanel().candidateList(),
+          "Enter did not commit the displayed Hanja candidate");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "Enter after Hanja commit should reach the application");
+  std::cout << "PASS Hanja Enter selects the candidate and the next Enter passes through\n";
 
   for (const auto cursor : {1u, 2u}) {
     surrounding("🙂가끝", cursor, 3u - cursor);
@@ -455,25 +477,35 @@ void Run(fcitx::Instance& instance, bool& draw) {
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
-  const auto start = Clock::now();
-  constexpr int kEvents = 100;
-  int sent = 0;
-  int pass_through = 0;
-  for (int i = 0; i < kEvents; ++i) {
-    ++sent;
-    if (!send(FcitxKey_r, KEY_R)) {
-      ++pass_through;
-      continue;
-    }
-    ++sent;
-    if (!send(FcitxKey_BackSpace, KEY_BACKSPACE)) {
-      ++pass_through;
+  constexpr int kPairs = 100;
+  std::vector<double> samples;
+  samples.reserve(2 * kPairs);
+  int timeouts = 0;
+  const auto send_warm_key = [&](fcitx::KeySym sym, unsigned evdev) {
+    const auto start = Clock::now();
+    const bool accepted = send(sym, evdev);
+    samples.push_back(
+        std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+    timeouts += !accepted;
+    return accepted;
+  };
+  for (int i = 0; i < kPairs; ++i) {
+    if (send_warm_key(FcitxKey_r, KEY_R)) {
+      send_warm_key(FcitxKey_BackSpace, KEY_BACKSPACE);
     }
   }
-  const double microseconds =
-      std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-  std::cout << "Warm key-to-Fcitx mean: " << microseconds / sent << " us ("
-            << sent << " keys, " << pass_through << " timeout pass-throughs)\n";
+  std::sort(samples.begin(), samples.end());
+  const auto percentile = [&](size_t percent) {
+    return samples[(samples.size() * percent + 99) / 100 - 1];
+  };
+  const double mean =
+      std::accumulate(samples.begin(), samples.end(), 0.0) / samples.size();
+  std::cout << "Warm key-to-Fcitx latency: mean " << mean << ", p95 "
+            << percentile(95) << ", p99 " << percentile(99) << " us ("
+            << samples.size() << " keys, " << timeouts
+            << " timeout pass-throughs)\n";
+  Require(timeouts == 0, "warm input did not accept every key");
+  std::cout << "PASS warm input accepted every key\n";
 
   ic->reset();
   frontend->call<TestFrontend::destroyInputContext>(uuid);

@@ -1,0 +1,38 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+
+pkgname=fcitx5-mozc-ko
+pkgver=0.1.r0
+pkgrel=1
+pkgdesc='Korean input method for Fcitx 5'
+arch=('x86_64')
+url='https://git.sim1222.com/reo2248/mozc-ko'
+license=('BSD-3-Clause' 'Apache-2.0' 'MIT' 'CC0-1.0' 'LicenseRef-CC-BY-2.0-FR'
+         'LicenseRef-KOGL-1.0' 'Unicode-3.0')
+depends=('fcitx5' 'hicolor-icon-theme' 'libicudata.so' 'libicui18n.so' 'libicuuc.so'
+         'glibc' 'libgcc' 'libstdc++')
+makedepends=('git' 'bazelisk' 'clang' 'pkgconf' 'python' 'zip' 'unzip')
+
+# Build the committed revision of this private repository checkout.
+_checkout=$(git -C "$startdir" rev-parse --show-toplevel)
+_revision=$(git -C "$_checkout" rev-parse --verify HEAD)
+source=("mozc-ko::git+file://$_checkout#commit=$_revision")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/mozc-ko"
+  printf '0.1.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "$srcdir/mozc-ko"
+  CC=clang make -C packaging/linux build
+}
+
+package() {
+  cd "$srcdir/mozc-ko"
+  make -C packaging/linux install DESTDIR="$pkgdir"
+  local doc="$pkgdir/usr/share/doc/$pkgname"
+  install -d "$pkgdir/usr/share/licenses"
+  mv "$doc" "$pkgdir/usr/share/licenses/$pkgname"
+}
