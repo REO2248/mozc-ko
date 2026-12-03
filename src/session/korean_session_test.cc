@@ -26,6 +26,7 @@
 #include "base/file_util.h"
 #include "base/process_mutex.h"
 #include "base/system_util.h"
+#include "hangul/layout.h"
 #include "hangul/layout.pb.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
@@ -99,6 +100,22 @@ TEST(KoreanSessionTest, DubeolsikFinalMigrationAndCommitBoundaries) {
   for (const Step& step : steps) {
     CheckStep(session, step);
   }
+}
+
+TEST(KoreanSessionTest, FirstKeyUsesPreparedLayoutOrBuiltinFallback) {
+  KoreanSession::PrepareLayouts();
+  const auto custom = hangul::LoadLayout(R"(
+    id: "example" base: "dubeolsik"
+    key { key: "KeyR" jamo: "Lㄴ" }
+  )");
+  ASSERT_TRUE(custom.ok()) << custom.status();
+  KoreanSession custom_session(KoreanLayout::kDubeolsik);
+  custom_session.SetInputMethod(KoreanLayout::kDubeolsik, {}, *custom);
+  CheckStep(custom_session, {Physical(0x13), "ㄴ"});
+
+  KoreanSession fallback(KoreanLayout::kDubeolsik);
+  fallback.SetInputMethod(KoreanLayout::kDubeolsik, {}, nullptr);
+  CheckStep(fallback, {Physical(0x13), "ㄱ"});
 }
 
 TEST(KoreanSessionTest, Sebeolsik390KeepsFixedFinalAndMapsPhysicalKeys) {

@@ -73,6 +73,47 @@ class LayoutImportTest(unittest.TestCase):
         self.assertIn('jamo: "LU+1154"', self.result("keymap"))
         self.assertIn("isolated_jamo: CONJOINING", self.result("automaton"))
 
+    def test_libhangul_repeated_initial_only_gated_in_modern_jamo(self):
+        for keyboard_type, suffix in (
+            ("jamo-yet", ""),
+            ("jamo", " group: TENSE_BY_DOUBLE_STROKE"),
+        ):
+            with self.subTest(keyboard_type=keyboard_type):
+                path = self.write(f"{keyboard_type}.xml", f"""
+                    <hangul-keyboard type="{keyboard_type}">
+                      <map id="0"><item key="0x73" value="0x1102"/></map>
+                      <combination id="0">
+                        <item first="0x1102" second="0x1102" result="0x1114"/>
+                      </combination>
+                    </hangul-keyboard>""")
+                self.output = self.folder / keyboard_type
+                code, messages = self.convert(path)
+                self.assertEqual(code, 0, messages)
+                self.assertIn(
+                    f'combine {{ a: "LU+1102" b: "LU+1102" result: "LU+1114"{suffix} }}',
+                    self.result("automaton"),
+                )
+
+    def test_xml_encoding_diagnostics_and_unicode_inputs(self):
+        for encoding in ("shift_jis", "utf-8", "utf-16"):
+            with self.subTest(encoding=encoding):
+                path = self.folder / f"{encoding}.key"
+                path.write_bytes((
+                    f'<?xml version="1.0" encoding="{encoding}"?>'
+                    '<KeyTable name="練習"><Key at="97" value="H3|G_"/></KeyTable>'
+                ).encode(encoding))
+                self.output = self.folder / encoding
+                code, messages = self.convert(path)
+                if encoding == "shift_jis":
+                    self.assertEqual(code, 1)
+                    self.assertIn(str(path), messages)
+                    self.assertIn("UTF-8 or UTF-16", messages)
+                    self.assertNotIn("Traceback", messages)
+                    self.assertFalse(self.output.exists())
+                else:
+                    self.assertEqual(code, 0, messages)
+                    self.assertIn('name: "練習"', self.result("keymap"))
+
     def test_nalgaeset_type_with_combinations(self):
         source = """<InputEntry>
              <InputSchemeSetting><KeyTable name="글쇠">

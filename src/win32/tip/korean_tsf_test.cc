@@ -29,6 +29,7 @@
 #include "base/win32/com_implements.h"
 #include "base/win32/wide_char.h"
 #include "config/config_handler.h"
+#include "hangul/layout.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -1284,6 +1285,25 @@ TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
   Key(VK_BACK);
   EXPECT_FALSE(State().session.IsComposing());
   EXPECT_EQ(store_->text, L"가");
+}
+
+TEST_F(KoreanTsfTest,
+       PreparedCustomLayoutAndFallbackRespectCompositionBoundary) {
+  const auto custom = hangul::LoadLayout(R"(
+    id: "custom" base: "dubeolsik"
+    key { key: "KeyR" jamo: "Lㄴ" }
+  )");
+  ASSERT_TRUE(custom.ok()) << custom.status();
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(*custom));
+  Key('R', 0x13);
+  ASSERT_EQ(State().session.Preedit(), "ㄴ");
+
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(nullptr));
+  Key('K', 0x25);
+  EXPECT_EQ(State().session.Preedit(), "나");
+  Key(VK_RETURN);
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
 }
 
 TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {

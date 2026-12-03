@@ -81,8 +81,12 @@ def read_xml(path):
         if len(contents) > SOURCE_LIMIT:
             raise LayoutImportError("XML exceeds 1 MiB")
         return ET.fromstring(contents, parser=ET.XMLParser(target=LayoutXml()))
-    except (ET.ParseError, LookupError, OSError, LayoutImportError) as exc:
+    except (ET.ParseError, OSError, LayoutImportError) as exc:
         raise LayoutImportError(f"{path}: {exc}") from exc
+    except (LookupError, ValueError) as exc:
+        raise LayoutImportError(
+            f"{path}: {exc}. Save the XML as UTF-8 or UTF-16."
+        ) from exc
 
 
 def number(value):
@@ -254,8 +258,10 @@ def libhangul(path, root):
                 if a is None or b is None:
                     raise LayoutImportError("cannot convert an initial-to-final rule")
             group = ""
-            if shared and a == b and role(a) in {"L", "T"}:
-                group = "TENSE_BY_DOUBLE_STROKE"
+            if a == b and role(a) in {"L", "T"}:
+                # libhangul restricts repeated consonants in modern jamo mode.
+                if keyboard_type == "jamo":
+                    group = "TENSE_BY_DOUBLE_STROKE"
             elif role(a) in {"T", "V"}:
                 group = ("COMPOUND_FINAL_BY_STROKES" if role(a) == "T"
                          else "COMPOUND_VOWEL_BY_STROKES")

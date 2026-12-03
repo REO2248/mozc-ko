@@ -3,8 +3,10 @@
 
 #include <linux/input-event-codes.h>
 #include <signal.h>
+#include <sys/stat.h>
 
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -13,9 +15,11 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "fcitx-config/configuration.h"
 #include "fcitx-config/rawconfig.h"
+#include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
@@ -85,6 +89,27 @@ class TestUiFactory final : public fcitx::AddonFactory {
   }
 
   bool draw = true;
+};
+
+class Notifications final : public fcitx::AddonInstance {
+ public:
+  uint32_t sendNotification(const std::string&, uint32_t, const std::string&,
+                            const std::string&, const std::string& body,
+                            const std::vector<std::string>&, int32_t,
+                            fcitx::NotificationActionCallback,
+                            fcitx::NotificationClosedCallback) {
+    std::cout << "Test desktop notification: " << body << '\n';
+    return 1;
+  }
+
+  FCITX_ADDON_EXPORT_FUNCTION(Notifications, sendNotification);
+};
+
+class TestNotificationsFactory final : public fcitx::AddonFactory {
+ public:
+  fcitx::AddonInstance* create(fcitx::AddonManager*) override {
+    return new Notifications;
+  }
 };
 
 void Run(fcitx::Instance& instance, bool& draw) {
@@ -426,44 +451,101 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(config_home, "missing isolated Fcitx config home");
   const auto layouts =
       std::filesystem::path(config_home) / "mozc-ko" / "layouts";
-  std::filesystem::create_directories(layouts);
-  {
-    std::ofstream keymap(layouts / "keymap_demo.textproto");
-    keymap << R"pb(id: "demo"
-                   name: "새 자판"
-                   automaton: "demo"
-                   key { key: "KeyR" jamo: "Lㄴ" }
-                   key { key: "KeyK" jamo: "Vㅏ" })pb";
-    std::ofstream automaton(layouts / "automaton_demo.textproto");
-    automaton << R"pb(id: "demo" base: "sebeolsik")pb";
-    std::ofstream invalid(layouts / "keymap_bad.textproto");
-    invalid << "invalid layout";
-    Require(keymap.good() && automaton.good() && invalid.good(),
-            "could not write test layouts");
-  }
   auto* addon = instance.addonManager().addon("mozc-ko", true);
   Require(addon && addon->getConfig(), "missing Mozc Korean Fcitx config");
   fcitx::RawConfig description;
   addon->getConfig()->dumpDescription(description);
   const auto* choice = description.valueByPath("AddonConfig/Layout/Enum/1");
   const auto* tooltip = description.valueByPath("AddonConfig/Layout/Tooltip");
-  Require(choice && *choice == "demo" && tooltip &&
-              tooltip->find("keymap_bad.textproto") != std::string::npos,
-          "Fcitx config did not list the validated layout and the parse error");
+  Require(
+      choice && *choice == "demo" && tooltip &&
+          tooltip->find("keymap_bad.textproto") != std::string::npos &&
+          tooltip->find("no effective key mappings") != std::string::npos &&
+          tooltip->find("text exceeds 8192 UTF-8 bytes") != std::string::npos,
+      "Fcitx config did not list the validated layout and diagnostics");
   fcitx::RawConfig edited;
   edited.setValueByPath("Layout", "demo");
   addon->setConfig(edited);
-  ic->reset();
+  for (int input = 0; input < 10; ++input) {
+    const auto other_uuid =
+        frontend->call<TestFrontend::createInputContext>("fresh");
+    auto* other = instance.inputContextManager().findByUUID(other_uuid);
+    Require(other, "missing fresh input context");
+    other->setCapabilityFlags(capabilities);
+    ic->focusOut();
+    other->focusIn();
+    instance.setCurrentInputMethod(other, "mozc-ko", true);
+    Require(frontend->call<TestFrontend::sendKeyEvent>(
+                other_uuid,
+                fcitx::Key(FcitxKey_r, fcitx::KeyStates(), KEY_R + 8), false) &&
+                other->inputPanel().clientPreedit().toString() == "ㄴ",
+            "first key in a new context did not use the preloaded layout");
+    other->reset();
+    other->focusOut();
+    frontend->call<TestFrontend::destroyInputContext>(other_uuid);
+    ic->focusIn();
+  }
+  std::cout
+      << "PASS first keys use the preloaded layout in 10 fresh contexts\n";
+
   Require(
       send(FcitxKey_r, KEY_R) && send(FcitxKey_k, KEY_K) && preedit() == "나",
       "Fcitx layout selection did not reach the server");
+  expect_commit("나" + std::string(8192, 'x'));
+  Require(send(FcitxKey_f, KEY_F) && preedit().empty(),
+          "8192-byte text mapping did not commit with existing preedit");
+  std::cout << "PASS 8192-byte text mapping commits existing preedit\n";
+
+  edited.setValueByPath("Layout", "old");
+  addon->setConfig(edited);
   ic->reset();
-  std::filesystem::remove(layouts / "automaton_demo.textproto");
+  Require(
+      send(FcitxKey_s, KEY_S) && send(FcitxKey_s, KEY_S) && preedit() == "ᄔᅠ",
+      "imported libhangul layout lost the old repeated initial");
+  expect_commit("ᄔᅠ");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "imported old initial did not commit");
+  std::cout << "PASS imported libhangul old layout types a repeated initial\n";
+
+  edited.setValueByPath("Layout", "demo");
+  addon->setConfig(edited);
+  ic->reset();
+  const auto replaced = layouts / "keymap_demo.textproto";
+  std::filesystem::remove(replaced);
+  Require(mkfifo(replaced.c_str(), 0600) == 0,
+          "could not replace layout with FIFO");
+  const auto deadline = Clock::now() + std::chrono::seconds(2);
+  do {
+    ic->reset();
+    Require(send(FcitxKey_r, KEY_R) && (preedit() == "ㄴ" || preedit() == "ㄱ"),
+            "first key passed through during layout reload");
+    if (preedit() == "ㄱ") break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+  } while (Clock::now() < deadline);
+  Require(preedit() == "ㄱ", "layout reload did not fall back from FIFO");
+  std::cout
+      << "PASS first key stays consumed during reload and FIFO fallback\n";
+
+  edited.setValueByPath("Layout", "empty");
+  addon->setConfig(edited);
+  ic->reset();
   ga();
+  std::cout << "PASS keyless layout falls back to built-in composition\n";
+
+  const auto config_path =
+      std::filesystem::path(config_home) / "fcitx5/conf/mozc-ko.conf";
+  {
+    std::ofstream config(config_path);
+    config << "Layout=" << std::string(8192, 'x') << '\n';
+    Require(config.good(), "could not write oversized layout setting");
+  }
+  addon->reloadConfig();
+  ic->reset();
+  ga();
+  std::cout << "PASS oversized layout ID in INI falls back within IPC limit\n";
   ic->reset();
   edited.setValueByPath("Layout", "@settings");
   addon->setConfig(edited);
-  std::cout << "PASS user layout list, selection, and missing-file fallback\n";
 
   SetSettings("completion: false\nno_space_mode: true\n");
   ic->reset();
@@ -529,9 +611,12 @@ void Run(fcitx::Instance& instance, bool& draw) {
 int main(int argc, char** argv) {
   std::cout << std::unitbuf;
   TestUiFactory ui;
-  fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui}};
+  TestNotificationsFactory notifications;
+  fcitx::StaticAddonRegistry registry{
+      {"mozc-ko-test-ui", &ui}, {"mozc-ko-test-notifications", &notifications}};
   fcitx::Instance instance(argc, argv);
   instance.addonManager().registerDefaultLoader(&registry);
+  if (std::getenv("MOZC_KO_TEST_CONFIG_DBUS")) return instance.exec();
   instance.eventDispatcher().schedule([&] {
     try {
       Run(instance, ui.draw);

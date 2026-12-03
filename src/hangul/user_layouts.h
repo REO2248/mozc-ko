@@ -17,13 +17,17 @@ namespace mozc::hangul {
 struct UserLayouts {
   std::vector<std::shared_ptr<const CompiledLayout>> layouts;
   std::vector<std::string> errors;
+
+  // Looks up an already compiled layout without filesystem access.
+  std::shared_ptr<const CompiledLayout> Find(std::string_view id) const;
 };
 
+bool IsValidUserLayoutId(std::string_view id);
 std::filesystem::path UserLayoutDirectory();
 UserLayouts DiscoverUserLayouts(const std::filesystem::path& directory);
 
-// Logs diagnostics and returns nullptr when the selected layout is unavailable.
-std::shared_ptr<const CompiledLayout> FindUserLayout(std::string_view id);
+// Discovers the per-user catalog and logs any invalid files.
+UserLayouts LoadUserLayouts();
 
 }  // namespace mozc::hangul
 

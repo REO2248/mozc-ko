@@ -1,19 +1,30 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <unistd.h>
+
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "fcitx-config/configuration.h"
 #include "fcitx-config/iniparser.h"
 #include "fcitx-config/option.h"
+#include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-utils/capabilityflags.h"
+#include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/fs.h"
+#include "fcitx-utils/log.h"
+#include "fcitx-utils/standardpath.h"
+#include "fcitx-utils/unixfd.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/addonmanager.h"
@@ -41,9 +52,13 @@ using Capability = fcitx::CapabilityFlag;
 
 constexpr char kConfigPath[] = "conf/mozc-ko.conf";
 constexpr char kUseSettingsFile[] = "@settings";
+constexpr char kSaveError[] =
+    "Could not save the Hangul layout selection. Check permissions for "
+    "fcitx5/conf/mozc-ko.conf in your configuration directory.";
 
 struct LayoutChoices : fcitx::EnumAnnotation {
   std::string selected;
+  bool save_failed = false;
 
   void dumpDescription(fcitx::RawConfig& config) const {
     fcitx::EnumAnnotation::dumpDescription(config);
@@ -65,8 +80,8 @@ struct LayoutChoices : fcitx::EnumAnnotation {
       config.setValueByPath("Enum/" + row, selected);
       config.setValueByPath("EnumI18n/" + row, "Unavailable: " + selected);
     }
-    if (!catalog.errors.empty()) {
-      std::string diagnostics;
+    if (save_failed || !catalog.errors.empty()) {
+      std::string diagnostics = save_failed ? kSaveError : "";
       for (const std::string& error : catalog.errors) {
         if (!diagnostics.empty()) diagnostics += '\n';
         diagnostics += error;
@@ -80,6 +95,27 @@ FCITX_CONFIGURATION(
     AddonConfig,
     fcitx::OptionWithAnnotation<std::string, LayoutChoices> layout{
         this, "Layout", "Custom Hangul layout", kUseSettingsFile};);
+
+bool SaveConfig(const AddonConfig& config) {
+  fcitx::RawConfig raw;
+  config.save(raw);
+  auto file = fcitx::StandardPath::global().openUserTemp(
+      fcitx::StandardPath::Type::PkgConfig, kConfigPath);
+  if (!file.isValid()) return false;
+
+  // Fcitx 5.1.12's safeSaveAsIni cannot report a failed final rename.
+  absl::Cleanup remove_temp = [&file] { file.removeTemp(); };
+  fcitx::UnixFD fd(file.fd());
+  auto output = fcitx::fs::openFD(fd, "wb");
+  if (!output || !fcitx::writeAsIni(raw, output.get()) ||
+      std::fflush(output.get()) != 0 || fsync(file.fd()) != 0 ||
+      std::fclose(output.release()) != 0 ||
+      std::rename(file.tempPath().c_str(), file.path().c_str()) != 0) {
+    return false;
+  }
+  close(file.release());
+  return true;
+}
 
 class PresentedCandidateList final : public fcitx::CommonCandidateList {
  public:
@@ -192,14 +228,32 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
   const fcitx::Configuration* getConfig() const override {
-    config_.layout.annotation().selected = *config_.layout;
+    auto& annotation = config_.layout.annotation();
+    annotation.selected = hangul::IsValidUserLayoutId(*config_.layout)
+                              ? *config_.layout
+                              : kUseSettingsFile;
+    annotation.save_failed = save_failed_;
     return &config_;
   }
 
   void setConfig(const fcitx::RawConfig& config) override {
     AddonConfig edited = config_;
     edited.load(config, true);
-    if (fcitx::safeSaveAsIni(edited, kConfigPath)) config_ = edited;
+    save_failed_ = !SaveConfig(edited);
+    if (!save_failed_) {
+      config_ = edited;
+      return;
+    }
+    FCITX_WARN() << kSaveError;
+    if (auto* notifications =
+            instance_.addonManager().addon("notifications", true)) {
+      notifications->call<fcitx::INotifications::sendNotification>(
+          "Mozc Korean", 0, "dialog-error", "Mozc Korean", kSaveError,
+          std::vector<std::string>{}, -1, fcitx::NotificationActionCallback{},
+          fcitx::NotificationClosedCallback{});
+    }
+    throw fcitx::dbus::MethodCallError("org.freedesktop.DBus.Error.Failed",
+                                       kSaveError);
   }
 
   void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
@@ -443,7 +497,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
     request.set_active(state.active);
-    if (!state.id && *config_.layout != kUseSettingsFile) {
+    if (!state.id && hangul::IsValidUserLayoutId(*config_.layout)) {
       request.set_custom_layout_id(*config_.layout);
     }
     *request.mutable_key() = std::move(key);
@@ -601,6 +655,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   fcitx::Instance& instance_;
   const std::optional<Endpoint> endpoint_;
   AddonConfig config_;
+  bool save_failed_ = false;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
       capability_watch_, document_watch_;
   fcitx::FactoryFor<State> factory_{

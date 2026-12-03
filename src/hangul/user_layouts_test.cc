@@ -9,6 +9,10 @@
 #include <string>
 #include <string_view>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
 #include "testing/gmock.h"
@@ -105,6 +109,44 @@ TEST_F(UserLayoutsTest, MissingDirectoryIsNormal) {
   EXPECT_THAT(result.layouts, IsEmpty());
   EXPECT_THAT(result.errors, IsEmpty());
 }
+
+TEST_F(UserLayoutsTest, ExistingSnapshotSurvivesLayoutReplacement) {
+  Write("keymap_demo.textproto", kExample);
+  Write("automaton_demo.textproto", R"pb(id: "demo")pb");
+  const auto catalog = DiscoverUserLayouts(directory_);
+  const auto snapshot = catalog.Find("demo");
+  ASSERT_NE(snapshot, nullptr);
+
+  const auto original = directory_ / "keymap_demo.textproto";
+  std::filesystem::rename(original, directory_ / "original");
+  Write("keymap_demo.textproto", R"pb(
+    id: "demo" name: "Empty" automaton: "demo"
+  )pb");
+  const auto refreshed = DiscoverUserLayouts(directory_);
+  EXPECT_EQ(refreshed.Find("demo"), nullptr);
+  EXPECT_THAT(refreshed.errors,
+              ::testing::ElementsAre(HasSubstr("no effective key mappings")));
+
+  Engine engine(snapshot);
+  engine.ProcessKey(*FromUsChar('a'));
+  EXPECT_EQ(engine.Preedit(), "ㄱ");
+}
+
+#ifndef _WIN32
+TEST_F(UserLayoutsTest, RefusesSymlinkAndFifoWithoutAWriter) {
+  Write("original", kExample);
+  Write("automaton_demo.textproto", R"pb(id: "demo")pb");
+  std::filesystem::create_symlink(directory_ / "original",
+                                  directory_ / "keymap_demo.textproto");
+  ASSERT_EQ(mkfifo((directory_ / "keymap_pipe.textproto").c_str(), 0600), 0);
+  const auto catalog = DiscoverUserLayouts(directory_);
+  EXPECT_THAT(catalog.layouts, IsEmpty());
+  EXPECT_THAT(catalog.errors,
+              UnorderedElementsAre(
+                  HasSubstr("keymap_demo.textproto: expected a regular file"),
+                  HasSubstr("keymap_pipe.textproto: expected a regular file")));
+}
+#endif
 
 TEST_F(UserLayoutsTest, SupportsUtf8BomAndRejectsExcessLayoutFiles) {
   Write("keymap_demo.textproto", "\xef\xbb\xbf" + std::string(kExample));

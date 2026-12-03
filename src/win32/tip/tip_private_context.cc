@@ -161,6 +161,7 @@ class TipPrivateContext::InternalState {
   VKBackBasedDeleter deleter_;
   std::shared_ptr<KoreanContextState> korean_state_;
   std::optional<config::KoreanConfig> korean_settings_;
+  std::shared_ptr<const hangul::CompiledLayout> custom_layout_;
   KoreanLayout applied_korean_layout_ = KoreanLayout::kDubeolsik;
   bool korean_input_settings_pending_ = false;
   bool korean_suggestion_settings_pending_ = false;
@@ -249,6 +250,14 @@ bool TipPrivateContext::KoreanSuggestionSettingsCurrent() const {
   return !state_->korean_suggestion_settings_pending_;
 }
 
+bool TipPrivateContext::SetKoreanCustomLayout(
+    std::shared_ptr<const hangul::CompiledLayout> layout) {
+  if (layout == state_->custom_layout_) return false;
+  state_->custom_layout_ = std::move(layout);
+  state_->korean_input_settings_pending_ = true;
+  return true;
+}
+
 void TipPrivateContext::ApplyKoreanSuggestionSettings() {
   auto& context = *state_->korean_state_;
   // An edit retry may still own a copy of the old session. Let it finish
@@ -288,7 +297,7 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
   }
   if (context.session.HasSuggestions()) context.CancelSuggestions();
   context.session.SetInputMethod(layout, settings.engine_options(),
-                                 settings.custom_layout_id());
+                                 state_->custom_layout_);
   state_->applied_korean_layout_ = layout;
   state_->no_space_keys_ = settings.no_space_keys();
   state_->no_space_toggle_ = settings.no_space_toggle();

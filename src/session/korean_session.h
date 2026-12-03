@@ -132,8 +132,10 @@ class KoreanSession {
   // Hosts can prewarm the immutable conversion models during activation.
   static void PrepareHanjaModels();
   // Apply at a composition boundary. The caller owns the document preedit.
-  void SetInputMethod(KoreanLayout layout, const hangul::Options& options,
-                      std::string_view custom_layout_id = "");
+  void SetInputMethod(
+      KoreanLayout layout, const hangul::Options& options,
+      std::shared_ptr<const hangul::CompiledLayout> custom = {});
+  static void PrepareLayouts();
   void EnableSuggestions(KoreanSuggestionOptions options);
   void SetNoSpaceMode(bool enabled) { no_space_enabled_ = enabled; }
   void SetNoSpaceToggleEnabled(bool enabled) {
@@ -255,8 +257,6 @@ class KoreanSession {
   std::string FormatNoSpace(std::string_view raw) const;
 
   std::shared_ptr<const hangul::CompiledLayout> layout_;
-  std::string custom_layout_id_;
-  std::shared_ptr<const hangul::CompiledLayout> custom_layout_;
   hangul::Engine engine_;
   std::optional<Conversion> conversion_;
   std::shared_ptr<const KoreanSuggestionModel> model_;

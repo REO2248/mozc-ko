@@ -128,6 +128,10 @@ absl::StatusOr<KeyOutput> CompileOutput(std::string_view when,
         absl::StrCat(where, ": exactly one of jamo / text is required"));
   }
   if (text != nullptr) {
+    if (text->size() > kMaxLayoutTextBytes) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          where, ": text exceeds ", kMaxLayoutTextBytes, " UTF-8 bytes"));
+    }
     const auto chars = DecodeUtf8(*text);
     if (!chars.has_value()) {
       return absl::InvalidArgumentError(
@@ -408,6 +412,10 @@ absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
   if (absl::Status status = ApplyAutomatonChain(*text, resolve, layout.get());
       !status.ok()) {
     return status;
+  }
+  if (layout->keys.empty()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("keymap ", layout->id, ": no effective key mappings"));
   }
   return layout;
 }

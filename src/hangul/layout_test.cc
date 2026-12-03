@@ -111,6 +111,27 @@ TEST(LayoutTest, KeymapInheritance) {
   EXPECT_FALSE(l.keys.contains(PackKey(CodeIndex("KeyQ"), kAltGr)));
 }
 
+TEST(LayoutTest, RequiresEffectiveKeysAfterInheritance) {
+  EXPECT_TRUE(Has(KeymapError(R"(id: "empty" name: "Empty")"),
+                  "no effective key mappings"));
+  const auto inherited = LoadLayout(R"(id: "child" base: "dubeolsik")");
+  ASSERT_TRUE(inherited.ok()) << inherited.status();
+  EXPECT_FALSE((*inherited)->keys.empty());
+}
+
+TEST(LayoutTest, LimitsTextOutputByUtf8Bytes) {
+  const std::string prefix = R"(key { key: "KeyA" text: ")";
+  const std::string suffix = R"(" })";
+  const std::string limit =
+      std::string(kMaxLayoutTextBytes - std::string_view("한").size(), 'a') +
+      "한";
+  EXPECT_TRUE(KeymapError(prefix + limit + suffix).empty());
+  EXPECT_TRUE(Has(KeymapError(prefix + limit + "a" + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
+  EXPECT_TRUE(Has(KeymapError(prefix + std::string(20 * 1024, 'a') + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
+}
+
 TEST(LayoutTest, AutomatonInheritance) {
   const DataResolver resolver =
       [](DataKind kind, std::string_view id) -> std::optional<std::string> {

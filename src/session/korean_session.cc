@@ -3,6 +3,7 @@
 
 #include "session/korean_session.h"
 
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -11,7 +12,6 @@
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
-#include "hangul/user_layouts.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
@@ -53,14 +53,19 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
 KoreanSession::KoreanSession(KoreanLayout layout)
     : layout_(LoadLayout(layout)), engine_(layout_) {}
 
-void KoreanSession::SetInputMethod(KoreanLayout layout,
-                                   const hangul::Options& options,
-                                   std::string_view custom_layout_id) {
-  if (custom_layout_id_ != custom_layout_id) {
-    custom_layout_id_ = custom_layout_id;
-    custom_layout_ = hangul::FindUserLayout(custom_layout_id);
+void KoreanSession::PrepareLayouts() {
+  for (const auto layout :
+       {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
+        KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
+        KoreanLayout::kSebeolsikOld}) {
+    LoadLayout(layout);
   }
-  auto compiled = custom_layout_ ? custom_layout_ : LoadLayout(layout);
+}
+
+void KoreanSession::SetInputMethod(
+    KoreanLayout layout, const hangul::Options& options,
+    std::shared_ptr<const hangul::CompiledLayout> custom) {
+  auto compiled = custom ? std::move(custom) : LoadLayout(layout);
   if (compiled != layout_) {
     layout_ = std::move(compiled);
     engine_ = hangul::Engine(layout_);

@@ -33,6 +33,7 @@
 #ifndef MOZC_HANGUL_LAYOUT_H_
 #define MOZC_HANGUL_LAYOUT_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -51,6 +52,10 @@
 #include "hangul/layout.pb.h"
 
 namespace mozc::hangul {
+
+// Leave room in a 16 KiB Fcitx5 response for the preceding preedit and
+// metadata.
+inline constexpr size_t kMaxLayoutTextBytes = 8 * 1024;
 
 struct KeyOutput {
   Condition when;

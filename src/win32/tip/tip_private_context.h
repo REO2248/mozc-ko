@@ -204,6 +204,8 @@ class TipPrivateContext {
 
   void EnsureInitialized();
   bool RefreshKoreanConfig(const config::KoreanConfig& settings);
+  bool SetKoreanCustomLayout(
+      std::shared_ptr<const hangul::CompiledLayout> layout);
   void ApplyKoreanInputSettings();
   bool KoreanSuggestionSettingsCurrent() const;
   static bool ClearKoreanHistoryIfRequested();
