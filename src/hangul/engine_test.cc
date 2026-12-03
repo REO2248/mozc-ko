@@ -636,6 +636,74 @@ TEST(EngineTest, EveryConjoiningJamoOnBothOldHangulLayouts) {
   }
 }
 
+TEST(EngineTest, OldHangulRulesHaveAReachablePrefixAndSingleStrokeSuffix) {
+  const auto rules =
+      ParseAutomaton(*BuiltinText(DataKind::kAutomaton, "sebeolsik-old"));
+  ASSERT_TRUE(rules.ok()) << rules.status();
+  for (const std::string_view id : {"dubeolsik-old", "sebeolsik-old"}) {
+    const auto keys = JamoKeys(*Builtin(id));
+    for (const Combine& rule : rules->combine()) {
+      SCOPED_TRACE(absl::StrCat(id, " ", rule.a(), " + ", rule.b()));
+      const auto a = ParseJamoSpec(rule.a());
+      const auto b = ParseJamoSpec(rule.b());
+      ASSERT_TRUE(a.ok());
+      ASSERT_TRUE(b.ok());
+      EXPECT_TRUE(keys.contains({a->role, a->jamo}));
+      const auto suffix = keys.find({b->role, b->jamo});
+      ASSERT_NE(suffix, keys.end());
+      EXPECT_EQ(suffix->second.size(), 1u);
+    }
+  }
+}
+
+TEST(EngineTest, OldDubeolsikCommitsContinuousModernText) {
+  Engine e(Builtin("dubeolsik-old"));
+  std::string commit;
+  EXPECT_TRUE(Type(e, U"dkssudgktpdy~", &commit).empty());
+  EXPECT_EQ(commit, "안녕하세요");
+}
+
+TEST(EngineTest, OldHangulIntentionallyOverridesShiftedKeys) {
+  Engine two(Builtin("dubeolsik"));
+  Engine old_two(Builtin("dubeolsik-old"));
+  constexpr struct {
+    char32_t key;
+    std::string_view modern;
+    std::string_view old;
+  } kTwoSet[] = {{U'K', "ㅏ", "ᅟᆞ"},
+                 {U'S', "ㄴ", "ᅀᅠ"},
+                 {U'D', "ㅇ", "ᅌᅠ"},
+                 {U'G', "ㅎ", "ᅙᅠ"},
+                 {U'V', "ㅍ", "ᄫᅠ"}};
+  for (const auto& [key, modern, old] : kTwoSet) {
+    EXPECT_EQ(Press(two, key).preedit, modern) << U8(key);
+    EXPECT_EQ(Press(old_two, key).preedit, old) << U8(key);
+    two.Reset();
+    old_two.Reset();
+  }
+  Engine three(Builtin("sebeolsik-final"));
+  Engine old_three(Builtin("sebeolsik-old"));
+  constexpr struct {
+    char32_t key;
+    std::string_view modern;
+    std::string_view old;
+  } kThreeSet[] = {{U'?', "!", "ᅟᆞ"},
+                   {U'N', "-", "ᅀᅠ"},
+                   {U'J', "1", "ᅌᅠ"},
+                   {U'M', "\"", "ᅙᅠ"},
+                   {U':', "4", "ᄫᅠ"},
+                   {U'&', "“", "ᅟᅠᇫ"},
+                   {U'*', "”", "ᅟᅠᇰ"},
+                   {U'(', "'", "ᅟᅠᇹ"},
+                   {U')', "~", "ᅟᅠᇦ"},
+                   {U'>', ".", "ᅔᅠ"}};
+  for (const auto& [key, modern, old] : kThreeSet) {
+    EXPECT_EQ(Press(three, key).commit, modern) << U8(key);
+    EXPECT_EQ(Press(old_three, key).preedit, old) << U8(key);
+    old_three.Reset();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Random key sequences: no crash, valid UTF-8 / Unicode, bounded preedit, and
 // Backspace always gets back to empty.

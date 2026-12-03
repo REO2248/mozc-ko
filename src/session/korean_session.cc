@@ -196,8 +196,9 @@ KoreanSession::Output KoreanSession::SendCompositionKey(
       return {result};
     }
     case Kind::kEnter: {
+      const bool was_composing = engine_.IsComposing();
       auto result = engine_.Flush();
-      result.consumed = !result.commit.empty();
+      result.consumed = was_composing;
       return {result};
     }
     case Kind::kBackspace:

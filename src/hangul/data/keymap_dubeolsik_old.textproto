@@ -18,7 +18,7 @@ key { key: "Shift+Comma" jamo: "LU+1150" }
 key { key: "Shift+Period" jamo: "LU+1154" }
 key { key: "Shift+Backslash" jamo: "LU+1155" }
 
-# Araea and the four archaic consonants.
+# Intentional overrides of duplicate Shift jamo. See docs/old-hangul.md.
 key { key: "Shift+KeyK" jamo: "VU+119E" }
 key { key: "Shift+KeyS" jamo: "Cㅿ" }
 key { key: "Shift+KeyD" jamo: "Cㆁ" }
@@ -30,9 +30,9 @@ key { key: "Shift+BracketLeft" text: "〮" }
 key { key: "Shift+BracketRight" text: "〯" }
 key { key: "Shift+Backquote" text: "" }
 
-# Historical samples from the 15th-century Hunminjeongeum Eonhae preface.
-# Witness: https://atlas.mkhz.kr/archive/hunminjeongeum-eonhae/hmje_01_seomun
-# Tests transcribe only the historical text, with marks after each syllable.
+# Historical examples transcribed from the 1568 Worin Seokbo vol. 1 reprint
+# (public-domain source, folios 1a, 1b, 3b). See docs/old-hangul.md for each
+# witness and location. The fixture code is BSD-3-Clause.
 test { name: "나랏〮말〯ᄊᆞ미〮"
        keys: "s k f k t { a k f } T K a l { ~"
        expect: "–｜ᄂᅠ → –｜나 → –｜날 → 나｜라 → –｜랏 → –｜랏〮 → 랏〮｜ᄆᅠ → –｜마 → –｜말 → –｜말〯 → 말〯｜ᄊᅠ → –｜ᄊᆞ → –｜ᄊᆞᆷ → ᄊᆞ｜미 → –｜미〮 → 미〮｜–" }
@@ -64,3 +64,9 @@ test { name: "explicit fillers for a stand-alone old final"
 test { name: "boundary prevents liaison and inserts no character"
        keys: "w h D ~ d k ~"
        expect: "–｜ᄌᅠ → –｜조 → –｜조ᇰ → 조ᇰ｜– → –｜ᄋᅠ → –｜아 → 아｜–" }
+test { name: "explicit medial filler cannot join an initial and a final on commit"
+       keys: "r ] r ~ BS"
+       expect: "–｜ᄀᅠ → –｜ᄀᅠ → –｜ᄀᅠᆨ → ᄀᅠᅟᅠᆨ｜– → –｜–｜pass" }
+test { name: "no tone or committed output for only fillers"
+       keys: "[ { ~ ] ~ [ ] ~ [ [ BS BS"
+       expect: "–｜ᅟᅠ → –｜ᅟᅠ｜pass → –｜– → –｜ᅟᅠ → –｜– → –｜ᅟᅠ → –｜ᅟᅠ → –｜– → –｜ᅟᅠ → –｜ᅟᅠ → –｜– → –｜–｜pass" }

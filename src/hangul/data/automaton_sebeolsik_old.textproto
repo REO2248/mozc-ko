@@ -19,7 +19,7 @@ test { name: "fixed ㆁ stays in its final slot before a vowel"
 # https://www.unicode.org/charts/PDF/U1100.pdf
 # https://www.unicode.org/charts/PDF/UA960.pdf
 # https://www.unicode.org/charts/PDF/UD7B0.pdf
-# Unicode data notice: ../../ko_rewriter/data/LICENSE.unicode
+# UCD 15.0.0 © 2022 Unicode, Inc. (Unicode-3.0; see LICENSE.unicode).
 # Each rule replaces a slot with one encoded jamo. The left operand can
 # be the result of earlier strokes, e.g. ㅂ+ㅅ → ᄡ, ᄡ+ㄱ → ᄢ.
 
@@ -39,15 +39,10 @@ combine { a: "LU+1107" b: "LU+1100" result: "LU+111E" }  # ᄇ + ᄀ → ᄞ
 combine { a: "LU+1107" b: "LU+1102" result: "LU+111F" }  # ᄇ + ᄂ → ᄟ
 combine { a: "LU+1107" b: "LU+1103" result: "LU+1120" }  # ᄇ + ᄃ → ᄠ
 combine { a: "LU+1107" b: "LU+1109" result: "LU+1121" }  # ᄇ + ᄉ → ᄡ
-combine { a: "LU+1107" b: "LU+112D" result: "LU+1122" }  # ᄇ + ᄭ → ᄢ
 combine { a: "LU+1121" b: "LU+1100" result: "LU+1122" }  # ᄡ + ᄀ → ᄢ
-combine { a: "LU+1107" b: "LU+112F" result: "LU+1123" }  # ᄇ + ᄯ → ᄣ
 combine { a: "LU+1121" b: "LU+1103" result: "LU+1123" }  # ᄡ + ᄃ → ᄣ
-combine { a: "LU+1107" b: "LU+1132" result: "LU+1124" }  # ᄇ + ᄲ → ᄤ
 combine { a: "LU+1121" b: "LU+1107" result: "LU+1124" }  # ᄡ + ᄇ → ᄤ
-combine { a: "LU+1107" b: "LU+110A" result: "LU+1125" }  # ᄇ + ᄊ → ᄥ
 combine { a: "LU+1121" b: "LU+1109" result: "LU+1125" }  # ᄡ + ᄉ → ᄥ
-combine { a: "LU+1107" b: "LU+1136" result: "LU+1126" }  # ᄇ + ᄶ → ᄦ
 combine { a: "LU+1121" b: "LU+110C" result: "LU+1126" }  # ᄡ + ᄌ → ᄦ
 combine { a: "LU+1107" b: "LU+110C" result: "LU+1127" }  # ᄇ + ᄌ → ᄧ
 combine { a: "LU+1107" b: "LU+110E" result: "LU+1128" }  # ᄇ + ᄎ → ᄨ
@@ -62,9 +57,7 @@ combine { a: "LU+1109" b: "LU+1103" result: "LU+112F" }  # ᄉ + ᄃ → ᄯ
 combine { a: "LU+1109" b: "LU+1105" result: "LU+1130" }  # ᄉ + ᄅ → ᄰ
 combine { a: "LU+1109" b: "LU+1106" result: "LU+1131" }  # ᄉ + ᄆ → ᄱ
 combine { a: "LU+1109" b: "LU+1107" result: "LU+1132" }  # ᄉ + ᄇ → ᄲ
-combine { a: "LU+1109" b: "LU+111E" result: "LU+1133" }  # ᄉ + ᄞ → ᄳ
 combine { a: "LU+1132" b: "LU+1100" result: "LU+1133" }  # ᄲ + ᄀ → ᄳ
-combine { a: "LU+1109" b: "LU+110A" result: "LU+1134" }  # ᄉ + ᄊ → ᄴ
 combine { a: "LU+110A" b: "LU+1109" result: "LU+1134" }  # ᄊ + ᄉ → ᄴ
 combine { a: "LU+1109" b: "LU+110B" result: "LU+1135" }  # ᄉ + ᄋ → ᄵ
 combine { a: "LU+1109" b: "LU+110C" result: "LU+1136" }  # ᄉ + ᄌ → ᄶ
@@ -104,14 +97,11 @@ combine { a: "LU+1103" b: "LU+1107" result: "LU+A961" }  # ᄃ + ᄇ → ꥡ
 combine { a: "LU+1103" b: "LU+1109" result: "LU+A962" }  # ᄃ + ᄉ → ꥢ
 combine { a: "LU+1103" b: "LU+110C" result: "LU+A963" }  # ᄃ + ᄌ → ꥣ
 combine { a: "LU+1105" b: "LU+1100" result: "LU+A964" }  # ᄅ + ᄀ → ꥤ
-combine { a: "LU+1105" b: "LU+1101" result: "LU+A965" }  # ᄅ + ᄁ → ꥥ
 combine { a: "LU+A964" b: "LU+1100" result: "LU+A965" }  # ꥤ + ᄀ → ꥥ
 combine { a: "LU+1105" b: "LU+1103" result: "LU+A966" }  # ᄅ + ᄃ → ꥦ
-combine { a: "LU+1105" b: "LU+1104" result: "LU+A967" }  # ᄅ + ᄄ → ꥧ
 combine { a: "LU+A966" b: "LU+1103" result: "LU+A967" }  # ꥦ + ᄃ → ꥧ
 combine { a: "LU+1105" b: "LU+1106" result: "LU+A968" }  # ᄅ + ᄆ → ꥨ
 combine { a: "LU+1105" b: "LU+1107" result: "LU+A969" }  # ᄅ + ᄇ → ꥩ
-combine { a: "LU+1105" b: "LU+1108" result: "LU+A96A" }  # ᄅ + ᄈ → ꥪ
 combine { a: "LU+A969" b: "LU+1107" result: "LU+A96A" }  # ꥩ + ᄇ → ꥪ
 combine { a: "LU+1105" b: "LU+112B" result: "LU+A96B" }  # ᄅ + ᄫ → ꥫ
 combine { a: "LU+A969" b: "LU+110B" result: "LU+A96B" }  # ꥩ + ᄋ → ꥫ
@@ -121,11 +111,9 @@ combine { a: "LU+1105" b: "LU+110F" result: "LU+A96E" }  # ᄅ + ᄏ → ꥮ
 combine { a: "LU+1106" b: "LU+1100" result: "LU+A96F" }  # ᄆ + ᄀ → ꥯ
 combine { a: "LU+1106" b: "LU+1103" result: "LU+A970" }  # ᄆ + ᄃ → ꥰ
 combine { a: "LU+1106" b: "LU+1109" result: "LU+A971" }  # ᄆ + ᄉ → ꥱ
-combine { a: "LU+1107" b: "LU+1139" result: "LU+A972" }  # ᄇ + ᄹ → ꥲ
 combine { a: "LU+1121" b: "LU+1110" result: "LU+A972" }  # ᄡ + ᄐ → ꥲ
 combine { a: "LU+1107" b: "LU+110F" result: "LU+A973" }  # ᄇ + ᄏ → ꥳ
 combine { a: "LU+1107" b: "LU+1112" result: "LU+A974" }  # ᄇ + ᄒ → ꥴ
-combine { a: "LU+1109" b: "LU+1132" result: "LU+A975" }  # ᄉ + ᄲ → ꥵ
 combine { a: "LU+110A" b: "LU+1107" result: "LU+A975" }  # ᄊ + ᄇ → ꥵ
 combine { a: "LU+110B" b: "LU+1105" result: "LU+A976" }  # ᄋ + ᄅ → ꥶ
 combine { a: "LU+110B" b: "LU+1112" result: "LU+A977" }  # ᄋ + ᄒ → ꥷ
@@ -157,7 +145,6 @@ combine { a: "VU+116D" b: "VU+1169" result: "VU+1187" }  # ᅭ + ᅩ → ᆇ
 combine { a: "VU+116D" b: "VU+1175" result: "VU+1188" }  # ᅭ + ᅵ → ᆈ
 combine { a: "VU+116E" b: "VU+1161" result: "VU+1189" }  # ᅮ + ᅡ → ᆉ
 combine { a: "VU+116E" b: "VU+1162" result: "VU+118A" }  # ᅮ + ᅢ → ᆊ
-combine { a: "VU+116E" b: "VU+117C" result: "VU+118B" }  # ᅮ + ᅼ → ᆋ
 combine { a: "VU+116F" b: "VU+1173" result: "VU+118B" }  # ᅯ + ᅳ → ᆋ
 combine { a: "VU+116E" b: "VU+1168" result: "VU+118C" }  # ᅮ + ᅨ → ᆌ
 combine { a: "VU+116E" b: "VU+116E" result: "VU+118D" when: "!repeat && !last_repeat" }  # ᅮ + ᅮ → ᆍ
@@ -170,7 +157,6 @@ combine { a: "VU+1172" b: "VU+116E" result: "VU+1193" }  # ᅲ + ᅮ → ᆓ
 combine { a: "VU+1172" b: "VU+1175" result: "VU+1194" }  # ᅲ + ᅵ → ᆔ
 combine { a: "VU+1173" b: "VU+116E" result: "VU+1195" }  # ᅳ + ᅮ → ᆕ
 combine { a: "VU+1173" b: "VU+1173" result: "VU+1196" when: "!repeat && !last_repeat" }  # ᅳ + ᅳ → ᆖ
-combine { a: "VU+1173" b: "VU+119B" result: "VU+1197" }  # ᅳ + ᆛ → ᆗ
 combine { a: "VU+1174" b: "VU+116E" result: "VU+1197" }  # ᅴ + ᅮ → ᆗ
 combine { a: "VU+1175" b: "VU+1161" result: "VU+1198" }  # ᅵ + ᅡ → ᆘ
 combine { a: "VU+1175" b: "VU+1163" result: "VU+1199" }  # ᅵ + ᅣ → ᆙ
@@ -188,13 +174,11 @@ combine { a: "VU+1167" b: "VU+1163" result: "VU+11A5" }  # ᅧ + ᅣ → ᆥ
 combine { a: "VU+1169" b: "VU+1163" result: "VU+11A6" }  # ᅩ + ᅣ → ᆦ
 combine { a: "VU+1169" b: "VU+1164" result: "VU+11A7" }  # ᅩ + ᅤ → ᆧ
 combine { a: "VU+1169" b: "VU+1167" result: "VU+D7B0" }  # ᅩ + ᅧ → ힰ
-combine { a: "VU+1169" b: "VU+116C" result: "VU+D7B1" }  # ᅩ + ᅬ → ힱ
 combine { a: "VU+1182" b: "VU+1175" result: "VU+D7B1" }  # ᆂ + ᅵ → ힱ
 combine { a: "VU+116D" b: "VU+1161" result: "VU+D7B2" }  # ᅭ + ᅡ → ힲ
 combine { a: "VU+116D" b: "VU+1162" result: "VU+D7B3" }  # ᅭ + ᅢ → ힳ
 combine { a: "VU+116D" b: "VU+1165" result: "VU+D7B4" }  # ᅭ + ᅥ → ힴ
 combine { a: "VU+116E" b: "VU+1167" result: "VU+D7B5" }  # ᅮ + ᅧ → ힵ
-combine { a: "VU+116E" b: "VU+D7C4" result: "VU+D7B6" }  # ᅮ + ퟄ → ힶ
 combine { a: "VU+1171" b: "VU+1175" result: "VU+D7B6" }  # ᅱ + ᅵ → ힶ
 combine { a: "VU+1172" b: "VU+1162" result: "VU+D7B7" }  # ᅲ + ᅢ → ힷ
 combine { a: "VU+1172" b: "VU+1169" result: "VU+D7B8" }  # ᅲ + ᅩ → ힸ
@@ -202,12 +186,10 @@ combine { a: "VU+1173" b: "VU+1161" result: "VU+D7B9" }  # ᅳ + ᅡ → ힹ
 combine { a: "VU+1173" b: "VU+1165" result: "VU+D7BA" }  # ᅳ + ᅥ → ힺ
 combine { a: "VU+1173" b: "VU+1166" result: "VU+D7BB" }  # ᅳ + ᅦ → ힻ
 combine { a: "VU+1173" b: "VU+1169" result: "VU+D7BC" }  # ᅳ + ᅩ → ힼ
-combine { a: "VU+1175" b: "VU+1178" result: "VU+D7BD" }  # ᅵ + ᅸ → ힽ
 combine { a: "VU+1199" b: "VU+1169" result: "VU+D7BD" }  # ᆙ + ᅩ → ힽ
 combine { a: "VU+1175" b: "VU+1164" result: "VU+D7BE" }  # ᅵ + ᅤ → ힾ
 combine { a: "VU+1175" b: "VU+1167" result: "VU+D7BF" }  # ᅵ + ᅧ → ힿ
 combine { a: "VU+1175" b: "VU+1168" result: "VU+D7C0" }  # ᅵ + ᅨ → ퟀ
-combine { a: "VU+1175" b: "VU+116C" result: "VU+D7C1" }  # ᅵ + ᅬ → ퟁ
 combine { a: "VU+119A" b: "VU+1175" result: "VU+D7C1" }  # ᆚ + ᅵ → ퟁ
 combine { a: "VU+1175" b: "VU+116D" result: "VU+D7C2" }  # ᅵ + ᅭ → ퟂ
 combine { a: "VU+1175" b: "VU+1172" result: "VU+D7C3" }  # ᅵ + ᅲ → ퟃ
@@ -217,7 +199,6 @@ combine { a: "VU+119E" b: "VU+1166" result: "VU+D7C6" }  # ᆞ + ᅦ → ퟆ
 
 # Finals in result code point order.
 combine { a: "TU+11A8" b: "TU+11AF" result: "TU+11C3" }  # ᆨ + ᆯ → ᇃ
-combine { a: "TU+11A8" b: "TU+11E7" result: "TU+11C4" }  # ᆨ + ᇧ → ᇄ
 combine { a: "TU+11AA" b: "TU+11A8" result: "TU+11C4" }  # ᆪ + ᆨ → ᇄ
 combine { a: "TU+11AB" b: "TU+11A8" result: "TU+11C5" }  # ᆫ + ᆨ → ᇅ
 combine { a: "TU+11AB" b: "TU+11AE" result: "TU+11C6" }  # ᆫ + ᆮ → ᇆ
@@ -226,19 +207,14 @@ combine { a: "TU+11AB" b: "TU+11EB" result: "TU+11C8" }  # ᆫ + ᇫ → ᇈ
 combine { a: "TU+11AB" b: "TU+11C0" result: "TU+11C9" }  # ᆫ + ᇀ → ᇉ
 combine { a: "TU+11AE" b: "TU+11A8" result: "TU+11CA" }  # ᆮ + ᆨ → ᇊ
 combine { a: "TU+11AE" b: "TU+11AF" result: "TU+11CB" }  # ᆮ + ᆯ → ᇋ
-combine { a: "TU+11AF" b: "TU+11AA" result: "TU+11CC" }  # ᆯ + ᆪ → ᇌ
 combine { a: "TU+11B0" b: "TU+11BA" result: "TU+11CC" }  # ᆰ + ᆺ → ᇌ
 combine { a: "TU+11AF" b: "TU+11AB" result: "TU+11CD" }  # ᆯ + ᆫ → ᇍ
 combine { a: "TU+11AF" b: "TU+11AE" result: "TU+11CE" }  # ᆯ + ᆮ → ᇎ
 combine { a: "TU+11CE" b: "TU+11C2" result: "TU+11CF" }  # ᇎ + ᇂ → ᇏ
 combine { a: "TU+11AF" b: "TU+11AF" result: "TU+11D0" when: "!repeat && !last_repeat" }  # ᆯ + ᆯ → ᇐ
-combine { a: "TU+11AF" b: "TU+11DA" result: "TU+11D1" }  # ᆯ + ᇚ → ᇑ
 combine { a: "TU+11B1" b: "TU+11A8" result: "TU+11D1" }  # ᆱ + ᆨ → ᇑ
-combine { a: "TU+11AF" b: "TU+11DD" result: "TU+11D2" }  # ᆯ + ᇝ → ᇒ
 combine { a: "TU+11B1" b: "TU+11BA" result: "TU+11D2" }  # ᆱ + ᆺ → ᇒ
-combine { a: "TU+11AF" b: "TU+11B9" result: "TU+11D3" }  # ᆯ + ᆹ → ᇓ
 combine { a: "TU+11B2" b: "TU+11BA" result: "TU+11D3" }  # ᆲ + ᆺ → ᇓ
-combine { a: "TU+11AF" b: "TU+11E5" result: "TU+11D4" }  # ᆯ + ᇥ → ᇔ
 combine { a: "TU+11B2" b: "TU+11C2" result: "TU+11D4" }  # ᆲ + ᇂ → ᇔ
 combine { a: "TU+11AF" b: "TU+11E6" result: "TU+11D5" }  # ᆯ + ᇦ → ᇕ
 combine { a: "TU+11B2" b: "TU+11BC" result: "TU+11D5" }  # ᆲ + ᆼ → ᇕ
@@ -287,52 +263,39 @@ combine { a: "TU+11AB" b: "TU+11AB" result: "TU+11FF" when: "!repeat && !last_re
 combine { a: "TU+11AB" b: "TU+11AF" result: "TU+D7CB" }  # ᆫ + ᆯ → ퟋ
 combine { a: "TU+11AB" b: "TU+11BE" result: "TU+D7CC" }  # ᆫ + ᆾ → ퟌ
 combine { a: "TU+11AE" b: "TU+11AE" result: "TU+D7CD" when: "!repeat && !last_repeat" }  # ᆮ + ᆮ → ퟍ
-combine { a: "TU+11AE" b: "TU+D7CF" result: "TU+D7CE" }  # ᆮ + ퟏ → ퟎ
 combine { a: "TU+D7CD" b: "TU+11B8" result: "TU+D7CE" }  # ퟍ + ᆸ → ퟎ
 combine { a: "TU+11AE" b: "TU+11B8" result: "TU+D7CF" }  # ᆮ + ᆸ → ퟏ
 combine { a: "TU+11AE" b: "TU+11BA" result: "TU+D7D0" }  # ᆮ + ᆺ → ퟐ
-combine { a: "TU+11AE" b: "TU+11E7" result: "TU+D7D1" }  # ᆮ + ᇧ → ퟑ
 combine { a: "TU+D7D0" b: "TU+11A8" result: "TU+D7D1" }  # ퟐ + ᆨ → ퟑ
 combine { a: "TU+11AE" b: "TU+11BD" result: "TU+D7D2" }  # ᆮ + ᆽ → ퟒ
 combine { a: "TU+11AE" b: "TU+11BE" result: "TU+D7D3" }  # ᆮ + ᆾ → ퟓ
 combine { a: "TU+11AE" b: "TU+11C0" result: "TU+D7D4" }  # ᆮ + ᇀ → ퟔ
 combine { a: "TU+11AF" b: "TU+11A9" result: "TU+D7D5" }  # ᆯ + ᆩ → ퟕ
 combine { a: "TU+11B0" b: "TU+11A8" result: "TU+D7D5" }  # ᆰ + ᆨ → ퟕ
-combine { a: "TU+11AF" b: "TU+11FE" result: "TU+D7D6" }  # ᆯ + ᇾ → ퟖ
 combine { a: "TU+11B0" b: "TU+11C2" result: "TU+D7D6" }  # ᆰ + ᇂ → ퟖ
-combine { a: "TU+11AF" b: "TU+11D8" result: "TU+D7D7" }  # ᆯ + ᇘ → ퟗ
 combine { a: "TU+11D0" b: "TU+11BF" result: "TU+D7D7" }  # ᇐ + ᆿ → ퟗ
-combine { a: "TU+11AF" b: "TU+11E1" result: "TU+D7D8" }  # ᆯ + ᇡ → ퟘ
 combine { a: "TU+11B1" b: "TU+11C2" result: "TU+D7D8" }  # ᆱ + ᇂ → ퟘ
-combine { a: "TU+11AF" b: "TU+D7E3" result: "TU+D7D9" }  # ᆯ + ퟣ → ퟙ
 combine { a: "TU+11B2" b: "TU+11AE" result: "TU+D7D9" }  # ᆲ + ᆮ → ퟙ
-combine { a: "TU+11AF" b: "TU+11E4" result: "TU+D7DA" }  # ᆯ + ᇤ → ퟚ
 combine { a: "TU+11B2" b: "TU+11C1" result: "TU+D7DA" }  # ᆲ + ᇁ → ퟚ
 combine { a: "TU+11AF" b: "TU+11F0" result: "TU+D7DB" }  # ᆯ + ᇰ → ퟛ
 combine { a: "TU+11D9" b: "TU+11C2" result: "TU+D7DC" }  # ᇙ + ᇂ → ퟜ
 combine { a: "TU+11AF" b: "TU+11BC" result: "TU+D7DD" }  # ᆯ + ᆼ → ퟝ
 combine { a: "TU+11B7" b: "TU+11AB" result: "TU+D7DE" }  # ᆷ + ᆫ → ퟞ
-combine { a: "TU+11B7" b: "TU+11FF" result: "TU+D7DF" }  # ᆷ + ᇿ → ퟟ
 combine { a: "TU+D7DE" b: "TU+11AB" result: "TU+D7DF" }  # ퟞ + ᆫ → ퟟ
 combine { a: "TU+11B7" b: "TU+11B7" result: "TU+D7E0" when: "!repeat && !last_repeat" }  # ᆷ + ᆷ → ퟠ
-combine { a: "TU+11B7" b: "TU+11B9" result: "TU+D7E1" }  # ᆷ + ᆹ → ퟡ
 combine { a: "TU+11DC" b: "TU+11BA" result: "TU+D7E1" }  # ᇜ + ᆺ → ퟡ
 combine { a: "TU+11B7" b: "TU+11BD" result: "TU+D7E2" }  # ᆷ + ᆽ → ퟢ
 combine { a: "TU+11B8" b: "TU+11AE" result: "TU+D7E3" }  # ᆸ + ᆮ → ퟣ
-combine { a: "TU+11B8" b: "TU+11B5" result: "TU+D7E4" }  # ᆸ + ᆵ → ퟤ
 combine { a: "TU+11E3" b: "TU+11C1" result: "TU+D7E4" }  # ᇣ + ᇁ → ퟤ
 combine { a: "TU+11B8" b: "TU+11B7" result: "TU+D7E5" }  # ᆸ + ᆷ → ퟥ
 combine { a: "TU+11B8" b: "TU+11B8" result: "TU+D7E6" when: "!repeat && !last_repeat" }  # ᆸ + ᆸ → ퟦ
-combine { a: "TU+11B8" b: "TU+11E8" result: "TU+D7E7" }  # ᆸ + ᇨ → ퟧ
 combine { a: "TU+11B9" b: "TU+11AE" result: "TU+D7E7" }  # ᆹ + ᆮ → ퟧ
 combine { a: "TU+11B8" b: "TU+11BD" result: "TU+D7E8" }  # ᆸ + ᆽ → ퟨ
 combine { a: "TU+11B8" b: "TU+11BE" result: "TU+D7E9" }  # ᆸ + ᆾ → ퟩ
 combine { a: "TU+11BA" b: "TU+11B7" result: "TU+D7EA" }  # ᆺ + ᆷ → ퟪ
 combine { a: "TU+11BA" b: "TU+11E6" result: "TU+D7EB" }  # ᆺ + ᇦ → ퟫ
 combine { a: "TU+11EA" b: "TU+11BC" result: "TU+D7EB" }  # ᇪ + ᆼ → ퟫ
-combine { a: "TU+11BA" b: "TU+11E7" result: "TU+D7EC" }  # ᆺ + ᇧ → ퟬ
 combine { a: "TU+11BB" b: "TU+11A8" result: "TU+D7EC" }  # ᆻ + ᆨ → ퟬ
-combine { a: "TU+11BA" b: "TU+11E8" result: "TU+D7ED" }  # ᆺ + ᇨ → ퟭ
 combine { a: "TU+11BB" b: "TU+11AE" result: "TU+D7ED" }  # ᆻ + ᆮ → ퟭ
 combine { a: "TU+11BA" b: "TU+11EB" result: "TU+D7EE" }  # ᆺ + ᇫ → ퟮ
 combine { a: "TU+11BA" b: "TU+11BD" result: "TU+D7EF" }  # ᆺ + ᆽ → ퟯ
@@ -345,7 +308,6 @@ combine { a: "TU+D7F3" b: "TU+11BC" result: "TU+D7F4" }  # ퟳ + ᆼ → ퟴ
 combine { a: "TU+11F0" b: "TU+11B7" result: "TU+D7F5" }  # ᇰ + ᆷ → ퟵ
 combine { a: "TU+11F0" b: "TU+11C2" result: "TU+D7F6" }  # ᇰ + ᇂ → ퟶ
 combine { a: "TU+11BD" b: "TU+11B8" result: "TU+D7F7" }  # ᆽ + ᆸ → ퟷ
-combine { a: "TU+11BD" b: "TU+D7E6" result: "TU+D7F8" }  # ᆽ + ퟦ → ퟸ
 combine { a: "TU+D7F7" b: "TU+11B8" result: "TU+D7F8" }  # ퟷ + ᆸ → ퟸ
 combine { a: "TU+11BD" b: "TU+11BD" result: "TU+D7F9" when: "!repeat && !last_repeat" }  # ᆽ + ᆽ → ퟹ
 combine { a: "TU+11C1" b: "TU+11BA" result: "TU+D7FA" }  # ᇁ + ᆺ → ퟺ

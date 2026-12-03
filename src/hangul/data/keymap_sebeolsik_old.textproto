@@ -18,7 +18,8 @@ key { key: "Shift+Comma" jamo: "LU+1150" }
 key { key: "Shift+Period" jamo: "LU+1154" }
 key { key: "Shift+Backslash" jamo: "LU+1155" }
 
-# Araea and the four archaic consonants.
+# Araea and the four archaic consonants intentionally replace symbols or
+# digits, keeping the initial, medial and final keys in their usual groups.
 key { key: "Shift+Slash" jamo: "VU+119E" }
 key { key: "Shift+KeyN" jamo: "LU+1140" }
 key { key: "Shift+KeyJ" jamo: "LU+114C" }
@@ -34,9 +35,9 @@ key { key: "Shift+BracketLeft" text: "〮" }
 key { key: "Shift+BracketRight" text: "〯" }
 key { key: "Shift+Backquote" text: "" }
 
-# Historical samples from the 15th-century Hunminjeongeum Eonhae preface.
-# Witness: https://atlas.mkhz.kr/archive/hunminjeongeum-eonhae/hmje_01_seomun
-# Tests transcribe only the historical text, with marks after each syllable.
+# Historical examples transcribed from the 1568 Worin Seokbo vol. 1 reprint
+# (public-domain source, folios 1a, 1b, 3b). See docs/old-hangul.md for each
+# witness and location. The fixture code is BSD-3-Clause.
 test { name: "나랏〮말〯ᄊᆞ미〮"
        keys: "h f y f q { i f w } n n ? i d { ~"
        expect: "–｜ᄂᅠ → –｜나 → 나｜ᄅᅠ → –｜라 → –｜랏 → –｜랏〮 → 랏〮｜ᄆᅠ → –｜마 → –｜말 → –｜말〯 → 말〯｜ᄉᅠ → –｜ᄊᅠ → –｜ᄊᆞ → ᄊᆞ｜ᄆᅠ → –｜미 → –｜미〮 → 미〮｜–" }
@@ -68,3 +69,13 @@ test { name: "Extended-A L, Extended-B V and T in one syllable"
 test { name: "single tone key with no pending syllable passes through"
        keys: "{"
        expect: "–｜–｜pass" }
+test { name: "separate incomplete L+T at explicit and implicit commit"
+       keys: "k x ~ k ] x k ~"
+       expect: "–｜ᄀᅠ → –｜ᄀᅠᆨ → ᄀᅠᅟᅠᆨ｜– → –｜ᄀᅠ → –｜ᄀᅠ → –｜ᄀᅠᆨ → ᄀᅠᅟᅠᆨ｜ᄀᅠ → ᄀᅠ｜–" }
+test { name: "FILL retains incomplete L+T in preedit and can complete it"
+       options { order: FILL }
+       keys: "k x { f BS f { ~"
+       expect: "–｜ᄀᅠ → –｜ᄀᅠᆨ → –｜ᄀᅠᆨ｜pass → –｜각 → –｜ᄀᅠᆨ → –｜각 → –｜각〮 → 각〮｜–" }
+test { name: "tone requires a syllable and accepts a medial plus final"
+       keys: "[ { ~ ; { ~ ? { w } ~"
+       expect: "–｜ᅟᅠ → –｜ᅟᅠ｜pass → –｜– → –｜ᄇᅠ → –｜ᄇᅠ｜pass → ᄇᅠ｜– → –｜ᅟᆞ → –｜ᅟᆞ｜pass → –｜ᅟᆞᆯ → –｜ᅟᆞᆯ〯 → ᅟᆞᆯ〯｜–" }
