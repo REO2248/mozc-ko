@@ -56,7 +56,8 @@ try {
     $test = Join-Path $Bin 'win32/tip/korean_tsf_test.exe'
     $env:RUNFILES_MANIFEST_FILE = Join-Path $Bin 'win32/tip/korean_tsf_test.exe.runfiles_manifest'
     $env:TEST_SRCDIR = Join-Path $Bin 'win32/tip/korean_tsf_test.exe.runfiles'
-    $env:MOZC_KO_TSF_TEST_RENDERER_PATH = Resolve-Product 'renderer/win32/win32_renderer_main.exe'
+    $renderer = Get-Item -LiteralPath (Resolve-Product 'renderer/win32/win32_renderer_main.exe')
+    $env:MOZC_KO_TSF_TEST_RENDERER_PATH = ($renderer.ResolveLinkTarget($true) ?? $renderer).FullName
     $env:MOZC_KO_PERF_TIP = Resolve-Product 'win32/tip/mozc_tip64.dll'
     $serverPath = Resolve-Product 'server/mozc_server_win.exe'
     $env:MOZC_KO_PERF_AFFINITY = $affinity.ToInt64().ToString()
