@@ -132,10 +132,10 @@ try {
                     # at most --local_resources=memory=4096, so 8 GiB leaves room
                     # for the next build plus the rest of the desktop.
                     $ramNeeded = 8GB
-                    # A cold //:package build can add about 15 GiB to its output
-                    # base. Reserve the shared cache plus one build at the floor,
-                    # then 12 GiB for every build that is already running.
-                    $diskNeeded = 30GB + $active * 12GB
+                    # With --remote_download_toplevel a warm //:package base stays
+                    # near 1-2 GiB. Keep the 20 GiB floor and 4 GiB for each build
+                    # that is already running (linkers and runfiles trees peak).
+                    $diskNeeded = 20GB + $active * 4GB
                     $lowDisk = @($volumes | Where-Object { $_.AvailableFreeSpace -lt $diskNeeded })
                     if ($freeRam -ge $ramNeeded -and !$lowDisk) {
                         foreach ($path in $available) {
