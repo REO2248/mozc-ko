@@ -46,6 +46,7 @@ class KoreanSession {
       kKeyUp,
       kToggle,
       kHanja,
+      kRespace,
       kRepair,
       kToggleNoSpace,
       kHostShortcut,
@@ -176,6 +177,10 @@ class KoreanSession {
                              const hanja::History* current = nullptr) const;
   void CancelHanja() { conversion_.reset(); }
   bool HasHanja() const { return conversion_.has_value(); }
+  bool HasSpacingCandidates() const {
+    return conversion_ && conversion_->spacing;
+  }
+  bool StartSpacingReconversion(std::string_view original);
   bool HasSuggestions() const { return suggestions_.has_value(); }
   bool SuggestionArmed() const { return suggestions_ && suggestions_->armed; }
   bool SuggestionIsRepair() const {
@@ -213,6 +218,7 @@ class KoreanSession {
     bool per_character = false;
     bool learn = false;
     bool managed_history = false;
+    bool spacing = false;
     std::vector<HanjaSpan> spans;
     std::vector<size_t> ambiguous_syllables;
     // A value equal to spans.size() identifies whole-word conversion.

@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/embedded_file.h"
@@ -91,6 +94,64 @@ struct Syllable {
   Gap gap_before;
 };
 
+struct RankedSpacing {
+  int score = 0;
+  std::vector<size_t> offsets;
+};
+
+void RankRun(std::span<const Syllable> run, std::span<const Scores> emission,
+             const Transitions& transitions,
+             std::vector<RankedSpacing>& ranked) {
+  constexpr size_t kPaths = 3;  // Allow one path identical to the input.
+  struct Path {
+    int score;
+    std::bitset<kMaxCompositionSyllables> spaces;
+  };
+  const auto keep_best = [](auto& paths) {
+    std::stable_sort(
+        paths.begin(), paths.end(),
+        [](const auto& a, const auto& b) { return a.score > b.score; });
+    if (paths.size() > kPaths) paths.resize(kPaths);
+  };
+  std::array<std::vector<Path>, 2> previous;
+  previous[0].push_back({0, {}});
+  for (size_t i = 0; i < emission.size(); ++i) {
+    std::array<std::vector<Path>, 2> next;
+    for (int label : {0, 1}) {
+      if (emission[i][label] == kImpossible) continue;
+      for (int before : {0, 1}) {
+        for (auto path : previous[before]) {
+          path.score += emission[i][label];
+          if (i > 0) path.score += transitions[before][label];
+          path.spaces.set(i, label == 1);
+          next[label].push_back(path);
+        }
+      }
+      keep_best(next[label]);
+    }
+    previous = std::move(next);
+  }
+  auto& paths = previous[0];
+  paths.insert(paths.end(), previous[1].begin(), previous[1].end());
+  keep_best(paths);
+  std::vector<RankedSpacing> combined;
+  for (const auto& prefix : ranked) {
+    for (const auto& path : paths) {
+      auto candidate = prefix;
+      candidate.score += path.score;
+      for (size_t i = 0; i < emission.size(); ++i) {
+        const auto& next = run[i + 1];
+        if (path.spaces.test(i) && next.gap_before != Gap::kSpace) {
+          candidate.offsets.push_back(next.byte_offset);
+        }
+      }
+      combined.push_back(std::move(candidate));
+    }
+  }
+  keep_best(combined);
+  ranked = std::move(combined);
+}
+
 Scores ScoreSuffix(Scores emission, Scores suffix,
                    const Transitions& transitions) {
   const int join = emission[0] + suffix[0];
@@ -100,7 +161,8 @@ Scores ScoreSuffix(Scores emission, Scores suffix,
 }
 
 void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
-               std::vector<Boundary>& result) {
+               std::vector<Boundary>& result,
+               std::vector<RankedSpacing>* ranked) {
   if (run.size() < 2) {
     return;
   }
@@ -122,6 +184,11 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
         (gap == Gap::kSpace || gap == Gap::kInsert) ? kImpossible : 0,
         gap == Gap::kJoin ? kImpossible
                           : SpaceScore(model, chars.data() + i + 4, bias)};
+  }
+
+  if (ranked) {
+    RankRun(run, std::span(emission).first(gap_count), transitions, *ranked);
+    return;
   }
 
   if (mode == SpacingMode::kPreview) {
@@ -217,10 +284,9 @@ bool ValidOptions(std::string_view text, const SpacingOptions& options) {
   return true;
 }
 
-}  // namespace
-
-std::optional<std::vector<Boundary>> SuggestBoundaries(
-    std::string_view text, const SpacingOptions& options) {
+std::optional<std::vector<Boundary>> ScoreBoundaries(
+    std::string_view text, const SpacingOptions& options,
+    std::vector<RankedSpacing>* ranked) {
   if (text.size() > kMaxInputBytes ||
       options.max_syllables > kMaxCompositionSyllables ||
       !ValidOptions(text, options)) {
@@ -279,7 +345,7 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
     const bool inner_gap = i > 0 && previous_hangul && is_hangul &&
                            !is_protected && !protected_chars.test(i - 1);
     if (is_protected) {
-      DecodeRun(std::span(run).first(run_size), options.mode, result);
+      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
       run_size = 0;
       space_before = false;
     } else if (is_hangul) {
@@ -294,7 +360,7 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
     } else if (c == U' ') {
       space_before = true;
     } else {
-      DecodeRun(std::span(run).first(run_size), options.mode, result);
+      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
       run_size = 0;
       space_before = false;
     }
@@ -305,7 +371,56 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
     previous_hangul = is_hangul;
     offset += Utf8Length(c);
   }
-  DecodeRun(std::span(run).first(run_size), options.mode, result);
+  DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
+  return result;
+}
+
+}  // namespace
+
+std::optional<std::vector<Boundary>> SuggestBoundaries(
+    std::string_view text, const SpacingOptions& options) {
+  return ScoreBoundaries(text, options, nullptr);
+}
+
+std::vector<std::string> Respace(std::string_view text) {
+  if (text.size() > kMaxInputBytes) return {};
+  const auto decoded = hangul::DecodeUtf8(text);
+  if (!decoded) return {};
+  constexpr std::u32string_view kPunctuation = U".,!?…。，！？";
+  std::string reading;
+  size_t offset = 0;
+  for (size_t i = 0; i < decoded->size(); ++i) {
+    const char32_t c = (*decoded)[i];
+    if (!IsHangul(c) && c != U' ' && c != U'\t' && c != U'\r' && c != U'\n' &&
+        !kPunctuation.contains(c)) {
+      return {};
+    }
+    const bool editable_space = c == U' ' && i > 0 && i + 1 < decoded->size() &&
+                                IsHangul((*decoded)[i - 1]) &&
+                                IsHangul((*decoded)[i + 1]);
+    const size_t length = Utf8Length(c);
+    if (!editable_space) reading.append(text.substr(offset, length));
+    offset += length;
+  }
+
+  std::vector<RankedSpacing> ranked(1);
+  if (!ScoreBoundaries(reading, {.max_syllables = kMaxCompositionSyllables},
+                       &ranked)) {
+    return {};
+  }
+  std::vector<std::string> result;
+  for (const auto& path : ranked) {
+    std::string candidate;
+    size_t start = 0;
+    for (const size_t gap : path.offsets) {
+      candidate.append(reading, start, gap - start);
+      candidate.push_back(' ');
+      start = gap;
+    }
+    candidate.append(reading, start);
+    if (candidate != text) result.push_back(std::move(candidate));
+    if (result.size() == 2) break;
+  }
   return result;
 }
 

@@ -62,6 +62,7 @@ struct KoreanReconversion {
   std::wstring original;
   LONG prefix_units = 0;
   LONG suffix_units = 0;
+  bool spacing = false;
   int32_t focus_revision = 0;
   std::weak_ptr<KoreanContextState> state;
   std::vector<std::wstring> replacements;
@@ -106,7 +107,8 @@ class TipEditSessionImpl {
   // With a result, prepares a host-owned list. Otherwise opens the IME's UI.
   static HRESULT ReconvertKorean(TipTextService* service, ITfContext* context,
                                  TfEditCookie cookie, ITfRange* input,
-                                 KoreanReconversion* result);
+                                 KoreanReconversion* result,
+                                 bool spacing_key = false);
   static HRESULT FinalizeKoreanReconversion(TipTextService* service,
                                             ITfContext* context,
                                             TfEditCookie cookie,

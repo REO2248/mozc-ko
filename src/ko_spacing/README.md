@@ -48,6 +48,44 @@ Hangul leaves its decision and margin stable while the existing
 constraints and automatic protection stay the same. Complete mode
 scores the remaining gaps and enables mixed-script edge suggestions.
 
+## Correct committed text on Windows
+
+With Hangul input active, select Korean text or place the caret inside its
+Hangul phrase and press **Ctrl+Alt+Shift+F11**. The caret search stops at
+punctuation, other scripts, or a line break. The candidate list excludes
+the current spacing. Press **1** or **2** to apply that
+candidate, **Enter** to apply the highlighted candidate, or **Esc** to
+close the list. With no-space mode enabled, the application's TSF
+reconversion command also offers spacing candidates when applicable.
+
+With a collapsed selection, **Ctrl+Alt+Shift+F10** inserts one space
+between two Hangul syllables and **Ctrl+Alt+Shift+F12** removes one space
+next to the caret between two syllables. With navigation bindings, use
+**Ctrl+Alt+Shift+Page Up / Page Down** instead. These keys continue to
+edit the focused segment when a no-space composition is active.
+
+The model accepts up to 128 modern Hangul syllables plus whitespace and
+common sentence punctuation. It reconsiders only gaps between consecutive
+Hangul syllables and preserves multiple spaces, punctuation, and line
+breaks. The UI requires a writable text field with an eligible input
+scope and no active composition.
+
+TSF uses `ITfFnReconversion` for host-initiated candidate queries and
+finalization. [Microsoft TSF documentation](https://learn.microsoft.com/en-us/windows/win32/api/ctffunc/nn-ctffunc-itffnreconversion)
+
+For Fcitx5, the frontend would need surrounding text with a valid cursor
+and selection anchor. Before replacing text, it would need to revalidate
+focus and contents, translate the range to character offsets relative to
+the cursor, and use `deleteSurroundingText` and `commitString` where the
+client supports both operations. [Fcitx5 InputContext API](https://github.com/fcitx/fcitx5/blob/master/src/lib/fcitx/inputcontext.h)
+
+The implementation uses the repository's model and candidate session.
+Input behavior references include [libhangul](https://github.com/libhangul/libhangul),
+[IBus Hangul](https://github.com/libhangul/ibus-hangul),
+[kime](https://github.com/Riey/kime), [Nabi](https://github.com/libhangul/nabi),
+the [날개셋 manual](https://www.geocities.ws/tinyduckn/TTA_hangeul/ngs/TTAjunggugeo_hangeul_seolmyeongseo_2-3.pdf)
+and [팥알's layout notes](https://pat.im/1090).
+
 ## Reproduce
 
 Run training from the repository root with CPython 3.14.0. It uses the
@@ -93,6 +131,16 @@ while retaining the surrounding context for decoding. Fifteen hard
 cases have no scorable Hangul-to-Hangul gap in their expression, mostly
 because the expression contains digits. Scores use the reference
 spelling in the TSVs, including where another spacing is permissible.
+
+To measure reconversion, replay the same held-out no-space input and
+press Enter in the session benchmark. The evaluator counts exact
+reference matches at each rank among runs whose committed spacing was
+wrong. Run from `src` with the worktree's Windows Bazel startup settings.
+
+```powershell
+bazelisk --bazelrc=D:/bz/respace/user.bazelrc build --jobs=4 //session:korean_no_space_benchmark
+python ko_spacing/evaluate.py bazel-bin/session/korean_no_space_benchmark.exe --session --respace
+```
 
 | Evaluation set | Runs | Gaps | Model P / R / F1 | Baseline P / R / F1 |
 | --- | ---: | ---: | --- | --- |

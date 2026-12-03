@@ -464,6 +464,10 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
     return output;
   };
   if (key.kind == Kind::kHanja) {
+    if (HasSpacingCandidates()) {
+      CancelHanja();
+      return ui();
+    }
     if (!active || key.repeat) {
       if (!active) {
         CancelHanja();

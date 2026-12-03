@@ -59,7 +59,7 @@ constexpr std::wstring_view kReconvertFunctionDisplayName =
     L"Google Japanese Input: Reconversion Function";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
 constexpr std::wstring_view kReconvertFunctionDisplayName =
-    L"mozc-ko: Hanja Reconversion";
+    L"mozc-ko: Korean Reconversion";
 
 template <typename Callback>
 class ReconversionEditSession : public TipComImplements<ITfEditSession> {
