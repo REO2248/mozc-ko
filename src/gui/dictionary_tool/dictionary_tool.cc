@@ -899,7 +899,7 @@ void DictionaryTool::ExportDictionary() {
           dic_info.id, file_name.toStdString(), format);
       !s.ok()) {
     LOG(ERROR) << "Failed to export the dictionary. " << s;
-    if (absl::IsInvalidArgument(s)) {
+    if (absl::IsInvalidArgument(s) || absl::IsResourceExhausted(s)) {
       QMessageBox::warning(this, window_title_, QUtf8(s.message()));
     } else {
       ReportError(s);
