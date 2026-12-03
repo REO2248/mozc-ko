@@ -97,6 +97,16 @@ bool AllowsParticle(Pos pos, std::string_view key, char32_t previous) {
   return true;
 }
 
+bool IsParticle(Pos pos) { return Pos::JKS <= pos && pos <= Pos::JC; }
+bool IsEnding(Pos pos) { return Pos::EP <= pos && pos <= Pos::ETM; }
+
+bool AllowsNominalSuffix(Pos previous, Pos pos, std::string_view lemma) {
+  if (previous == Pos::VCP || IsEnding(previous)) return IsEnding(pos);
+  if (IsParticle(previous)) return IsParticle(pos);
+  return IsParticle(pos) || pos == Pos::VCP ||
+         (previous != Pos::XSN && pos == Pos::XSN && lemma == "들");
+}
+
 }  // namespace
 
 std::string_view PosName(Pos pos) {
@@ -287,7 +297,18 @@ std::vector<Morpheme> Segmenter::AnalyzeHanjaCompound(
   return parts;
 }
 
-Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const {
+std::optional<Morpheme> Segmenter::AnalyzeHanjaNounPrefix(
+    std::string_view eojeol) const {
+  if (eojeol.size() > 255 || !IsWord(eojeol)) return std::nullopt;
+  Analysis analysis = AnalyzeWord(eojeol, 0, /*require_hanja_noun=*/true);
+  if (analysis.morphemes.empty() || !analysis.morphemes.front().hanja_noun) {
+    return std::nullopt;
+  }
+  return std::move(analysis.morphemes.front());
+}
+
+Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
+                                bool require_hanja_noun) const {
   // Each position in the lattice is a UTF-8 codepoint boundary.
   std::vector<size_t> offsets{0};
   std::vector<char32_t> preceding{0};
@@ -305,10 +326,12 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const
   std::vector<std::array<State, kPosCount>> lattice(offsets.size());
   lattice[0][Index(Pos::Boundary)].cost = 0;
 
-  for (size_t end = 1; end <= last; ++end) {
+  if (!require_hanja_noun) {
     // One unknown prefix keeps the word reachable and lets a known suffix
     // attach. It can't introduce a guessed Hanja range.
-    lattice[end][Index(Pos::UNK)].cost = kUnknownCost;
+    for (size_t end = 1; end <= last; ++end) {
+      lattice[end][Index(Pos::UNK)].cost = kUnknownCost;
+    }
   }
   for (size_t begin = 0; begin < last; ++begin) {
     for (size_t end = begin + 1; end <= last; ++end) {
@@ -321,6 +344,10 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const
             return entry.key < key;
           });
       for (; match != limit && match->key == key; ++match) {
+        if (require_hanja_noun && begin == 0 &&
+            (end < 2 || end == last || !match->parts.front().hanja_noun)) {
+          continue;
+        }
         if (!AllowsParticle(match->lid(), key, preceding[begin])) {
           continue;
         }
@@ -331,6 +358,17 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const
             continue;
           }
           const Pos rid = static_cast<Pos>(i);
+          if (require_hanja_noun && begin != 0) {
+            Pos previous = rid;
+            if (!std::ranges::all_of(match->parts, [&](const Part& part) {
+                  const bool allowed =
+                      AllowsNominalSuffix(previous, part.pos, part.lemma);
+                  previous = part.pos;
+                  return allowed;
+                })) {
+              continue;
+            }
+          }
           const int cost =
               state.cost + Connection(rid, match->lid()) + match->cost;
           if (cost < next.cost) {
@@ -342,10 +380,13 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const
   }
 
   Pos pos = Pos::UNK;
-  int best = lattice[last][Index(pos)].cost + Connection(pos, Pos::Boundary) +
-             kWholeUnknownPenalty;
+  int best = require_hanja_noun
+                 ? kUnreachable
+                 : lattice[last][Index(pos)].cost +
+                       Connection(pos, Pos::Boundary) + kWholeUnknownPenalty;
   for (size_t i = 1; i < kPosCount; ++i) {
-    if (i == Index(Pos::UNK) || lattice[last][i].cost == kUnreachable) {
+    if (i == Index(Pos::UNK) || lattice[last][i].cost == kUnreachable ||
+        (require_hanja_noun && (i == Index(Pos::VCP) || i == Index(Pos::EP)))) {
       continue;
     }
     const Pos rid = static_cast<Pos>(i);
@@ -355,6 +396,7 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset) const
       best = cost;
     }
   }
+  if (best == kUnreachable) return {};
   Analysis result;
   const auto* dictionary_begin = entries_.data();
   const auto* dictionary_end = dictionary_begin + entries_.size();

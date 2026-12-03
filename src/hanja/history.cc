@@ -119,8 +119,9 @@ bool History::Save(const std::vector<Choice>& choices) const {
     return false;
   }
   auto history = LoadUnlocked();
-  if (!generation_ || path_ != history.path_ ||
-      generation_ != history.generation_) {
+  if (!generation_ || path_ != history.path_) return true;
+  if (!history.generation_) return false;  // Retry an unreadable generation.
+  if (generation_ != history.generation_) {
     return true;  // A clear supersedes this conversion's choices.
   }
   for (const auto& choice : choices) {
@@ -158,6 +159,30 @@ bool History::Clear() {
   // A failed atomic save can leave an encrypted temporary file.
   return FileUtil::UnlinkIfExists(path + ".tmp").ok() &&
          FileUtil::UnlinkIfExists(path).ok();
+}
+
+void PendingChoices::Queue(std::shared_ptr<const History> snapshot,
+                           const std::vector<Choice>& choices) {
+  if (!snapshot || !snapshot->generation_ || choices.empty()) return;
+  if (snapshot_ && (snapshot_->path_ != snapshot->path_ ||
+                    snapshot_->generation_ != snapshot->generation_)) {
+    choices_.clear();
+  }
+  snapshot_ = std::move(snapshot);
+  for (const auto& choice : choices) {
+    std::erase_if(choices_, [&](const Choice& queued) {
+      return queued.reading == choice.reading;
+    });
+    choices_.push_back(choice);
+    if (choices_.size() > kHistorySize) choices_.erase(choices_.begin());
+  }
+}
+
+void PendingChoices::Flush(Policy policy) {
+  if (!snapshot_ || policy == Policy::kUnconfirmed) return;
+  if (policy == Policy::kEnabled && !snapshot_->Save(choices_)) return;
+  choices_.clear();
+  snapshot_.reset();
 }
 
 }  // namespace mozc::hanja

@@ -4,14 +4,22 @@
 
 In Korean mode the conversion session uses the eojeol analysis from
 `//ko_morph:model`. A Hanja-marked noun becomes selectable when its reading
-has an exact dictionary entry. An unknown compound span can contribute
-multiple nouns when it has a unique split into known Hanja nouns. Repeated
+has an exact dictionary entry. When the primary analysis has an unknown
+prefix, a known noun before a recognized nominal suffix can still be used.
+An unknown compound span can contribute multiple nouns when it has a unique
+split into known Hanja nouns. Repeated
 Hanja presses cycle the noun spans, the whole eojeol when available, and the
 individual syllables. A span choice writes only the noun's UTF-16 range
 through TSF, preserving the original runs outside the noun. An ambiguous
 one-syllable noun such as `일` defaults to keeping Hangul in the syllable
-list. The noun dictionary uses the morphology annotations and a reviewed
-seed list of nouns in `ko_morph/corpus/hanja_nouns.txt`.
+list and when an ambiguous initial syllable would otherwise give a
+whole-word numeral first. The noun dictionary uses the morphology annotations
+and a reviewed seed list in `ko_morph/corpus/hanja_nouns.txt`.
+
+The Hanja key uses an explicit selection or the Hangul word immediately
+before the caret, including syllables the host has already committed.
+The candidate window can anchor to the visible text-store view while
+character layout is unavailable.
 
 `context_examples.tsv` contains original CC0 sentences with a reading, its
 Hanja spelling, and a bracketed cue in a neighboring word. The ranker votes
@@ -25,24 +33,28 @@ spelling are eligible for history.
 TSF initializes the dictionary, conversion models, Windows grapheme data,
 and an immutable history snapshot at activation. It refreshes history
 when the profile watcher signals. Candidate keys use the watched snapshot
-in memory. Explicit selections queue updates for the timer, and history
-writes check the disk generation before saving. A stale profile watcher
-or a protection change revokes personalized candidates, including
+in memory. Explicit selections queue updates for the timer. The timer waits
+for confirmed settings and retries failed saves in the original generation.
+A history clear supersedes queued selections from older generations. A stale
+profile watcher or a protection change revokes personalized candidates, including
 candidate actions waiting for a TSF edit lock.
 
 `//session:korean_session_test` evaluates exact byte boundaries and
-top-1/top-3 accuracy on 139 new sentences in
+top-1/top-3 accuracy on 143 held-out sentences in
 `session/testdata/hanja_holdout.tsv`. The set includes 78 labelled senses,
-18 sentences with no expected noun span, and four expected noninitial
-noun spans. The test checks that no labelled sentence activates a training
-cue. Both ranking arms use the same span analysis. The output includes
+20 sentences where Hangul should remain the default, and four expected
+noninitial noun spans. A negative counts as correct only if there is no
+noun span and the first candidate preserves Hangul, or there are no candidates.
+The test checks that no labelled sentence activates a training cue.
+Both ranking arms use the same span analysis. The output includes
 95% Wilson intervals, which describe this authored set at row level.
 Examples for the same reading can be correlated.
 
 | Metric | Hits | 95% Wilson interval |
 | --- | ---: | ---: |
-| Exact noun range or expected absence | 129/139 | 87.3–96.0% |
-| Expected absence of a noun range | 18/18 | 82.4–100% |
+| Exact noun range or Hangul default | 123/143 | 79.4–90.8% |
+| Exact noun range on positive examples | 117/123 | 89.8–97.7% |
+| Hangul default on negative examples | 6/20 | 14.5–51.9% |
 | Noninitial noun range | 3/4 | 30.1–95.4% |
 | Correct reading available for ranking | 78/78 | 95.3–100% |
 | Top-1, dictionary order or context enabled | 35/78 | 34.3–55.9% |
@@ -50,7 +62,7 @@ Examples for the same reading can be correlated.
 
 The context ranker leaves dictionary order intact on this cue-disjoint
 set. The cue regression tests separately exercise known matches and ties.
-The release session test measured a warm p95 of 14.1 µs over 5,421
+The release session test measured a warm p95 of 20.9 µs over 5,577
 conversion starts.
 
 `//win32/tip:korean_tsf_test` measures the first and warm Hanja presses
@@ -61,10 +73,10 @@ dictionary, morphology model, and history policy.
 
 In five fresh release-build test processes, measured initialization of
 the dictionary, models, grapheme data, and seeded encrypted history took
-25.0–35.0 ms before timing began. The first key after activation took
-0.36–0.56 ms. Warm p95 with context was 0.08–0.20 ms, and the paired
-context overhead p95 was 0.031–0.071 ms across 200 pairs per run.
-The full TSF suite measured 0.163 ms warm p95 with context.
+22.8–34.1 ms before timing began. The first key after activation took
+0.23–3.62 ms. Warm p95 with context was 0.093–0.209 ms, and the paired
+context overhead p95 was 0.041–0.088 ms across 200 pairs per run.
+The full TSF suite measured 0.138 ms warm p95 with context.
 
 ## Dictionary and symbol tables
 

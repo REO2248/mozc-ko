@@ -4,6 +4,7 @@
 #ifndef MOZC_HANJA_HISTORY_H_
 #define MOZC_HANJA_HISTORY_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,10 +34,25 @@ class History {
   static bool Clear();
 
  private:
+  friend class PendingChoices;
   static History LoadUnlocked();
 
   std::optional<std::string> generation_;
   std::string path_;
+  std::vector<Choice> choices_;
+};
+
+// Selection batches retain the generation of the snapshot used to commit.
+// A profile notification alone does not establish a settings change.
+class PendingChoices {
+ public:
+  enum class Policy { kUnconfirmed, kDisabled, kEnabled };
+  void Queue(std::shared_ptr<const History> snapshot,
+             const std::vector<Choice>& choices);
+  void Flush(Policy policy);
+
+ private:
+  std::shared_ptr<const History> snapshot_;
   std::vector<Choice> choices_;
 };
 

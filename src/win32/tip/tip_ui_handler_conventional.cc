@@ -286,12 +286,25 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   const HRESULT hr =
       TipRangeUtil::GetTextExt(context_view.get(), read_cookie,
                                target_range.get(), &text_rect, &clipped);
-  if (hr == TF_E_NOLAYOUT) {
+  bool use_view_anchor = false;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  // Some text stores expose the edit view before laying out the range
+  // requested by explicit Hanja reconversion. Keep the candidate list
+  // visible and let the renderer confirm it using the view as the anchor.
+  use_view_anchor =
+      korean->session.HasHanja() && !::IsRectEmpty(&document_rect) &&
+      (hr == TF_E_NOLAYOUT || (SUCCEEDED(hr) && ::IsRectEmpty(&text_rect)));
+  if (use_view_anchor) {
+    text_rect = {document_rect.left, document_rect.top, document_rect.left + 1,
+                 document_rect.top + 1};
+  }
+#endif
+  if (!use_view_anchor && hr == TF_E_NOLAYOUT) {
     // This is not a critical error but the layout information is not available.
     *no_layout = true;
     return true;
   }
-  if (FAILED(hr)) {
+  if (!use_view_anchor && FAILED(hr)) {
     // Any other errors are unexpected.
     return false;
   }
@@ -301,7 +314,8 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   composition_target->set_position(0);
 
   bool vertical_writing = false;
-  if (SUCCEEDED(TipRangeUtil::IsVerticalWriting(target_range.get(), read_cookie,
+  if (!use_view_anchor &&
+      SUCCEEDED(TipRangeUtil::IsVerticalWriting(target_range.get(), read_cookie,
                                                 &vertical_writing))) {
     composition_target->set_vertical_writing(vertical_writing);
   }

@@ -127,7 +127,9 @@ mozc_cc_test(
     deps = [
         ":korean_session",
         "//base:encryptor",
+        "//base:file_util",
         "//base:process_mutex",
+        "//base:system_util",
         "//hangul:layout_cc_proto",
         "//hanja:dictionary",
         "//hanja:history",

@@ -1115,6 +1115,74 @@ TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
   EXPECT_TRUE(State().recent_hangul_range);
 }
 
+TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
+  for (const UINT key : {UINT{VK_HANJA}, UINT{VK_RCONTROL}}) {
+    SCOPED_TRACE(key);
+    store_->SetDocument(L"이전 ");
+    store_->PlaceCaret(3);
+    Type("gkrry");
+    ASSERT_EQ(store_->text, L"이전 학교");
+    ASSERT_EQ(State().session.Preedit(), "교");
+    // Some stores replace their committed-text range as preedit advances.
+    State().ClearCommittedPrefix();
+    Key(key);
+    EXPECT_EQ(State().session.candidate_reading(), "학교");
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"이전 學校");
+  }
+}
+
+TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  ASSERT_EQ(store_->text, L"學校");
+
+  store_->SetDocument(L"이전 ");
+  store_->PlaceCaret(3);
+  Type("gkrry");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  ASSERT_EQ(store_->text, L"이전 학교");
+  // A host may refresh its ACP positions after the composition ends.
+  State().ClearRecentHangul();
+  store_->no_layout = true;
+  Key(VK_RCONTROL);
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"이전 學校");
+}
+
+TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
+  Type("gkrry");
+  ASSERT_EQ(store_->text, L"학교");
+  State().ClearCommittedPrefix();
+  Key(VK_HANJA);
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_ESCAPE);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학교");
+  EXPECT_EQ(State().session.Preedit(), "교");
+  EXPECT_FALSE(State().session.HasHanja());
+}
+
+TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  store_->no_layout = true;
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_FALSE(State().session.DiscardStaleHanja());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校");
+}
+
 TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
@@ -1364,6 +1432,39 @@ TEST_F(KoreanTsfTest, HanjaSnapshotDoesNotSignalProfileWatch) {
       wil::scope_exit([&] { ::FindCloseChangeNotification(watch); });
   EXPECT_EQ(hanja::History::ReadSnapshot().Preferred("사기"), "詐欺");
   EXPECT_TRUE(TipTextService::IsKoreanConfigWatchCurrent(watch));
+}
+
+TEST_F(KoreanTsfTest, UnrelatedProfileNotificationKeepsPendingHanjaChoice) {
+  using Policy = hanja::PendingChoices::Policy;
+  const std::string directory = SystemUtil::GetUserProfileDirectory();
+  const auto snapshot =
+      std::make_shared<const hanja::History>(hanja::History::ReadSnapshot());
+  hanja::PendingChoices pending;
+  pending.Queue(snapshot, {{"사기", "詐欺"}});
+  const HANDLE watch = ::FindFirstChangeNotificationW(
+      Utf8ToWide(directory).c_str(), FALSE,
+      FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+  ASSERT_NE(watch, INVALID_HANDLE_VALUE);
+  const auto close =
+      wil::scope_exit([&] { ::FindCloseChangeNotification(watch); });
+
+  ASSERT_TRUE(
+      FileUtil::SetContents(FileUtil::JoinPath(directory, "unrelated.txt"), "1")
+          .ok());
+  ASSERT_EQ(::WaitForSingleObject(watch, 1000), WAIT_OBJECT_0);
+  EXPECT_FALSE(TipTextService::IsKoreanConfigWatchCurrent(watch));
+  pending.Flush(Policy::kUnconfirmed);
+  EXPECT_TRUE(hanja::History::ReadSnapshot().Preferred("사기").empty());
+
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_TRUE(::FindNextChangeNotification(watch));
+    ASSERT_TRUE(config::ConfigHandler::Reload());
+    if (TipTextService::IsKoreanConfigWatchCurrent(watch)) break;
+  }
+  ASSERT_TRUE(TipTextService::IsKoreanConfigWatchCurrent(watch));
+  ASSERT_FALSE(config::ConfigHandler::GetSharedConfig()->incognito_mode());
+  pending.Flush(Policy::kEnabled);
+  EXPECT_EQ(hanja::History::ReadSnapshot().Preferred("사기"), "詐欺");
 }
 
 struct CpuTimes {

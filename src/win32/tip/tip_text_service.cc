@@ -1090,26 +1090,21 @@ class TipTextServiceImpl
   void QueueKoreanHanjaChoices(
       std::shared_ptr<const hanja::History> history,
       const std::vector<hanja::Choice>& choices) override {
-    if (!history || history != GetKoreanHanjaHistory()) return;
-    for (const auto& choice : choices) {
-      std::erase_if(hanja_choices_, [&](const hanja::Choice& queued) {
-        return queued.reading == choice.reading;
-      });
-      hanja_choices_.push_back(choice);
-      if (hanja_choices_.size() > 256)
-        hanja_choices_.erase(hanja_choices_.begin());
-    }
+    if (history != hanja_history_) return;
+    hanja_choices_.Queue(std::move(history), choices);
   }
 
   void FlushKoreanHanjaChoices() {
-    if (hanja_choices_.empty()) return;
-    const auto history = GetKoreanHanjaHistory();
-    const auto settings = config::ConfigHandler::GetSharedConfig();
-    if (history && config::KoreanHanjaHistoryLevel(*settings) ==
-                       config::Config::DEFAULT_HISTORY) {
-      history->Save(hanja_choices_);
+    using Policy = hanja::PendingChoices::Policy;
+    Policy policy = Policy::kUnconfirmed;
+    if (KoreanSuggestionPolicyCurrent()) {
+      const auto settings = config::ConfigHandler::GetSharedConfig();
+      policy = config::KoreanHanjaHistoryLevel(*settings) ==
+                       config::Config::DEFAULT_HISTORY
+                   ? Policy::kEnabled
+                   : Policy::kDisabled;
     }
-    hanja_choices_.clear();
+    hanja_choices_.Flush(policy);
   }
 #endif
   ITfThreadMgr* GetThreadManager() const override { return thread_mgr_.get(); }
@@ -1697,8 +1692,10 @@ class TipTextServiceImpl
     for (const auto& [context, wrapper] : private_context_map_) {
       if (wrapper->get()->korean_state()->editing) return;
     }
-    FlushKoreanHanjaChoices();
-    if (KoreanSuggestionPolicyCurrent()) return;
+    if (KoreanSuggestionPolicyCurrent()) {
+      FlushKoreanHanjaChoices();
+      return;
+    }
     hanja_history_.reset();
 #endif
     const bool had_policy = std::exchange(korean_config_loaded_, false);
@@ -1716,8 +1713,9 @@ class TipTextServiceImpl
     if (!korean_config_watch_ && !had_policy) return;
     // Rearm first so a concurrent update during Reload remains observable.
     if (korean_config_watch_) {
-      config::ConfigHandler::Reload();
-      korean_config_loaded_ = TipPrivateContext::ClearKoreanHistoryIfRequested();
+      const bool confirmed = config::ConfigHandler::Reload();
+      korean_config_loaded_ =
+          confirmed && TipPrivateContext::ClearKoreanHistoryIfRequested();
     }
     const auto settings = config::ConfigHandler::GetSharedConfig();
     const bool hanja_allowed = KoreanSuggestionPolicyCurrent() &&
@@ -1728,6 +1726,7 @@ class TipTextServiceImpl
       hanja_history_ = std::make_shared<const hanja::History>(
           hanja::History::ReadSnapshot());
     }
+    FlushKoreanHanjaChoices();
 #endif
     const auto korean = config::ReadKoreanConfig(*settings);
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
@@ -1929,7 +1928,7 @@ class TipTextServiceImpl
   bool korean_config_loaded_ = false;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   std::shared_ptr<const hanja::History> hanja_history_;
-  std::vector<hanja::Choice> hanja_choices_;
+  hanja::PendingChoices hanja_choices_;
 #endif
   bool ui_update_posted_ = false;
   HWND renderer_callback_window_handle_;

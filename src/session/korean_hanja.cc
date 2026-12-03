@@ -67,6 +67,16 @@ std::string NormalizeReading(std::string_view input,
 
 constexpr size_t kSyllableBytes = 3;
 
+bool IsHanjaNumeral(std::string_view spelling) {
+  constexpr std::u32string_view kNumerals =
+      U"〇零一二三四五六七八九十百千萬億兆";
+  const Utf8AsChars32 characters(spelling);
+  return std::all_of(characters.begin(), characters.end(),
+                     [&](char32_t character) {
+                       return kNumerals.find(character) != kNumerals.npos;
+                     });
+}
+
 std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
                                 const hanja::Candidate& candidate) {
   if (!candidate.annotation.empty()) {
@@ -205,17 +215,12 @@ std::vector<Candidate> KoreanSession::LookupHanja(
 
 void KoreanSession::FindHanjaSpans() {
   auto& conversion = *conversion_;
-  if (!conversion.dictionary ||
-      conversion.normalized.size() <= kSyllableBytes) {
-    return;
-  }
+  if (!conversion.dictionary) return;
   const auto& segmenter = HanjaSegmenter();
   if (!segmenter) return;
   const auto analysis = segmenter->Analyze(conversion.normalized);
   const auto add_span = [&](const ko_morph::Morpheme& morph) {
-    // A whole-word noun already has the whole-word conversion route.
     if (morph.hanja_noun &&
-        morph.end - morph.begin < conversion.normalized.size() &&
         !conversion.dictionary
              ->LookupExact(std::string_view(conversion.normalized)
                                .substr(morph.begin, morph.end - morph.begin),
@@ -240,6 +245,13 @@ void KoreanSession::FindHanjaSpans() {
     }
     // A grammatical morpheme or unresolved prefix ends the nominal portion.
     break;
+  }
+  if (conversion.spans.empty() && !analysis.morphemes.empty() &&
+      analysis.morphemes.front().pos == ko_morph::Pos::UNK) {
+    if (const auto noun =
+            segmenter->AnalyzeHanjaNounPrefix(conversion.normalized)) {
+      add_span(*noun);
+    }
   }
   for (const auto& ambiguity : analysis.ambiguous_hanja) {
     for (const auto& reading : ambiguity.readings) {
@@ -276,6 +288,13 @@ bool KoreanSession::ShowHanjaWord() {
   auto rows = LookupHanja(reading);
   if (rows.empty()) return false;
   RankHanja(reading, rows);
+  const auto& conversion = *conversion_;
+  if (conversion.span_index >= conversion.spans.size() &&
+      std::ranges::find(conversion.ambiguous_syllables, 0) !=
+          conversion.ambiguous_syllables.end() &&
+      (reading.size() == kSyllableBytes || IsHanjaNumeral(rows.front().text))) {
+    rows.insert(rows.begin(), {conversion.original, {}});
+  }
   conversion_->focused = 0;
   conversion_->rows =
       std::make_shared<const std::vector<Candidate>>(std::move(rows));
@@ -354,7 +373,8 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   const Candidate& row = (*conversion.rows)[index];
   const auto reading = candidate_reading();
   if (conversion.learn &&
-      (!conversion.per_character || row.text != OriginalSyllable())) {
+      row.text != (conversion.per_character ? OriginalSyllable()
+                                            : conversion.original)) {
     conversion.choices.push_back({std::string(reading), row.text});
   }
   const auto span = HanjaNounSpan();
@@ -409,9 +429,14 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       }
       return ui();
     }
+    const bool has_proper_span =
+        !conversion_->spans.empty() &&
+        conversion_->spans.front().end - conversion_->spans.front().begin <
+            conversion_->normalized.size();
     if (!conversion_->per_character &&
         conversion_->normalized.size() > kSyllableBytes) {
-      if (conversion_->span_index < conversion_->spans.size()) {
+      if (has_proper_span &&
+          conversion_->span_index < conversion_->spans.size()) {
         ++conversion_->span_index;
         if (ShowHanjaWord()) return ui();
       }
@@ -421,7 +446,7 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       }
       return ui();
     }
-    if (conversion_->per_character && !conversion_->spans.empty()) {
+    if (conversion_->per_character && has_proper_span) {
       conversion_->per_character = false;
       conversion_->span_index = 0;
       conversion_->offset = 0;

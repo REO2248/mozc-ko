@@ -4,6 +4,7 @@
 #include "session/korean_session.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -21,9 +22,10 @@
 
 #ifdef _WIN32
 #include "base/password_manager.h"
-#include "base/process_mutex.h"
 #endif
-
+#include "base/file_util.h"
+#include "base/process_mutex.h"
+#include "base/system_util.h"
 #include "hangul/layout.pb.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
@@ -565,9 +567,11 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
           const auto reading = session.candidate_reading();
           if (context) {
             const auto span = session.HanjaNounSpan();
+            const auto* candidates = session.candidates();
             const bool span_matches =
                 example.span == "-"
-                    ? !span
+                    ? !span &&
+                          (!candidates || candidates->front().text == reading)
                     : span ==
                               KoreanSession::HanjaSpan{
                                   example.span_begin,
@@ -632,7 +636,7 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
   EXPECT_LT(p95, 5000.0);
 }
 
-TEST_F(KoreanHanjaTest, NativeIlDefaultsToHangulAndEndingsAreNotNounSpans) {
+TEST_F(KoreanHanjaTest, NativeIlDefaultsToHangulOnBothFallbackRoutes) {
   request.left_context = "밀린 ";
   request.right_context = " 처리했다";
   Open("일부터");
@@ -648,11 +652,41 @@ TEST_F(KoreanHanjaTest, NativeIlDefaultsToHangulAndEndingsAreNotNounSpans) {
                              &KoreanSuggestion::text),
             candidates.end());
   session.CancelHanja();
-  request.left_context = {};
-  request.right_context = {};
-  Open("생활이라면");
-  if (session.HanjaNounSpan()) EXPECT_EQ(session.candidate_reading(), "생활");
-  EXPECT_NE(session.candidate_reading(), "면");
+  request.right_context = " 많다";
+  for (std::string_view target : {"일", "일이"}) {
+    SCOPED_TRACE(target);
+    Open(target);
+    EXPECT_FALSE(session.HanjaNounSpan());
+    EXPECT_EQ(session.candidate_reading(), target);
+    ASSERT_NE(session.candidates(), nullptr);
+    EXPECT_EQ(session.candidates()->front().text, target);
+    const std::string_view hanja = target == "일" ? "一" : "一二";
+    EXPECT_NE(std::ranges::find(*session.candidates(), hanja,
+                                &KoreanSuggestion::text),
+              session.candidates()->end());
+    const auto output = session.SendKey({Kind::kEnter}, true);
+    ASSERT_TRUE(output.hanja_commit);
+    EXPECT_EQ(output.commit, target);
+    EXPECT_TRUE(output.hanja_commit->choices.empty());
+  }
+}
+
+TEST_F(KoreanHanjaTest, KnownNounWinsBeforeParticlesAndCopulaEndings) {
+  for (const auto& [eojeol, noun, converted] :
+       {std::array<std::string_view, 3>{"생활", "생활", "生活"},
+        {"생활이라면", "생활", "生活이라면"},
+        {"반장을", "반장", "班長을"},
+        {"학생들에게", "학생", "學生들에게"}}) {
+    SCOPED_TRACE(eojeol);
+    Open(eojeol);
+    ASSERT_NE(session.candidates(), nullptr);
+    EXPECT_EQ(session.candidate_reading(), noun);
+    EXPECT_EQ(session.HanjaNounSpan(),
+              (KoreanSession::HanjaSpan{0, noun.size()}));
+    const auto output = session.SendKey({Kind::kEnter}, true);
+    ASSERT_TRUE(output.hanja_commit);
+    EXPECT_EQ(output.commit, converted);
+  }
 }
 
 TEST_F(KoreanHanjaTest, UnknownWordFallsBackOneSyllableAtATime) {
@@ -872,6 +906,69 @@ TEST_F(HanjaHistoryTest, ClearDiscardsSnapshotsHeldByOtherEditors) {
   EXPECT_TRUE(new_conversion.Preferred("교").empty());
   ASSERT_TRUE(new_conversion.Save({{"교", "交"}}));
   EXPECT_EQ(hanja::History::Load().Preferred("교"), "交");
+}
+
+TEST_F(HanjaHistoryTest, UnconfirmedSettingsKeepChoicesAcrossSnapshotRefresh) {
+  using Policy = hanja::PendingChoices::Policy;
+  hanja::PendingChoices pending;
+  pending.Queue(std::make_shared<const hanja::History>(hanja::History::Load()),
+                {{"학", "學"}});
+  pending.Flush(Policy::kUnconfirmed);
+  EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
+
+  pending.Queue(
+      std::make_shared<const hanja::History>(hanja::History::ReadSnapshot()),
+      {{"교", "校"}});
+  pending.Flush(Policy::kEnabled);
+  const auto persisted = hanja::History::Load();
+  EXPECT_EQ(persisted.Preferred("학"), "學");
+  EXPECT_EQ(persisted.Preferred("교"), "校");
+}
+
+TEST_F(HanjaHistoryTest, FailedSaveRetriesAndKeepsMostRecentChoice) {
+  using Policy = hanja::PendingChoices::Policy;
+  const auto snapshot =
+      std::make_shared<const hanja::History>(hanja::History::Load());
+  hanja::PendingChoices pending;
+  pending.Queue(snapshot, {{"학", "學"}, {"교", "校"}});
+  const std::string temporary_file = FileUtil::JoinPath(
+      SystemUtil::GetUserProfileDirectory(), "hanja-history.db.tmp");
+  ASSERT_TRUE(FileUtil::CreateDirectory(temporary_file).ok());
+  pending.Flush(Policy::kEnabled);
+  EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
+
+  ASSERT_TRUE(FileUtil::RemoveDirectory(temporary_file).ok());
+  pending.Queue(snapshot, {{"학", "鶴"}});
+  pending.Flush(Policy::kEnabled);
+  const auto persisted = hanja::History::Load();
+  EXPECT_EQ(persisted.Preferred("학"), "鶴");
+  EXPECT_EQ(persisted.Preferred("교"), "校");
+}
+
+TEST_F(HanjaHistoryTest, ClearAndDisabledSettingsDiscardPendingChoices) {
+  using Policy = hanja::PendingChoices::Policy;
+  hanja::PendingChoices pending;
+  pending.Queue(std::make_shared<const hanja::History>(hanja::History::Load()),
+                {{"학", "學"}});
+  {
+    ProcessMutex writer("hanja-history");
+    ASSERT_TRUE(writer.Lock());
+    pending.Flush(Policy::kEnabled);
+  }
+  ASSERT_TRUE(hanja::History::Clear());
+  pending.Flush(Policy::kEnabled);
+  EXPECT_TRUE(hanja::History::Load().Preferred("학").empty());
+
+  const auto current =
+      std::make_shared<const hanja::History>(hanja::History::Load());
+  pending.Queue(current, {{"안", "安"}});
+  pending.Flush(Policy::kDisabled);
+  pending.Queue(current, {{"교", "校"}});
+  pending.Flush(Policy::kEnabled);
+  const auto persisted = hanja::History::Load();
+  EXPECT_TRUE(persisted.Preferred("학").empty());
+  EXPECT_TRUE(persisted.Preferred("안").empty());
+  EXPECT_EQ(persisted.Preferred("교"), "校");
 }
 
 #ifdef _WIN32

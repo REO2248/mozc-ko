@@ -66,6 +66,10 @@ class Segmenter {
   // nouns, and return byte offsets relative to that span.
   std::vector<Morpheme> AnalyzeHanjaCompound(std::string_view unknown) const;
 
+  // Recover a known multi-syllable noun before a fully recognized suffix
+  // when the best analysis used an unknown prefix.
+  std::optional<Morpheme> AnalyzeHanjaNounPrefix(std::string_view eojeol) const;
+
  private:
   static constexpr size_t kPosCount = static_cast<size_t>(Pos::kCount);
 
@@ -85,7 +89,8 @@ class Segmenter {
   };
 
   Segmenter() = default;
-  Analysis AnalyzeWord(std::string_view word, size_t byte_offset) const;
+  Analysis AnalyzeWord(std::string_view word, size_t byte_offset,
+                       bool require_hanja_noun = false) const;
 
   uint16_t Connection(Pos rid, Pos lid) const;
 
