@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -63,10 +64,8 @@ template <size_t kSize, typename Message>
 bool Receive(int fd, Clock::time_point deadline, Message& message) {
   std::array<char, kSize> buffer;
   for (;;) {
-    const auto remaining = deadline - Clock::now();
-    if (remaining <= Clock::duration::zero()) {
-      return false;
-    }
+    const auto remaining =
+        std::max(deadline - Clock::now(), Clock::duration::zero());
     pollfd ready{fd, POLLIN, 0};
     const auto ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
@@ -75,11 +74,11 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
     if (result < 0 && errno == EINTR) {
       continue;
     }
-    // Honor readiness reported by ppoll. The thread may have resumed after
-    // the deadline even though the packet was already waiting in the socket.
-    if (result <= 0 || !(ready.revents & POLLIN)) {
+    if (result < 0 || (result > 0 && !(ready.revents & POLLIN))) {
       return false;
     }
+    // The caller may have been descheduled around expiry. Take any packet
+    // already queued on this exchange without waiting beyond the deadline.
     const ssize_t length =
         recv(fd, buffer.data(), buffer.size(), MSG_TRUNC | MSG_DONTWAIT);
     if (length < 0 && errno == EINTR) {

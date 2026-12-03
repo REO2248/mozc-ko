@@ -746,6 +746,16 @@ void Run(fcitx::Instance& instance, bool& draw,
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
+  ga();
+  expect_commit("가");
+  Require(!kill(server, SIGSTOP), "could not pause IPC for physical key");
+  const bool accepted_physical = send(FcitxKey_r, KEY_R);
+  Require(!kill(server, SIGCONT) && !accepted_physical && preedit().empty(),
+          "unresponsive IPC lost preedit or swallowed the physical key");
+  ga();
+  ic->reset();
+  std::cout << "PASS stalled IPC preserves preedit and forwards a physical key\n";
+
   constexpr int kPairs = 100;
   std::vector<double> samples;
   samples.reserve(2 * kPairs);

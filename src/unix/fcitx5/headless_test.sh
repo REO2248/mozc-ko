@@ -87,9 +87,9 @@ export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share${stage:+:$data_dir}:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$addon_dir:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-# Keep functional checks independent of the production 5 ms IPC and candidate
-# budgets. The stopped-server probe below still uses the default IPC deadline.
-export MOZC_KO_TEST_RELAXED_TIMING=1
+# Default to relaxed functional checks. Set to 0 to exercise the production
+# IPC and candidate budgets throughout the suite.
+export MOZC_KO_TEST_RELAXED_TIMING="${MOZC_KO_TEST_RELAXED_TIMING:-1}"
 "$server" --log_dir="$temp" > "$temp/server.log" 2>&1 &
 server_pid=$!
 for ((attempt = 0; attempt < 100; ++attempt)); do

@@ -666,14 +666,9 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
-      // The server might have changed its state after the deadline. Commit
-      // only the preedit we already own before forwarding a focus/boundary key.
-      if (request.key().kind() == Key::SPACE ||
-          request.key().action() == Key::TAB) {
-        FinishComposition(ic, state);
-      } else {
-        Close(ic, state);
-      }
+      // The server might already have applied the key. Keep the last preedit
+      // confirmed by the frontend and pass the current key through once.
+      FinishComposition(ic, state);
       return false;
     }
 

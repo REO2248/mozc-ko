@@ -368,10 +368,19 @@ int RunKoreanServer() {
   }
   const bool relaxed_test_timing = UseRelaxedTestTiming();
   KoreanServer server(relaxed_test_timing);
-  // Cold model loading can exceed the key IPC deadline. Prepare the
-  // shared resources for composition, suggestions and Hanja before listening.
-  Context(/*active=*/true).ApplySettings(config::Config::default_instance(),
-                                         relaxed_test_timing);
+  // A layout change must not compile the new layout while handling its first
+  // key. Load even the layouts that are not selected in the current profile.
+  for (const KoreanLayout layout :
+       {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
+        KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
+        KoreanLayout::kSebeolsikOld}) {
+    KoreanSession session(layout);
+  }
+  // Load the shared models, including the optional typo vocabulary, before
+  // the first request that enables them.
+  config::Config settings;
+  settings.mutable_korean_config()->set_typo(true);
+  Context(/*active=*/true).ApplySettings(settings, relaxed_test_timing);
   KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);
