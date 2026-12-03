@@ -1097,7 +1097,8 @@ TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
   for (const auto layout : {config::KoreanConfig::DUBEOLSIK_OLD,
                             config::KoreanConfig::SEBEOLSIK_OLD}) {
     SCOPED_TRACE(layout);
-    auto settings = config::ConfigHandler::GetCopiedConfig();
+    config::Config settings;
+    config::ConfigHandler::GetDefaultConfig(&settings);
     auto* korean = settings.mutable_korean_config();
     korean->set_layout(layout);
     korean->set_completion(false);
