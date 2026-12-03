@@ -37,8 +37,9 @@ jobs:
           bash .gitea/ci/install-bazel.sh
           echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
           digest=$( (sha256sum .gitea/workflows/linux-xwin.yml .gitea/ci/install-bazel.sh \
-            src/.bazeliskrc src/.bazelrc src/MODULE.bazel* src/bazel/xwin/* \
-            src/bazel/windows_sdk* src/bazel/rules_cc_* src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
+            .gitea/ci/xwin-case-aliases.sh src/.bazeliskrc src/.bazelrc src/MODULE.bazel* \
+            src/bazel/xwin/* src/bazel/windows_sdk* src/bazel/rules_cc_* \
+            src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           echo "MOZC_XWIN_FINGERPRINT=${digest%% *}" >> "$GITHUB_ENV"
 
@@ -64,6 +65,9 @@ jobs:
             --cache-dir "$download/cache" splat --output "$MOZC_XWIN_ROOT"
           du -sh "$MOZC_XWIN_ROOT"
 
+      - name: Alias the xwin import libraries for lld-link
+        run: bash .gitea/ci/xwin-case-aliases.sh "$MOZC_XWIN_ROOT"
+
       - name: Cache Bazel actions and downloads
         uses: actions/cache@v4
         with:
@@ -81,7 +85,7 @@ jobs:
           out="$GITHUB_WORKSPACE/dist"
           mkdir -p "$out/windows" "$out/test-logs"
           bazel --host_jvm_args=-Xmx3g build --config=xwin --config=release_build \
-            --jobs="$BAZEL_JOBS" --verbose_failures \
+            --jobs="$BAZEL_JOBS" --verbose_failures --keep_going \
             --disk_cache="$HOME/.cache/mozc-bazel/disk" \
             --repository_cache="$HOME/.cache/mozc-bazel/repository" \
             //win32/tip:mozc_tip64 //win32/tip:mozc_tip32 //server:mozc_server_win \
