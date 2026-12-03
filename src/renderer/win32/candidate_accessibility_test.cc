@@ -371,6 +371,8 @@ TEST(CandidateAccessibilityTest, NotifiesExternalClientAndInvalidatesOldRows) {
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 300; ++i) {
       update(first + i % 2);
+      ::RedrawWindow(window.m_hWnd, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_UPDATENOW);
     }
     const auto duration = std::chrono::steady_clock::now() - start;
     RecordProperty(property,

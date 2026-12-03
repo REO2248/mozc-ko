@@ -1021,10 +1021,11 @@ void DictionaryTool::DeleteWord() {
 
   QString message;
   if (rows.size() == 1) {
+    message = tr("Do you want to delete this word?");
     const auto* word = dic_content_->item(rows.front(), 1);
-    message = word && !word->text().isEmpty()
-                  ? tr("Do you want to delete \"%1\"?").arg(word->text())
-                  : tr("Do you want to delete this word?");
+    if (word && !word->text().isEmpty()) {
+      message += QStringLiteral("\n\n") + word->text();
+    }
   } else {
     message = tr("Do you want to delete the selected words?");
   }
