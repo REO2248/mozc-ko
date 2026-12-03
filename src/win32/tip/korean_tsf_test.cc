@@ -30,6 +30,7 @@
 #include "config/config_handler.h"
 #include "protocol/config.pb.h"
 #include "protocol/renderer_command.pb.h"
+#include "renderer/renderer_client.h"
 #include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
 #include "testing/gunit.h"
@@ -396,6 +397,11 @@ class TextStore final
   STDMETHODIMP GetTextExt(TsViewCookie, LONG start, LONG end, RECT* rect,
                           BOOL* clipped) override {
     if (no_layout) return TS_E_NOLAYOUT;
+    // Chromium exposes geometry from the active composition start. When
+    // there is no composition it exposes the caret, but not earlier text.
+    if (layout_from_caret && start < selection.acpEnd - layout_preedit_length) {
+      return TS_E_INVALIDPOS;
+    }
     *rect = {24 + start % 32 * 8, 50, 25 + end % 32 * 8, 69};
     if (rect->right <= rect->left) rect->right = rect->left + 1;
     *clipped = FALSE;
@@ -467,6 +473,8 @@ class TextStore final
   bool deny_sync = false;
   bool hold_async = false;
   bool no_layout = false;
+  bool layout_from_caret = false;
+  LONG layout_preedit_length = 0;
   bool read_only = false;
   bool fail_selection = false;
   bool deny_composition = false;
@@ -597,6 +605,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool DispatchRendererCommand(
       const commands::RendererCommand& command) override {
     if (command.visible()) ++rendered;
+    if (process_renderer) return process_renderer->ExecCommand(command);
     if (defer_render) {
       pending_render = command;
     } else {
@@ -682,6 +691,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   TipThreadContext thread;
   HWND receiver = nullptr;
   WindowManager* windows = nullptr;
+  renderer::RendererClient* process_renderer = nullptr;
   bool defer_render = false;
   bool posted = false;
   bool work_posted = false;
@@ -706,7 +716,14 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
                                              CLSCTX_INPROC_SERVER,
                                              IID_PPV_ARGS(&manager))));
     service_.manager = MakeComPtr<BackgroundThreadManager>(manager.get());
-    ASSERT_TRUE(SUCCEEDED(service_.manager->Activate(&service_.client_id)));
+    TfClientId owner_id = TF_CLIENTID_NULL;
+    ASSERT_TRUE(SUCCEEDED(service_.manager->Activate(&owner_id)));
+    wil::com_ptr_nothrow<ITfClientId> client_ids;
+    ASSERT_TRUE(SUCCEEDED(manager->QueryInterface(IID_PPV_ARGS(&client_ids))));
+    GUID test_tip;
+    ASSERT_TRUE(SUCCEEDED(::CoCreateGuid(&test_tip)));
+    ASSERT_TRUE(SUCCEEDED(client_ids->GetClientId(test_tip, &service_.client_id)));
+    ASSERT_NE(service_.client_id, owner_id);
     ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&document_)));
     store_ = MakeComPtr<TextStore>();
     store_->window =
@@ -717,7 +734,7 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     service_.native = store_.get();
     TfEditCookie owner = TF_INVALID_COOKIE;
     ASSERT_TRUE(SUCCEEDED(document_->CreateContext(
-        service_.client_id, 0, static_cast<ITextStoreACP*>(store_.get()),
+        owner_id, 0, static_cast<ITextStoreACP*>(store_.get()),
         &context_, &owner)));
     ASSERT_TRUE(SUCCEEDED(document_->Push(context_.get())));
     service_.context = context_.get();
@@ -751,22 +768,36 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     if (com_) ::CoUninitialize();
     config::ConfigHandler::SetConfigFileNameForTesting(original_config_);
   }
-  void Key(UINT vk, UINT scan = 0, bool pump = true) {
+  void Key(UINT vk, UINT scan = 0, bool pump = true, bool shift = false) {
     if (scan == 0) scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
     const LPARAM flags = 1 | (scan << 16);
     BOOL eaten = FALSE;
-    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
-                                                flags, &eaten),
-              S_OK);
-    if (eaten) {
-      EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk,
-                                              flags, &eaten),
+    {
+      // Pumping messages can update this thread's actual keyboard state.
+      // Supply the modifiers for each directly injected event at dispatch.
+      BYTE saved_keyboard[256]{};
+      ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+      const auto restore =
+          wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+      BYTE keyboard[256]{};
+      keyboard[VK_SHIFT] = shift ? 0x80 : 0;
+      ASSERT_TRUE(::SetKeyboardState(keyboard));
+      EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                                  flags, &eaten),
                 S_OK);
+      if (eaten) {
+        ASSERT_TRUE(::SetKeyboardState(keyboard));
+        EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk,
+                                                flags, &eaten),
+                  S_OK);
+      }
     }
     if (!eaten && !store_->read_only &&
         (vk == VK_RETURN || vk == VK_SPACE || vk == VK_TAB ||
-         (vk >= '0' && vk <= '9'))) {
-      store_->TypeNative(vk == VK_RETURN ? L'\n' : static_cast<wchar_t>(vk));
+         vk == VK_OEM_MINUS || (vk >= '0' && vk <= '9'))) {
+      store_->TypeNative(vk == VK_RETURN ? L'\n'
+                         : vk == VK_OEM_MINUS ? L'-'
+                                             : static_cast<wchar_t>(vk));
     }
     if (pump) service_.Pump();
   }
@@ -1175,6 +1206,133 @@ TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
   EXPECT_TRUE(store_->text.ends_with(L" 학1"));
 }
 
+TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type("dl");
+  Key('T', 0, true, /*shift=*/true);
+  Type("tmqs");
+  store_->layout_from_caret = true;
+  store_->layout_preedit_length = 1;
+  Type("l");
+  ASSERT_EQ(store_->text, L"있습니");
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  EXPECT_TRUE(::IsWindowVisible(State().suggestion_window));
+  EXPECT_EQ(::GetAncestor(State().suggestion_window, GA_ROOT),
+            State().suggestion_window);
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
+TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
+  wchar_t path[MAX_PATH];
+  const DWORD length = ::GetEnvironmentVariableW(
+      L"MOZC_KO_TSF_TEST_RENDERER_PATH", path, std::size(path));
+  if (!length) GTEST_SKIP() << "Set MOZC_KO_TSF_TEST_RENDERER_PATH";
+  ASSERT_LT(length, std::size(path));
+  ASSERT_TRUE(::ChangeWindowMessageFilterEx(service_.receiver,
+                                             TestService::ReceiptMessage(),
+                                             MSGFLT_ALLOW, nullptr));
+
+  // The packaged renderer uses the Windows profile for IPC discovery. The
+  // fixture keeps its configuration file in the temporary profile.
+  const std::string profile = SystemUtil::GetUserProfileDirectory();
+  SystemUtil::SetUserProfileDirectory("");
+  const auto restore = wil::scope_exit(
+      [&] { SystemUtil::SetUserProfileDirectory(profile); });
+  std::string service_name = "renderer";
+  if (const auto desktop = SystemUtil::GetDesktopNameAsString();
+      !desktop.empty()) {
+    service_name += "." + desktop;
+  }
+  auto client = renderer::RendererClient::CreateForTesting(
+      service_name, nullptr, nullptr,
+      renderer::RendererClient::RendererPathCheckMode::ENABLED,
+      WideToUtf8(path));
+  client->set_suppress_error_dialog(true);
+  service_.process_renderer = client.get();
+  const auto close = wil::scope_exit([&] {
+    service_.process_renderer = nullptr;
+    if (client->IsAvailable()) EXPECT_TRUE(client->Shutdown(false));
+  });
+
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type("gkrry");
+  Key(VK_SPACE);
+  ASSERT_EQ(store_->text, L"학교 ");
+  ASSERT_GT(service_.rendered, 1);
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(State().session.candidate_reading().empty());
+  const auto deadline = Clock::now() + std::chrono::seconds(4);
+  while (!State().session.SuggestionPresented() && Clock::now() < deadline) {
+    ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_POSTMESSAGE);
+    service_.Pump();
+  }
+  ASSERT_TRUE(client->IsAvailable());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  const HWND window = State().suggestion_window;
+  ASSERT_TRUE(::IsWindowVisible(window));
+  EXPECT_EQ(::GetAncestor(window, GA_ROOT), window);
+  DWORD renderer_pid = 0;
+  ASSERT_NE(::GetWindowThreadProcessId(window, &renderer_pid), 0);
+  EXPECT_NE(renderer_pid, ::GetCurrentProcessId());
+  RECT bounds{};
+  ASSERT_TRUE(::GetWindowRect(window, &bounds));
+  EXPECT_NE(::MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL), nullptr);
+  ASSERT_TRUE(State().CheckSuggestionVisibility(service_.receiver));
+  Key(VK_TAB);
+  EXPECT_TRUE(store_->text.starts_with(L"학교 "));
+  EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 ").size());
+  EXPECT_FALSE(store_->text.ends_with(L'\t'));
+}
+
+TEST_F(KoreanTsfTest, NativeNumberShowsSuggestionsAndTabReplacesIt) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->layout_from_caret = true;
+  for (UINT key : {'1', '2', '3'}) Key(key);
+  ASSERT_EQ(store_->text, L"123");
+  ASSERT_GT(service_.edits, 0) << "Native text change reached no TSF edit sink";
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"백이십삼");
+}
+
+TEST_F(KoreanTsfTest, NativeDateShowsSuggestionsAndTabReplacesIt) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->layout_from_caret = true;
+  for (char key : std::string_view("2026-12-03")) {
+    Key(key == '-' ? VK_OEM_MINUS : key);
+  }
+  ASSERT_EQ(store_->text, L"2026-12-03");
+  ASSERT_GT(service_.edits, 0) << "Native text change reached no TSF edit sink";
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"2026년 12월 3일");
+}
+
+TEST_F(KoreanTsfTest, AppleEmojiShowsAndDownEnterSelectsIt) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type("tkrh");
+  store_->layout_from_caret = true;
+  store_->layout_preedit_length = 1;
+  Type("k");
+  ASSERT_EQ(store_->text, L"사과");
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  const auto& rows = *State().session.candidates();
+  const auto apple = std::ranges::find(rows, "🍎", &KoreanSession::Candidate::text);
+  ASSERT_NE(apple, rows.end());
+  const size_t presses = std::distance(rows.begin(), apple) + 1;
+  for (size_t i = 0; i < presses; ++i) {
+    Key(VK_DOWN);
+    ASSERT_TRUE(State().session.SuggestionPresented());
+  }
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"\U0001f34e");
+}
+
 TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("rlwhs");  // 기존
@@ -1325,14 +1483,7 @@ TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
 TEST_F(KoreanTsfTest, ShiftEnterCommitsWithoutAddingApplicationNewline) {
   State().session = KoreanSession(KoreanLayout::kDubeolsik);
   Type("gkr");
-  std::array<BYTE, 256> keyboard{};
-  ASSERT_TRUE(::GetKeyboardState(keyboard.data()));
-  auto shifted = keyboard;
-  shifted[VK_SHIFT] |= 0x80;
-  ASSERT_TRUE(::SetKeyboardState(shifted.data()));
-  const auto restore =
-      wil::scope_exit([&] { ::SetKeyboardState(keyboard.data()); });
-  Key(VK_RETURN);
+  Key(VK_RETURN, 0, true, /*shift=*/true);
   EXPECT_EQ(store_->text, L"학");
   EXPECT_FALSE(State().session.IsComposing());
 }
