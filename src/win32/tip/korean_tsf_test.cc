@@ -145,8 +145,7 @@ HRESULT LoadUnregisteredTip(const wchar_t* path,
       FAILED(result)) {
     return result;
   }
-  return factory->CreateInstance(nullptr, __uuidof(ITfTextInputProcessorEx),
-                                 reinterpret_cast<void**>(tip));
+  return factory->CreateInstance(nullptr, IID_PPV_ARGS(tip));
 }
 
 TEST(KoreanTipPerf, ActivateUnregisteredTip) {
@@ -770,6 +769,9 @@ void ProbeFirstConversionWithUnregisteredTip(bool symbol) {
   }
   ASSERT_TRUE(visible.window) << "No visible window from the staged renderer";
   ASSERT_EQ(receipt_window, visible.window);
+  ASSERT_EQ(reinterpret_cast<WPARAM>(
+                ::GetPropW(visible.window, kHanjaVisibleToken)),
+            receipt_token);
   std::cout << "real DLL receipt_ms=" << receipt_ms << '\n';
   if (symbol) {
     // Symbol conversion does not write Hanja history. Read the expected row
