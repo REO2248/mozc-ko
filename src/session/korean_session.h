@@ -167,6 +167,9 @@ class KoreanSession {
   }
   // Half-open byte offsets into the original eojeol for a noun conversion.
   std::optional<HanjaSpan> HanjaNounSpan() const;
+  // Original byte range replaced by one candidate. Requires HasHanja().
+  // In per-character mode this is the current syllable.
+  HanjaSpan HanjaCandidateSpan() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   bool HanjaHistoryIsCurrent(bool allowed,

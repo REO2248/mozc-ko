@@ -971,17 +971,17 @@ class TipTextServiceImpl
       return E_INVALIDARG;
     }
     *unknown = nullptr;
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    return E_NOINTERFACE;
-#endif
     if (::IsEqualGUID(IID_ITfFnReconversion, iid)) {
       *unknown = MakeComPtr<TipReconvertFunction>(this).detach();
-    } else if (::IsEqualGUID(TipPreferredTouchKeyboard::GetIID(), iid)) {
-      *unknown = TipPreferredTouchKeyboard::New().detach();
-    } else {
-      return E_NOINTERFACE;
+      return *unknown ? S_OK : E_OUTOFMEMORY;
     }
-    return *unknown ? S_OK : E_OUTOFMEMORY;
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+    if (::IsEqualGUID(TipPreferredTouchKeyboard::GetIID(), iid)) {
+      *unknown = TipPreferredTouchKeyboard::New().detach();
+      return *unknown ? S_OK : E_OUTOFMEMORY;
+    }
+#endif
+    return E_NOINTERFACE;
   }
 
   // ITfCompartmentEventSink

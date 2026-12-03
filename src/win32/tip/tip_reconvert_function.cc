@@ -45,6 +45,7 @@
 #include "base/win32/com.h"
 #include "win32/tip/tip_candidate_list.h"
 #include "win32/tip/tip_edit_session.h"
+#include "win32/tip/tip_edit_session_impl.h"
 #include "win32/tip/tip_query_provider.h"
 
 namespace mozc {
@@ -57,7 +58,44 @@ constexpr std::wstring_view kReconvertFunctionDisplayName =
     L"Google Japanese Input: Reconversion Function";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
 constexpr std::wstring_view kReconvertFunctionDisplayName =
-    L"Mozc: Reconversion Function";
+    L"mozc-ko: Hanja Reconversion";
+
+template <typename Callback>
+class ReconversionEditSession : public TipComImplements<ITfEditSession> {
+ public:
+  explicit ReconversionEditSession(Callback callback)
+      : callback_(std::move(callback)) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    return callback_(cookie);
+  }
+
+ private:
+  Callback callback_;
+};
+
+template <typename Callback>
+HRESULT RequestReconversionEdit(TipTextService* service, ITfContext* context,
+                                DWORD flags, Callback callback) {
+  auto edit =
+      MakeComPtr<ReconversionEditSession<Callback> >(std::move(callback));
+  HRESULT session_result = E_FAIL;
+  const HRESULT request = context->RequestEditSession(
+      service->GetClientID(), edit.get(), flags, &session_result);
+  return FAILED(request) ? request : session_result;
+}
+
+HRESULT ReconvertKorean(TipTextService* service, ITfRange* range,
+                        KoreanReconversion* result) {
+  wil::com_ptr_nothrow<ITfContext> context;
+  if (FAILED(range->GetContext(&context)) || !context) return E_FAIL;
+  return RequestReconversionEdit(
+      service, context.get(), TF_ES_SYNC | TF_ES_READ,
+      [&](TfEditCookie cookie) {
+        return TipEditSessionImpl::ReconvertKorean(service, context.get(),
+                                                   cookie, range, result);
+      });
+}
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
 }  // namespace
@@ -72,11 +110,24 @@ STDMETHODIMP TipReconvertFunction::QueryRange(
   if (range == nullptr) {
     return E_INVALIDARG;
   }
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   if (new_range == nullptr) {
     return E_INVALIDARG;
   }
-  *new_range = nullptr;
+#endif
+  if (new_range) *new_range = nullptr;
+  SaveToOptionalOutParam(FALSE, opt_convertible);
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  KoreanReconversion result;
+  const HRESULT hr = ReconvertKorean(text_service_.get(), range, &result);
+  if (FAILED(hr)) return hr;
+  if (hr == S_OK) {
+    if (new_range) *new_range = result.range.detach();
+    SaveToOptionalOutParam(TRUE, opt_convertible);
+  }
+  return S_OK;
+#else
   wil::com_ptr_nothrow<ITfContext> context;
   if (FAILED(range->GetContext(&context))) {
     return E_FAIL;
@@ -107,15 +158,46 @@ STDMETHODIMP TipReconvertFunction::QueryRange(
   }
   SaveToOptionalOutParam(TRUE, opt_convertible);
   return S_OK;
+#endif
 }
 
 STDMETHODIMP
 TipReconvertFunction::GetReconversion(
     ITfRange* absl_nullable range,
     ITfCandidateList** absl_nullable candidate_list) {
-  if (range == nullptr) {
+  if (candidate_list == nullptr) {
     return E_INVALIDARG;
   }
+  *candidate_list = nullptr;
+  if (range == nullptr) return E_INVALIDARG;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  KoreanReconversion result;
+  const HRESULT hr = ReconvertKorean(text_service_.get(), range, &result);
+  if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
+  std::vector<std::wstring> candidates;
+  candidates.reserve(result.replacements.size());
+  for (const auto& replacement : result.replacements) {
+    candidates.push_back(
+        result.original.substr(0, result.prefix_units) + replacement +
+        result.original.substr(result.original.size() - result.suffix_units));
+  }
+  TipCandidateOnFinalize finalize =
+      [service = text_service_, result = std::move(result)](
+          size_t index, std::wstring_view) mutable {
+        wil::com_ptr_nothrow<ITfContext> context;
+        if (FAILED(result.range->GetContext(&context)) || !context) return;
+        RequestReconversionEdit(
+            service.get(), context.get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+            [service, context, result = std::move(result),
+             index](TfEditCookie cookie) {
+              return TipEditSessionImpl::FinalizeKoreanReconversion(
+                  service.get(), context.get(), cookie, result, index);
+            });
+      };
+  return SaveToOutParam(
+      MakeComPtr<TipCandidateList>(std::move(candidates), std::move(finalize)),
+      candidate_list);
+#else
   std::unique_ptr<TipQueryProvider> provider(TipQueryProvider::Create());
   if (!provider) {
     return E_FAIL;
@@ -132,25 +214,33 @@ TipReconvertFunction::GetReconversion(
   return SaveToOutParam(MakeComPtr<TipCandidateList>(
                             std::move(candidates), OnCandidateFinalize(range)),
                         candidate_list);
+#endif
 }
 
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
 TipCandidateOnFinalize TipReconvertFunction::OnCandidateFinalize(
     wil::com_ptr_nothrow<ITfRange> range) const {
-  return [this, range = std::move(range)](size_t index,
-                                          std::wstring_view candidate) {
-    TipEditSession::SetTextAsync(text_service_.get(), candidate, range.get());
+  return [service = text_service_, range = std::move(range)](
+             size_t, std::wstring_view candidate) {
+    TipEditSession::SetTextAsync(service.get(), candidate, range.get());
   };
 }
+#endif
 
 STDMETHODIMP TipReconvertFunction::Reconvert(ITfRange* absl_nullable range) {
   if (range == nullptr) {
     return E_INVALIDARG;
   }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  const HRESULT hr = ReconvertKorean(text_service_.get(), range, nullptr);
+  if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
+#else
   if (!TipEditSession::ReconvertFromApplicationSync(text_service_.get(),
                                                     range)) {
     return E_FAIL;
   }
+#endif
   return S_OK;
 }
 

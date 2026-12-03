@@ -1,6 +1,7 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <ctffunc.h>
 #include <inputscope.h>
 #include <msctf.h>
 #include <textstor.h>
@@ -44,6 +45,7 @@
 #include "win32/tip/tip_hanja_boundary.h"
 #include "win32/tip/tip_keyevent_handler.h"
 #include "win32/tip/tip_private_context.h"
+#include "win32/tip/tip_reconvert_function.h"
 #include "win32/tip/tip_status.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
@@ -854,6 +856,33 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   }
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
+  }
+  wil::com_ptr_nothrow<ITfRange> ReadSelection() {
+    class SelectionEdit final
+        : public ComImplements<ComImplementsTraits, ITfEditSession> {
+     public:
+      explicit SelectionEdit(ITfContext* context) : context_(context) {}
+      STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+        TF_SELECTION selection{};
+        ULONG fetched = 0;
+        const HRESULT hr = context_->GetSelection(cookie, TF_DEFAULT_SELECTION,
+                                                  1, &selection, &fetched);
+        range.attach(selection.range);
+        return hr == S_OK && fetched == 1 && range ? S_OK : E_FAIL;
+      }
+
+      wil::com_ptr_nothrow<ITfRange> range;
+
+     private:
+      ITfContext* context_;
+    };
+    auto edit = MakeComPtr<SelectionEdit>(context_.get());
+    HRESULT result = E_FAIL;
+    EXPECT_EQ(context_->RequestEditSession(service_.client_id, edit.get(),
+                                           TF_ES_SYNC | TF_ES_READ, &result),
+              S_OK);
+    EXPECT_EQ(result, S_OK);
+    return std::move(edit->range);
   }
   void ShiftKey(UINT vk, UINT scan) {
     Key(vk, scan, /*pump=*/true, /*shift=*/true);
@@ -1774,6 +1803,136 @@ TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   Key(VK_RETURN);
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"이전 學校");
+}
+
+TEST_F(KoreanTsfTest, HostReconversionIsExposedByFunctionProvider) {
+  auto text_service = TipTextServiceFactory::Create();
+  wil::com_ptr_nothrow<ITfFunctionProvider> provider;
+  ASSERT_EQ(text_service->QueryInterface(IID_PPV_ARGS(&provider)), S_OK);
+  wil::com_ptr_nothrow<IUnknown> function;
+  ASSERT_EQ(
+      provider->GetFunction(GUID_NULL, __uuidof(ITfFnReconversion), &function),
+      S_OK);
+  wil::com_ptr_nothrow<ITfFnReconversion> reconvert;
+  EXPECT_EQ(function->QueryInterface(IID_PPV_ARGS(&reconvert)), S_OK);
+}
+
+TEST_F(KoreanTsfTest, HostReconversionReturnsCandidatesAndWritesOnlyNfdNoun) {
+  store_->SetDocument(L" 학교에서 ");
+  store_->Select(1, 10);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  ASSERT_EQ(function->QueryRange(input.get(), nullptr, &convertible), S_OK);
+  EXPECT_TRUE(convertible);
+  store_->PlaceCaret(store_->End());
+  wil::com_ptr_nothrow<ITfCandidateList> candidates;
+  ASSERT_EQ(function->GetReconversion(target.get(), &candidates), S_OK);
+  ASSERT_TRUE(candidates);
+  function.reset();
+  ULONG count = 0;
+  ASSERT_EQ(candidates->GetCandidateNum(&count), S_OK);
+  ASSERT_GT(count, 0);
+  wil::com_ptr_nothrow<ITfCandidateString> first;
+  ASSERT_EQ(candidates->GetCandidate(0, &first), S_OK);
+  wil::unique_bstr text;
+  ASSERT_EQ(first->GetString(text.addressof()), S_OK);
+  EXPECT_STREQ(text.get(), L"學校에서");
+  ASSERT_EQ(candidates->SetResult(0, CAND_SELECTED), S_OK);
+  EXPECT_TRUE(store_->text_writes.empty());
+  store_->writable_end = 6;
+  ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L" 學校에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 6}}));
+}
+
+TEST_F(KoreanTsfTest, HostReconvertOpensImeCandidatesFromCaret) {
+  store_->SetDocument(L" 학교에서 ");
+  store_->PlaceCaret(5);
+  auto input = ReadSelection();
+  ASSERT_TRUE(input);
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  wil::com_ptr_nothrow<ITfRange> target;
+  BOOL convertible = FALSE;
+  ASSERT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+  ASSERT_TRUE(convertible && target);
+  ASSERT_EQ(function->Reconvert(target.get()), S_OK);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  EXPECT_EQ(store_->text, L" 학교에서 ");
+  service_.Pump();
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L" 學校에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 3}}));
+}
+
+TEST_F(KoreanTsfTest, HostReconversionRejectsProtectedAndSplitGraphemes) {
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  const auto expect_rejected = [&] {
+    auto input = ReadSelection();
+    ASSERT_TRUE(input);
+    wil::com_ptr_nothrow<ITfRange> target;
+    BOOL convertible = TRUE;
+    EXPECT_EQ(function->QueryRange(input.get(), &target, &convertible), S_OK);
+    EXPECT_FALSE(convertible);
+    EXPECT_FALSE(target);
+    wil::com_ptr_nothrow<ITfCandidateList> candidates;
+    EXPECT_EQ(function->GetReconversion(input.get(), &candidates), E_FAIL);
+    EXPECT_FALSE(candidates);
+    EXPECT_EQ(function->Reconvert(input.get()), E_FAIL);
+    EXPECT_FALSE(State().session.HasHanja());
+  };
+  store_->SetDocument(L"학교");
+  store_->Select(0, 2);
+  for (InputScope scope : {IS_PASSWORD, IS_PRIVATE}) {
+    store_->SetScope(scope);
+    store_->text_reads.clear();
+    expect_rejected();
+    EXPECT_TRUE(store_->text_reads.empty());
+  }
+  store_->SetMixedScope(1);
+  store_->text_reads.clear();
+  expect_rejected();
+  EXPECT_TRUE(store_->text_reads.empty());
+  store_->SetScope(IS_DEFAULT);
+  store_->SetDocument(L"학교\u0301");
+  expect_rejected();
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, DeferredHostReconversionRechecksScopeAndText) {
+  auto function = MakeComPtr<TipReconvertFunction>(&service_);
+  for (bool protect : {false, true}) {
+    store_->SetScope(IS_DEFAULT);
+    store_->SetDocument(L"학교");
+    store_->Select(0, 2);
+    auto input = ReadSelection();
+    ASSERT_TRUE(input);
+    wil::com_ptr_nothrow<ITfCandidateList> candidates;
+    ASSERT_EQ(function->GetReconversion(input.get(), &candidates), S_OK);
+    store_->deny_sync = true;
+    store_->hold_async = true;
+    ASSERT_EQ(candidates->SetResult(0, CAND_FINALIZED), S_OK);
+    ASSERT_TRUE(WaitForPendingLock());
+    if (protect) {
+      store_->SetScope(IS_PRIVATE);
+    } else {
+      store_->SetDocument(L"학생");
+    }
+    store_->text_reads.clear();
+    store_->GrantPending();
+    service_.Pump();
+    EXPECT_EQ(store_->text, protect ? L"학교" : L"학생");
+    EXPECT_TRUE(store_->text_writes.empty());
+    if (protect) EXPECT_TRUE(store_->text_reads.empty());
+    store_->deny_sync = false;
+    store_->hold_async = false;
+  }
 }
 
 TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
