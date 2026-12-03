@@ -155,12 +155,12 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
   edited.set_completion(true);
   ApplyKoreanSettingsEdits(initial, edited, &stored);
   const auto updated_registry = [](const wchar_t* name) -> std::optional<uint32_t> {
-    if (std::wstring_view(name) == L"KoreanLayout") return 2;
+    if (std::wstring_view(name) == L"KoreanLayout") return 4;
     if (std::wstring_view(name) == L"KoreanCompletion") return 0;
     return std::nullopt;
   };
   const auto effective = WithKoreanRegistryDefaults(stored, updated_registry);
-  EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_FINAL);
+  EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_OLD);
   EXPECT_TRUE(effective.completion());
 }
 

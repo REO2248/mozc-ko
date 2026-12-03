@@ -387,6 +387,8 @@ message KoreanConfig {
     DUBEOLSIK = 0;
     SEBEOLSIK_390 = 1;
     SEBEOLSIK_FINAL = 2;
+    DUBEOLSIK_OLD = 3;
+    SEBEOLSIK_OLD = 4;
   }
   optional Layout layout = 1 [default = DUBEOLSIK];
   optional mozc.hangul.Options engine_options = 2;

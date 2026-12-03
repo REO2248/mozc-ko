@@ -29,6 +29,16 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
           hangul::LoadBuiltinLayout("sebeolsik-final").value();
       return compiled;
     }
+    case KoreanLayout::kDubeolsikOld: {
+      static const auto compiled =
+          hangul::LoadBuiltinLayout("dubeolsik-old").value();
+      return compiled;
+    }
+    case KoreanLayout::kSebeolsikOld: {
+      static const auto compiled =
+          hangul::LoadBuiltinLayout("sebeolsik-old").value();
+      return compiled;
+    }
     default: {
       static const auto compiled =
           hangul::LoadBuiltinLayout("dubeolsik").value();

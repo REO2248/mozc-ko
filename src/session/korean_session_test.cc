@@ -122,6 +122,23 @@ TEST(KoreanSessionTest, RepeatDoesNotMakeATenseInitial) {
   CheckStep(session, {Physical(0x25), "ㄲ"});
 }
 
+TEST(KoreanSessionTest, OldHangulPhysicalKeysAndToneUndo) {
+  KoreanSession session(KoreanLayout::kDubeolsikOld);
+  CheckStep(session, {Physical(0x22), "ᄒᅠ"});        // G
+  CheckStep(session, {Physical(0x25, true), "ᄒᆞ"});  // Shift+K
+  CheckStep(session, {Physical(0x1f), "ᄒᆞᆫ"});       // S
+  CheckStep(session, {Physical(0x1a, true), "ᄒᆞᆫ〮"});
+  CheckStep(session, {{Kind::kBackspace}, "ᄒᆞᆫ"});
+  CheckStep(session, {Physical(0x29, true), "", "ᄒᆞᆫ"});
+
+  session.SetInputMethod(KoreanLayout::kSebeolsikOld, {});
+  CheckStep(session, {Physical(0x32), "ᄒᅠ"});        // M
+  CheckStep(session, {Physical(0x35, true), "ᄒᆞ"});  // Shift+Slash
+  CheckStep(session, {Physical(0x1f), "ᄒᆞᆫ"});       // S (fixed final)
+  CheckStep(session, {Physical(0x1b, true), "ᄒᆞᆫ〯"});
+  CheckStep(session, {{Kind::kEnter}, "", "ᄒᆞᆫ〯"});
+}
+
 TEST(KoreanSessionTest, ChangesLayoutAndCompositionOptionsBetweenWords) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   CheckStep(session, {Physical(0x25), "ㅏ"});

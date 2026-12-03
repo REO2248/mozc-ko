@@ -1,0 +1,66 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+
+id: "dubeolsik-old"
+name: "두벌식 옛한글"
+base: "dubeolsik"
+automaton: "dubeolsik-old"
+
+# Fillers and dental initials (same physical keys on both layouts).
+key { key: "BracketLeft" jamo: "LU+115F" }
+key { key: "BracketRight" jamo: "VU+1160" }
+key { key: "Shift+Digit6" jamo: "LU+113C" }
+key { key: "Shift+Minus" jamo: "LU+113E" }
+key { key: "Shift+Equal" jamo: "LU+114E" }
+key { key: "Shift+Comma" jamo: "LU+1150" }
+key { key: "Shift+Period" jamo: "LU+1154" }
+key { key: "Shift+Backslash" jamo: "LU+1155" }
+
+# Araea and the four archaic consonants.
+key { key: "Shift+KeyK" jamo: "VU+119E" }
+key { key: "Shift+KeyS" jamo: "Cㅿ" }
+key { key: "Shift+KeyD" jamo: "Cㆁ" }
+key { key: "Shift+KeyG" jamo: "Cㆆ" }
+key { key: "Shift+KeyV" jamo: "Cㅸ" }
+
+# Tone marks follow the syllable. Shift+Backquote commits without text.
+key { key: "Shift+BracketLeft" text: "〮" }
+key { key: "Shift+BracketRight" text: "〯" }
+key { key: "Shift+Backquote" text: "" }
+
+# Historical samples from the 15th-century Hunminjeongeum Eonhae preface.
+# Witness: https://atlas.mkhz.kr/archive/hunminjeongeum-eonhae/hmje_01_seomun
+# Tests transcribe only the historical text, with marks after each syllable.
+test { name: "나랏〮말〯ᄊᆞ미〮"
+       keys: "s k f k t { a k f } T K a l { ~"
+       expect: "–｜ᄂᅠ → –｜나 → –｜날 → 나｜라 → –｜랏 → –｜랏〮 → 랏〮｜ᄆᅠ → –｜마 → –｜말 → –｜말〯 → 말〯｜ᄊᅠ → –｜ᄊᆞ → –｜ᄊᆞᆷ → ᄊᆞ｜미 → –｜미〮 → 미〮｜–" }
+test { name: "수〯ᄫᅵ〮"
+       keys: "t n } V l { ~"
+       expect: "–｜ᄉᅠ → –｜수 → –｜수〯 → 수〯｜ᄫᅠ → –｜ᄫᅵ → –｜ᄫᅵ〮 → ᄫᅵ〮｜–" }
+test { name: "ᅀᅳᆯ〮"
+       keys: "S m f { ~"
+       expect: "–｜ᅀᅠ → –｜ᅀᅳ → –｜ᅀᅳᆯ → –｜ᅀᅳᆯ〮 → ᅀᅳᆯ〮｜–" }
+test { name: "ᅙᅳᆷ"
+       keys: "G m a ~"
+       expect: "–｜ᅙᅠ → –｜ᅙᅳ → –｜ᅙᅳᆷ → ᅙᅳᆷ｜–" }
+test { name: "ᅌᅥᆼ〮"
+       keys: "D j d { ~"
+       expect: "–｜ᅌᅠ → –｜ᅌᅥ → –｜ᅌᅥᆼ → –｜ᅌᅥᆼ〮 → ᅌᅥᆼ〮｜–" }
+test { name: "부ᇙ〮"
+       keys: "q n f G { ~"
+       expect: "–｜ᄇᅠ → –｜부 → –｜불 → –｜부ᇙ → –｜부ᇙ〮 → 부ᇙ〮｜–" }
+test { name: "ᄡᅮ〮 undo and retype"
+       keys: "q t n { BS BS BS t n { ~"
+       expect: "–｜ᄇᅠ → –｜ᄡᅠ → –｜ᄡᅮ → –｜ᄡᅮ〮 → –｜ᄡᅮ → –｜ᄡᅠ → –｜ᄇᅠ → –｜ᄡᅠ → –｜ᄡᅮ → –｜ᄡᅮ〮 → ᄡᅮ〮｜–" }
+
+test { name: "Extended-A L, Extended-B V and T in one syllable"
+       keys: "e a h u s f BS f ~"
+       expect: "–｜ᄃᅠ → –｜ꥠᅠ → –｜ꥠᅩ → –｜ꥠힰ → –｜ꥠힰᆫ → –｜ꥠힰퟋ → –｜ꥠힰᆫ → –｜ꥠힰퟋ → ꥠힰퟋ｜–" }
+test { name: "explicit fillers for a stand-alone old final"
+       keys: "[ ] D BS D ~"
+       expect: "–｜ᅟᅠ → –｜ᅟᅠ → –｜ᅟᅠᇰ → –｜ᅟᅠ → –｜ᅟᅠᇰ → ᅟᅠᇰ｜–" }
+test { name: "boundary prevents liaison and inserts no character"
+       keys: "w h D ~ d k ~"
+       expect: "–｜ᄌᅠ → –｜조 → –｜조ᇰ → 조ᇰ｜– → –｜ᄋᅠ → –｜아 → 아｜–" }

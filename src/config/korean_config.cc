@@ -80,7 +80,8 @@ KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
   KoreanConfig result = config;
   if (!result.has_layout()) {
     if (const auto layout = read(L"KoreanLayout");
-        layout && *layout <= KoreanConfig::SEBEOLSIK_FINAL) {
+        layout && *layout <= KoreanConfig::Layout_MAX &&
+        KoreanConfig::Layout_IsValid(static_cast<int>(*layout))) {
       result.set_layout(static_cast<KoreanConfig::Layout>(*layout));
     }
   }

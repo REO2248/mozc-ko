@@ -63,10 +63,14 @@ exports_files(glob([
     )
     for name, var in [
         ("keymap_dubeolsik", "kKeymapDubeolsik"),
+        ("keymap_dubeolsik_old", "kKeymapDubeolsikOld"),
         ("keymap_sebeolsik_390", "kKeymapSebeolsik390"),
         ("keymap_sebeolsik_final", "kKeymapSebeolsikFinal"),
+        ("keymap_sebeolsik_old", "kKeymapSebeolsikOld"),
         ("automaton_dubeolsik", "kAutomatonDubeolsik"),
+        ("automaton_dubeolsik_old", "kAutomatonDubeolsikOld"),
         ("automaton_sebeolsik", "kAutomatonSebeolsik"),
+        ("automaton_sebeolsik_old", "kAutomatonSebeolsikOld"),
     ]
 ]
 
@@ -123,10 +127,14 @@ mozc_cc_library(
     srcs = [
         "layout.cc",
         ":gen_automaton_dubeolsik",
+        ":gen_automaton_dubeolsik_old",
         ":gen_automaton_sebeolsik",
+        ":gen_automaton_sebeolsik_old",
         ":gen_keymap_dubeolsik",
+        ":gen_keymap_dubeolsik_old",
         ":gen_keymap_sebeolsik_390",
         ":gen_keymap_sebeolsik_final",
+        ":gen_keymap_sebeolsik_old",
     ],
     hdrs = ["layout.h"],
     deps = [

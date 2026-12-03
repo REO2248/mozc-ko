@@ -78,7 +78,8 @@ message Key {
   // case may be used.
   optional string jamo = 2;  // "Lㄱ", "Vㅏ", "Tㄱ", "Cㄱ", "LU+1140", ...
   // A single Hangul tone mark (U+302E/U+302F) attaches to the current
-  // syllable. Other text is committed as-is.
+  // syllable. Other text is committed as-is. Empty text just commits the
+  // current syllable, providing a boundary without inserting a character.
   optional string text = 3;
   // Conditional outputs (갈마들이 etc.). The first case whose `when` holds is
   // used. An unconditional case always holds and must be last. No match:

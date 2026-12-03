@@ -502,14 +502,18 @@ TEST(EngineTest, ConjoiningIsolatedJamoOption) {
 
 using KeySeq = std::u32string;
 
-// Shortest key sequence (1 or 2 keys) for each jamo of each role, using
-// unconditional single-output keys and unconditional combinations.
+// Shortest fresh-key sequence for each jamo. The engine can combine the
+// current slot value with a single new key, so only the left side can be
+// assembled from multiple strokes.
 std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
     const CompiledLayout& layout) {
   std::map<std::pair<Role, char32_t>, KeySeq> out;
   auto add = [&](Role r, char32_t j, KeySeq k) {
     auto [it, inserted] = out.emplace(std::make_pair(r, j), k);
-    if (!inserted && k.size() < it->second.size()) it->second = k;
+    if (inserted) return true;
+    if (k.size() >= it->second.size()) return false;
+    it->second = std::move(k);
+    return true;
   };
   for (char32_t key = 0x21; key < 0x7F; ++key) {
     const KeyStroke ks = *FromUsChar(key);
@@ -527,18 +531,22 @@ std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
     }
   }
   const auto singles = out;
-  for (const auto& [pair, rules] : layout.combine) {
-    const Role r = RoleOf(pair.first);
-    const auto a = singles.find({r, pair.first});
-    const auto b = singles.find({r, pair.second});
-    if (a == singles.end() || b == singles.end()) continue;
-    for (const CombineRule& rule : rules) {
-      if (RuleActive(rule, layout.options)) {
-        add(r, rule.result, a->second + b->second);
-        break;
+  bool changed;
+  do {
+    changed = false;
+    for (const auto& [pair, rules] : layout.combine) {
+      const Role r = RoleOf(pair.first);
+      const auto a = out.find({r, pair.first});
+      const auto b = singles.find({r, pair.second});
+      if (a == out.end() || b == singles.end()) continue;
+      for (const CombineRule& rule : rules) {
+        if (RuleActive(rule, layout.options) && rule.when.Eval({})) {
+          changed |= add(r, rule.result, a->second + b->second);
+          break;
+        }
       }
     }
-  }
+  } while (changed);
   return out;
 }
 
@@ -575,6 +583,56 @@ TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
       ++typed;
     }
     EXPECT_EQ(typed, 11172) << id;
+  }
+}
+
+TEST(EngineTest, EveryConjoiningJamoOnBothOldHangulLayouts) {
+  for (const std::string_view id : {"dubeolsik-old", "sebeolsik-old"}) {
+    const auto layout = Builtin(id);
+    const auto keys = JamoKeys(*layout);
+    Engine e(layout);
+    int typed = 0;
+    for (char32_t jamo = 0x1100; jamo <= 0xD7FB; ++jamo) {
+      const Role role = RoleOf(jamo);
+      if (role == Role::kNone) continue;
+      SCOPED_TRACE(absl::StrCat(id, " U+", absl::Hex(jamo)));
+      const char32_t l = role == Role::kL ? jamo : U'ᄀ';
+      const char32_t v = role == Role::kV ? jamo : U'ᅡ';
+      const char32_t t = role == Role::kT ? jamo : 0;
+      const auto lk = keys.find({Role::kL, l});
+      const auto vk = keys.find({Role::kV, v});
+      const auto tk = keys.find({Role::kT, t});
+      ASSERT_NE(lk, keys.end());
+      ASSERT_NE(vk, keys.end());
+      ASSERT_TRUE(!t || tk != keys.end());
+      const KeySeq seq = lk->second + vk->second + (t ? tk->second : KeySeq());
+      std::u32string expected{l, v};
+      if (t) expected.push_back(t);
+      if (const auto modern = ComposeSyllable(l, v, t)) {
+        expected.assign(1, *modern);
+      }
+      std::vector<std::string> snapshots{""};
+      for (char32_t key : seq) {
+        const Result r = Press(e, key);
+        ASSERT_TRUE(r.consumed);
+        ASSERT_TRUE(r.commit.empty());
+        snapshots.push_back(r.preedit);
+      }
+      ASSERT_EQ(e.Preedit(), ToUtf8(expected));
+      for (size_t i = seq.size(); i > 0; --i) {
+        const Result r = e.Backspace();
+        ASSERT_TRUE(r.consumed);
+        ASSERT_TRUE(r.commit.empty());
+        ASSERT_EQ(r.preedit, snapshots[i - 1]);
+      }
+      ASSERT_FALSE(e.Backspace().consumed);
+      std::string commit;
+      Type(e, seq, &commit);
+      ASSERT_TRUE(commit.empty());
+      ASSERT_EQ(e.Flush().commit, ToUtf8(expected));
+      ++typed;
+    }
+    EXPECT_EQ(typed, 357);
   }
 }
 
@@ -633,10 +691,11 @@ TEST(EngineTest, RandomSequences) {
         const auto preedit = DecodeUtf8(r.preedit);
         ASSERT_TRUE(commit.has_value()) << layout->id << " " << trace;
         ASSERT_TRUE(preedit.has_value()) << layout->id << " " << trace;
-        ASSERT_LE(preedit->size(), 3u) << layout->id << " " << trace;
+        ASSERT_LE(preedit->size(), 4u) << layout->id << " " << trace;
         ASSERT_EQ(r.preedit, e.Preedit()) << layout->id << " " << trace;
         for (char32_t c : *preedit) {
-          ASSERT_TRUE(RoleOf(c) != Role::kNone || c == kLFiller ||
+          ASSERT_TRUE(c == 0x302E || c == 0x302F ||
+                      RoleOf(c) != Role::kNone || c == kLFiller ||
                       c == kVFiller || (c >= kSBase && c < kSBase + kSCount) ||
                       ToCompat(CompatToRole(c, Role::kL)) == c ||
                       ToCompat(CompatToRole(c, Role::kV)) == c ||

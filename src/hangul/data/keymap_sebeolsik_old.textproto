@@ -1,0 +1,70 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Keymap
+
+id: "sebeolsik-old"
+name: "세벌식 최종 옛한글"
+base: "sebeolsik-final"
+automaton: "sebeolsik-old"
+
+# Fillers and dental initials (same physical keys on both layouts).
+key { key: "BracketLeft" jamo: "LU+115F" }
+key { key: "BracketRight" jamo: "VU+1160" }
+key { key: "Shift+Digit6" jamo: "LU+113C" }
+key { key: "Shift+Minus" jamo: "LU+113E" }
+key { key: "Shift+Equal" jamo: "LU+114E" }
+key { key: "Shift+Comma" jamo: "LU+1150" }
+key { key: "Shift+Period" jamo: "LU+1154" }
+key { key: "Shift+Backslash" jamo: "LU+1155" }
+
+# Araea and the four archaic consonants.
+key { key: "Shift+Slash" jamo: "VU+119E" }
+key { key: "Shift+KeyN" jamo: "LU+1140" }
+key { key: "Shift+KeyJ" jamo: "LU+114C" }
+key { key: "Shift+KeyM" jamo: "LU+1159" }
+key { key: "Shift+Semicolon" jamo: "LU+112B" }
+key { key: "Shift+Digit7" jamo: "TU+11EB" }
+key { key: "Shift+Digit8" jamo: "TU+11F0" }
+key { key: "Shift+Digit9" jamo: "TU+11F9" }
+key { key: "Shift+Digit0" jamo: "TU+11E6" }
+
+# Tone marks follow the syllable. Shift+Backquote commits without text.
+key { key: "Shift+BracketLeft" text: "〮" }
+key { key: "Shift+BracketRight" text: "〯" }
+key { key: "Shift+Backquote" text: "" }
+
+# Historical samples from the 15th-century Hunminjeongeum Eonhae preface.
+# Witness: https://atlas.mkhz.kr/archive/hunminjeongeum-eonhae/hmje_01_seomun
+# Tests transcribe only the historical text, with marks after each syllable.
+test { name: "나랏〮말〯ᄊᆞ미〮"
+       keys: "h f y f q { i f w } n n ? i d { ~"
+       expect: "–｜ᄂᅠ → –｜나 → 나｜ᄅᅠ → –｜라 → –｜랏 → –｜랏〮 → 랏〮｜ᄆᅠ → –｜마 → –｜말 → –｜말〯 → 말〯｜ᄉᅠ → –｜ᄊᅠ → –｜ᄊᆞ → ᄊᆞ｜ᄆᅠ → –｜미 → –｜미〮 → 미〮｜–" }
+test { name: "수〯ᄫᅵ〮"
+       keys: "n b } : d { ~"
+       expect: "–｜ᄉᅠ → –｜수 → –｜수〯 → 수〯｜ᄫᅠ → –｜ᄫᅵ → –｜ᄫᅵ〮 → ᄫᅵ〮｜–" }
+test { name: "ᅀᅳᆯ〮"
+       keys: "N g w { ~"
+       expect: "–｜ᅀᅠ → –｜ᅀᅳ → –｜ᅀᅳᆯ → –｜ᅀᅳᆯ〮 → ᅀᅳᆯ〮｜–" }
+test { name: "ᅙᅳᆷ"
+       keys: "M g z ~"
+       expect: "–｜ᅙᅠ → –｜ᅙᅳ → –｜ᅙᅳᆷ → ᅙᅳᆷ｜–" }
+test { name: "ᅌᅥᆼ〮"
+       keys: "J t a { ~"
+       expect: "–｜ᅌᅠ → –｜ᅌᅥ → –｜ᅌᅥᆼ → –｜ᅌᅥᆼ〮 → ᅌᅥᆼ〮｜–" }
+test { name: "부ᇙ〮"
+       keys: "; b w ( { ~"
+       expect: "–｜ᄇᅠ → –｜부 → –｜불 → –｜부ᇙ → –｜부ᇙ〮 → 부ᇙ〮｜–" }
+test { name: "ᄡᅮ〮 undo and retype"
+       keys: "; n b { BS BS BS n b { ~"
+       expect: "–｜ᄇᅠ → –｜ᄡᅠ → –｜ᄡᅮ → –｜ᄡᅮ〮 → –｜ᄡᅮ → –｜ᄡᅠ → –｜ᄇᅠ → –｜ᄡᅠ → –｜ᄡᅮ → –｜ᄡᅮ〮 → ᄡᅮ〮｜–" }
+
+test { name: "three-stroke initial and araea-i"
+       keys: "; n k ? d } { BS ~"
+       expect: "–｜ᄇᅠ → –｜ᄡᅠ → –｜ᄢᅠ → –｜ᄢᆞ → –｜ᄢᆡ → –｜ᄢᆡ〯 → –｜ᄢᆡ〮 → –｜ᄢᆡ〯 → ᄢᆡ〯｜–" }
+test { name: "Extended-A L, Extended-B V and T in one syllable"
+       keys: "u i v e s w BS w ~"
+       expect: "–｜ᄃᅠ → –｜ꥠᅠ → –｜ꥠᅩ → –｜ꥠힰ → –｜ꥠힰᆫ → –｜ꥠힰퟋ → –｜ꥠힰᆫ → –｜ꥠힰퟋ → ꥠힰퟋ｜–" }
+test { name: "single tone key with no pending syllable passes through"
+       keys: "{"
+       expect: "–｜–｜pass" }

@@ -19,7 +19,13 @@
 
 namespace mozc {
 
-enum class KoreanLayout { kDubeolsik, kSebeolsik390, kSebeolsikFinal };
+enum class KoreanLayout {
+  kDubeolsik,
+  kSebeolsik390,
+  kSebeolsikFinal,
+  kDubeolsikOld,
+  kSebeolsikOld,
+};
 
 // Physical keys reach the layout only after the host classifies IME commands,
 // shortcuts and navigation. The host owns the activated state.
