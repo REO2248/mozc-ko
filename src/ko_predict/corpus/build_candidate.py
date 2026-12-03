@@ -275,8 +275,10 @@ def main():
     for row in clean:
         seen.add(row["text"])
     auxiliary = [HERE / "cc0" / "evaluation.txt"]
+    nextword_evaluation = HERE / "cc0" / "nextword-evaluation.txt"
     spacing = {"valid_cases": 0, "hits": []}
     if authored:
+        auxiliary.append(nextword_evaluation)
         spacing = check_spacing_cases(authored, checker, seen)
     else:
         auxiliary.append(HERE / "cc0" / "spacing.txt")
@@ -313,6 +315,10 @@ def main():
                            "nodes": nodes, "vocabulary": len(words),
                            "sha256": sha256(bundle).hexdigest(),
                            **measure(words, successors, evaluation_lines)}
+    if authored:
+        report["cc0_nextword_evaluation"] = measure(
+            words, successors, nextword_evaluation.read_text(encoding="utf-8").splitlines()
+        )
     if evaluate:
         report["tatoeba_evaluation"] = measure(words, successors, [row["text"] for row in evaluate])
     seed_words, seed_successors, _ = decode_model(build_model(*count_words(HERE.parent / "data" / "seed.txt")))
