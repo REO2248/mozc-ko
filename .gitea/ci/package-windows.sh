@@ -57,6 +57,8 @@ timeout 5m xvfb-run -a python3 win32/installer/build_installer.py \
   --custom_action="$out/windows/custom_action.dll" \
   --hanja_data=bazel-bin/hanja/hanja.bin --symbol_data=bazel-bin/hanja/symbols.bin \
   --hanja_notice=data/libhangul/NOTICE --context_notice=hanja/context_NOTICE \
+  --unicode_notice=ko_rewriter/data/LICENSE.unicode \
+  --prediction_bundle=ko_predict/korean_prediction_bundle.bin \
   --credit_file=data/installer/credits_en.html --icon_path=data/images/win/product_icon.ico
 
 python3 "$root/.gitea/ci/compare-msi.py" "$reference" "$work/mozc-ko.msi"
