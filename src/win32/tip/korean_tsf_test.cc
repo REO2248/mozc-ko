@@ -1426,6 +1426,38 @@ TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
   EXPECT_EQ(store_->text, L"가");
 }
 
+TEST_F(KoreanTsfTest, AlternatingLayoutsAndFillUseConfiguredPhysicalKeys) {
+  using config::KoreanConfig;
+  const auto apply_layout = [&](KoreanConfig::Layout layout, bool fill) {
+    config::Config settings;
+    config::ConfigHandler::GetDefaultConfig(&settings);
+    auto* korean = settings.mutable_korean_config();
+    korean->set_layout(layout);
+    korean->set_completion(false);
+    if (fill) korean->mutable_engine_options()->set_order(hangul::Options::FILL);
+    ASSERT_TRUE(config::ConfigHandler::SetConfig(settings));
+    config::ConfigHandler::Reload();
+    ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+        config::ConfigHandler::GetSharedConfig()->korean_config()));
+  };
+
+  apply_layout(KoreanConfig::SHIN_SEBEOLSIK_P2, false);
+  Type("jte");
+  EXPECT_EQ(State().session.Preedit(), "엽");
+  Key(VK_RETURN);
+
+  apply_layout(KoreanConfig::SHIN_SEBEOLSIK_2012, false);
+  Type("jee");
+  EXPECT_EQ(State().session.Preedit(), "엽");
+  Key(VK_RETURN);
+
+  apply_layout(KoreanConfig::SEBEOLSIK_2014, true);
+  Type("smf");
+  EXPECT_EQ(State().session.Preedit(), "한");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"엽엽한");
+}
+
 TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
   std::wstring committed;
   for (const auto layout : {config::KoreanConfig::DUBEOLSIK_OLD,
