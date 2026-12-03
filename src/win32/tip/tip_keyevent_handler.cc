@@ -130,6 +130,9 @@ KoreanSession::Key GetKoreanKey(
     if (vk == VK_F9) {
       return {.kind = Kind::kHostShortcut};  // Excel full recalculation.
     }
+    if (vk == VK_F11) {
+      return {.kind = Kind::kRespace, .repeat = repeat};
+    }
     if (vk == VK_F6 || vk == VK_INSERT) {
       const bool bound =
           (vk == VK_F6 && no_space_toggle == Config::NO_SPACE_TOGGLE_F6) ||
@@ -149,6 +152,7 @@ KoreanSession::Key GetKoreanKey(
                            (vk == kNavigationKeys[i] &&
                             no_space_keys == Config::NO_SPACE_NAVIGATION_KEYS);
         return {.kind = bound ? Kind::kBoundary : Kind::kHostShortcut,
+                .repeat = repeat,
                 .spacing_edit = bound ? kActions[i] : Edit::kNone};
       }
     }
@@ -261,8 +265,14 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   const auto key = GetKoreanKey(
       wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
       is_key_down, state->no_space_keys(), state->no_space_toggle());
-  if (key.kind == KoreanSession::Key::Kind::kHostShortcut ||
-      (key.spacing_edit != KoreanSession::Key::SpacingEdit::kNone &&
+  using Edit = KoreanSession::Key::SpacingEdit;
+  const bool committed_spacing =
+      key.kind == Kind::kRespace ||
+      (!korean->session.HasNoSpacePreedit() &&
+       (key.spacing_edit == Edit::kSplit || key.spacing_edit == Edit::kJoin));
+  if (key.kind == Kind::kHostShortcut ||
+      (committed_spacing && korean->session.IsComposing()) ||
+      (!committed_spacing && key.spacing_edit != Edit::kNone &&
        !korean->session.HasNoSpacePreedit())) {
     return S_OK;
   }
@@ -311,7 +321,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     visible_token = tested_key->visible_token;
   }
   if (korean->keys.empty() && !korean->close.pending &&
-      !korean->replay_pending && !korean->session.NeedsKey(key, open)) {
+      !korean->replay_pending && !(open && committed_spacing) &&
+      !korean->session.NeedsKey(key, open)) {
     if (key.kind != KoreanSession::Key::Kind::kModifier &&
         key.kind != KoreanSession::Key::Kind::kKeyUp &&
         korean->session.HasSuggestions()) {

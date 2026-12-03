@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -62,6 +63,12 @@ struct SpacingOptions {
 // invalid embedded model.
 std::optional<std::vector<Boundary>> SuggestBoundaries(
     std::string_view text, const SpacingOptions& options = {});
+
+// Scores a committed Hangul phrase again and returns up to two distinct
+// replacements in model order. Only single ASCII spaces between Hangul
+// syllables are editable. Other whitespace and sentence punctuation stay
+// intact. An unsupported selection yields no candidates.
+std::vector<std::string> Respace(std::string_view text);
 
 }  // namespace mozc::ko_spacing
 

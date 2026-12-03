@@ -301,6 +301,26 @@ TEST(SpacingTest, KeepsVisiblePreviewStableAsSyllablesAreAppended) {
   EXPECT_THAT(*short_preview, IsEmpty());
 }
 
+TEST(SpacingTest, RespaceRanksDifferentPathsAndCanRemoveAnOldSpace) {
+  const auto rows = Respace("학교에갑니다");
+  ASSERT_EQ(rows.size(), 2);
+  EXPECT_EQ(rows.front(), "학교에 갑니다");
+  EXPECT_NE(rows.front(), rows.back());
+  EXPECT_THAT(Respace("학 교"), ElementsAre("학교"));
+  EXPECT_THAT(Respace("학교"), ElementsAre("학 교"));
+}
+
+TEST(SpacingTest, RespacePreservesPunctuationAndHardWhitespace) {
+  EXPECT_THAT(Respace("  학교.  가\t나\n "),
+              ElementsAre("  학 교.  가\t나\n "));
+  EXPECT_THAT(Respace("학  교"), IsEmpty());
+  EXPECT_THAT(Respace("https://example.com/학교"), IsEmpty());
+  EXPECT_THAT(Respace("학교\xff"), IsEmpty());
+  std::string large;
+  for (size_t i = 0; i <= kMaxCompositionSyllables; ++i) large += "가";
+  EXPECT_THAT(Respace(large), IsEmpty());
+}
+
 TEST(SpacingTest, RejectsSameSizeCorruptionOfEmbeddedModel) {
   const auto model = LoadEmbeddedFile(kSpacingModel);
   ASSERT_TRUE(internal::HasExpectedModelChecksum(model));

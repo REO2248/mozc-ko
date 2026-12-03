@@ -117,6 +117,7 @@ bool CorrectTail(KoreanSession& session, KoreanSession::Output& output,
 struct Replay {
   std::string committed;
   std::string preedit;
+  std::string finalized;
   size_t rollovers = 0;
   size_t preview_changes = 0;
   EditCounts corrections;
@@ -173,12 +174,16 @@ bool Type(std::string_view keys, std::string_view gold,
     }
   }
   replay.preedit = output.preedit;
+  replay.finalized = replay.committed +
+                     session.SendKey({.kind = Key::Kind::kEnter}, true).commit;
   return true;
 }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const bool respace = argc == 2 && std::string_view(argv[1]) == "--respace";
+  if (argc != 1 && !respace) return 1;
   std::vector<double> elapsed;
   std::string line;
   while (std::getline(std::cin, line)) {
@@ -188,9 +193,20 @@ int main() {
     const auto gold = std::string_view(line).substr(tab + 1);
     Replay baseline, edited;
     if (!Type(keys, gold, &elapsed, baseline) ||
-        !Type(keys, gold, nullptr, edited)) {
+        (!respace && !Type(keys, gold, nullptr, edited))) {
       std::cerr << "Could not replay case " << keys << '\n';
       return 1;
+    }
+    if (respace) {
+      KoreanSession session(mozc::KoreanLayout::kDubeolsik);
+      std::cout << baseline.finalized;
+      if (session.StartSpacingReconversion(baseline.finalized)) {
+        for (const auto& candidate : *session.candidates()) {
+          std::cout << '\t' << candidate.text;
+        }
+      }
+      std::cout << '\n';
+      continue;
     }
     std::cout << baseline.committed << '\t' << baseline.preedit << '\t'
               << baseline.rollovers << '\t' << baseline.preview_changes << '\t'

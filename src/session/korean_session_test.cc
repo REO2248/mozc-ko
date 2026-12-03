@@ -40,6 +40,26 @@
 namespace mozc {
 namespace {
 
+TEST(KoreanSessionTest, SelectsSecondSpacingCandidateAsAWholeReplacement) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  const std::string original = "학교에갑니다";
+  ASSERT_TRUE(session.StartSpacingReconversion(original));
+  ASSERT_TRUE(session.HasSpacingCandidates());
+  ASSERT_EQ(session.candidates()->size(), 2);
+  const std::string expected = session.candidates()->at(1).text;
+  session.MarkHanjaPresented();
+  const auto output = session.SendKey(
+      {.kind = KoreanSession::Key::Kind::kPhysical,
+       .candidate_action = KoreanSession::Key::CandidateAction::kSelectNumber,
+       .candidate_number = 1},
+      true);
+  ASSERT_TRUE(output.hanja_commit);
+  EXPECT_EQ(output.hanja_commit->original, original);
+  EXPECT_TRUE(output.hanja_commit->choices.empty());
+  EXPECT_EQ(output.commit, expected);
+  EXPECT_FALSE(session.HasSpacingCandidates());
+}
+
 using Key = KoreanSession::Key;
 using Kind = Key::Kind;
 

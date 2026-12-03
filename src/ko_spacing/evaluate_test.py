@@ -30,6 +30,18 @@ class EvaluateTest(unittest.TestCase):
     self.assertEqual(list(evaluate.session_stress_lines(
         ['가 나.', '다라.', '마 바.'], target_syllables=4)), ['가 나 다라', '마 바'])
 
+  def test_respace_counts_only_wrong_commits_and_each_rank_separately(self):
+    lines = ['가 나.', '다 라 마.', '바 사.']
+    output = io.StringIO()
+    with mock.patch.object(evaluate.subprocess, 'run') as run:
+      run.return_value.stdout = '가나\t가 나\n다라마\t다 라마\t다 라 마\n바 사\t바사\n'.encode()
+      with redirect_stdout(output):
+        evaluate.evaluate_respace(Path('bench'), lines)
+    self.assertIn('2 runs with spacing errors after Enter', output.getvalue())
+    self.assertIn('First: 1/2', output.getvalue())
+    self.assertIn('Second: 1/2', output.getvalue())
+    self.assertIn('Either: 2/2', output.getvalue())
+
 
 if __name__ == '__main__':
   unittest.main()
