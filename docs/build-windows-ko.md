@@ -1,96 +1,105 @@
-# mozc-ko Windows ビルド手順(Phase 0 実績)
+# mozc-ko Windows ビルド手順
 
-上流の [build_mozc_in_windows.md](build_mozc_in_windows.md) に沿って、
-未改変のフォーク(`022575cac`)を開発機の Windows でビルドした記録。
-CI は使わず、この手順を手元で再現する前提。
-
-M2 以降も同じビルドコマンドを使う。成果物名は
-`src/bazel-bin/win32/installer/mozc-ko.msi`。
+同じ Windows 開発機で複数の worktree を使う場合、Qt、LLVM、MSYS2、Ninja と
+Bazel のキャッシュを同じ Windows ユーザー内で共有できる。
+上流の手順は [build_mozc_in_windows.md](build_mozc_in_windows.md) を参照。
+成果物は `src/bazel-bin/win32/installer/mozc-ko.msi`。
 インストールと実機確認は [Windows 版のインストール](install-ko.md) を参照。
 
-## 結果
-
-- 成功: `bazelisk build package --config release_build`
-- 実施日: 2026-12-02
-- 成果物:
-  - インストーラ: `src/bazel-bin/win32/installer/Mozc64.msi`(約 26 MB)
-  - TSF (TIP) DLL: `src/bazel-out/x64_windows-opt-ST-*/bin/win32/tip/mozc_tip64.dll`, `mozc_tip32.dll`
-  - その他: `mozc_broker.exe`, `mozc_renderer.exe`, `mozc_cache_service.exe`
-    (同じく `src/bazel-out/x64_windows-opt-ST-*/bin/` 以下。`ST-` の後のハッシュは構成ごとに変わる)
-
-## 環境・ツールのバージョン
+## 前提と動作確認環境
 
 | 項目 | バージョン |
 |---|---|
 | OS | Windows 11 Pro 10.0.26300 (x64, 20 論理コア) |
-| Visual Studio | 2022 Community 17.14 (MSVC 14.44.35207, ATL 含む) |
+| Visual Studio | 2022 Community 17.14 (MSVC 14.44.35207) |
 | Windows SDK | 10.0.26100.0 |
-| Python | 3.14.0 (`C:\Python314`)。Anaconda 3.12.7 は使わない(後述) |
+| Python | 3.14.0 (`C:\Python314`) |
 | .NET SDK | 9.0.321 |
 | Bazelisk / Bazel | 1.29.0 / 9.0.2 (`src/.bazeliskrc` で固定) |
 | CMake | 4.0.3 |
+| PowerShell | 7 以降 |
 | `update_deps.py` が取得 | LLVM (clang-cl) 23.1.6, MSYS2, Ninja 1.11.0, Qt 6.9.1 |
 
-新たにインストールしたものはない(必要なものは既に入っていた)。
-ARM64 向けの VS コンポーネントは x64 ビルドでは不要。
+Visual Studio Installer の「C++ によるデスクトップ開発」に加え、
+MSVC と同じバージョンの **C++ ATL for latest v143 build tools (x86 & x64)**
+(`Microsoft.VisualStudio.Component.VC.ATL`) を個別コンポーネントで有効にする。
+セットアップは選択中の MSVC の `atlmfc/include/atlbase.h` を確認する。
+既定の x64 パッケージでは ARM64 向けの VS コンポーネントは不要。
+[Visual Studio Community のコンポーネント一覧](https://learn.microsoft.com/visualstudio/install/workload-component-id-vs-community?view=vs-2022)
 
-## 手順
+## 共有依存関係の初期化
 
-Git Bash で `src` に移動して実行する。**最初に Anaconda を PATH から外す**(落とし穴 1 を参照)。
+各依存バージョンの初回だけ、リポジトリのルートで Qt のライセンス条件を確認してから実行する。
 
-```sh
-cd src
-export PATH=$(echo "$PATH" | tr ':' '\n' | grep -v -i anaconda | paste -sd:)
-
-python build_tools/update_deps.py                          # 約 2.5 分
-python build_tools/build_qt.py --release --confirm_license # 約 7 分
-bazelisk build package --config release_build              # 約 10 分(クリーン時)
+```powershell
+.\tools\ko\setup_worktree.ps1 -AcceptQtLicense
 ```
 
-PowerShell の場合は、`$env:PATH` から `anaconda3` を含むエントリを取り除いてから同じコマンドを実行する。
+同じ依存スクリプトで構築済みの x64 リリース版がある場合は、一度だけ共有領域に取り込める。
+Anaconda を PATH から外して構築した、動作確認済みの依存関係を使う。
 
-## 所要時間(今回の実測)
-
-| 工程 | 時間 |
-|---|---|
-| `update_deps.py` | 2 分 37 秒 |
-| `build_qt.py`(PATH 修正後の再ビルド) | 6 分 52 秒 |
-| `bazelisk build package`(成功した回) | 9 分 57 秒(Bazel 計測 596 秒) |
-| 合計(成功経路のみ) | 約 20 分 |
-
-作業全体では失敗した回(Qt 6 分 22 秒 + Bazel 1 分 34 秒)を含めて約 28 分かかった。
-同じマシンで別のビルドが並行して走っていたため、単独で実行すればもう少し速いはず。
-Bazel の成功した回は、失敗した回のキャッシュ(約 2,400 アクション)を再利用している。
-
-## ディスク使用量
-
-- `src/third_party`: 約 1.7 GB(LLVM, MSYS2, Qt ソース/ビルド)
-- Bazel の output base (`C:\Users\<user>\_bazel_<user>\<hash>`): 約 1.9 GB
-
-## 落とし穴
-
-### 1. Anaconda の `zstd.dll` が Qt に混入して `uic.exe` が起動しない
-
-症状(Bazel 実行時):
-
-```
-ERROR: .../gui/post_install_dialog/BUILD.bazel:49:12: Executing genrule //gui/post_install_dialog:uic_post_install_dialog failed: (Exit 127)
-.../+new_local_repository+qt_win/bin/uic.exe: error while loading shared libraries: api-ms-win-crt-locale-l1-1-0.dll: cannot open shared object file: No such file or directory
+```powershell
+.\tools\ko\setup_worktree.ps1 -SeedWorktree 'D:\path\to\built-worktree'
 ```
 
-エラーメッセージに出る DLL 名は実際の原因ではない。
-`PATH` に `anaconda3\Library\bin` があると、`build_qt.py` 実行時に Qt の CMake が
-Anaconda の zstd を見つけて `Qt6Core.dll` を `zstd.dll` にリンクしてしまう。
-Bazel の genrule は最小限の PATH(MSYS2 + `C:\WINDOWS\System32` 程度)で動くため、
-そこでは `zstd.dll` が見つからず `uic.exe` が起動できない。
+依存関係の保存先は `%LOCALAPPDATA%\mozc-ko\deps\<arch>-<hash>`。
+ハッシュは依存セットアップ用スクリプトから計算する。初期化はファイルロックで直列化される。
 
-確認方法: `dumpbin /dependents src\third_party\qt\bin\Qt6Core.dll` の出力に `zstd.dll` があればこの状態。
+## 新しい worktree をセットアップしてビルド
 
-対処: Anaconda を PATH から外し、`src/third_party/qt` を削除してから `build_qt.py` をやり直す。
-その後は `bazelisk build` もそのまま通る。
+PowerShell 7 で worktree のルートから実行する。
 
-### 2. その他
+```powershell
+.\tools\ko\setup_worktree.ps1
+Set-Location src
+bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" build //:package --config release_build
+```
 
-- コンパイル中の警告(`-Wnontrivial-memcall`、abseil の `-Wdeprecated-attributes` など)は無害。
-- `BAZEL_VC` 環境変数は VS 2022 Community を指していた。VS 2019 Build Tools も入っているが影響はなかった。
-- ディスクの空き容量は C: / D: ともに約 55 GB しかなかったが、合計約 4 GB で収まった。
+セットアップは `src/third_party` に共有依存関係へのジャンクションを作成し、そのシェルの
+PATH から Anaconda を外す。`BAZEL_VC` が未設定なら、ATL が入った Visual Studio を検出する。
+新しいビルド用シェルでも同じ環境を設定するには、セットアップを再実行する。
+共有依存関係が揃った状態では、第 2 worktree のセットアップに約 2.5 秒かかった。
+既に個別に展開した依存ディレクトリがある場合は、退避してから実行する。
+共有先を更新する場合はセットアップスクリプトで新しいバージョンを初期化する。
+ジャンクションを作成した worktree で `update_deps.py` や `build_qt.py` を直接実行すると、
+共有依存関係に影響する。
+
+ユーザー別の `%LOCALAPPDATA%\mozc-ko\shared.bazelrc` を `--bazelrc` で読み込むと、
+`--disk_cache` と `--repository_cache` が `%LOCALAPPDATA%\mozc-ko\bazel` 以下を使う。
+1 ビルドあたりの既定値は `--jobs=4`。20 論理コアの開発機で同時に多数をビルドする場合は、
+ワーカー数に合わせてコマンド行から `--jobs` を調整する。
+Bazel の output base には worktree ごとの既定パスが割り当てられる。
+[Bazel の出力ディレクトリ](https://bazel.build/remote/output-directories)
+
+## ディスク使用量と掃除
+
+- worktree ごとにソース約 170 MiB と Bazel の output base の容量が必要。
+  Phase 0 の output base (`%USERPROFILE%\_bazel_<user>\<hash>`) は約 1.9 GB。
+- 共有領域に取り込んだビルド済み依存関係は約 1.44 GiB。
+  ソースから初回構築する場合は Qt ソースやダウンロードアーカイブの容量も必要。
+- 共有ディスクキャッシュの掃除は 12 GiB を目安に Bazel がアイドル時に行う。
+  リポジトリキャッシュと worktree の出力は別途容量を確保する。
+
+```powershell
+.\tools\ko\clean_bazel_outputs.ps1         # 削除候補とサイズを表示
+.\tools\ko\clean_bazel_outputs.ps1 -Delete # 記録されたワークスペースが消えた output base を削除
+```
+
+サイズは通常ファイルの合計。スクリプトは Bazel の `DO_NOT_BUILD_HERE` を使い、
+削除の直前にもワークスペースの存在を確認する。
+
+## Anaconda と Qt
+
+`PATH` に `anaconda3\Library\bin` があると、Qt の CMake が Anaconda の zstd を見つけ、
+`Qt6Core.dll` を `zstd.dll` にリンクすることがある。Bazel の genrule は最小限の
+PATH で動くため、その状態では `uic.exe` が起動できない。
+エラーには `api-ms-win-crt-locale-l1-1-0.dll` が表示されることもある。
+
+確認には `dumpbin /dependents src\third_party\qt\bin\Qt6Core.dll` を使う。
+`zstd.dll` が出る場合は、Anaconda を外した PATH で構築した依存セットを使う。
+
+## Phase 0 の参考実測
+
+2026-12-02 の単体 worktree では `update_deps.py` に 2 分 37 秒、Qt リリースビルドに
+6 分 52 秒、パッケージ化に 9 分 57 秒かかった。パッケージ化は直前に失敗したビルドから
+約 2,400 アクションを再利用している。
