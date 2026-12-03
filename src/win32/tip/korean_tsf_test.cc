@@ -2027,7 +2027,7 @@ void KoreanTsfTest::ReportHanjaKeyLatency(
         if (begin > covered) break;
         covered = std::max(covered, end);
       }
-      EXPECT_GE(covered, start) << testing::PrintToString(store_->text_reads);
+      EXPECT_GE(covered, start) << ::testing::PrintToString(store_->text_reads);
     }
     State().CancelHanja();
     service_.Pump();
