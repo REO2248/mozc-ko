@@ -323,7 +323,16 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
   }
   if (auto output = HandleHanjaKey(key, true, request)) {
     if (output->hanja_commit && !hanja_preedit.empty()) {
-      output->hanja_commit->original = hanja_preedit;
+      auto& commit = *output->hanja_commit;
+      if (commit.span) {
+        // The regular Hanja path returns offsets within the focused reading.
+        commit.span->begin += hanja_start;
+        commit.span->end += hanja_start;
+      } else {
+        commit.span = HanjaSpan{hanja_start, hanja_start + hanja_size};
+        commit.span_replacement = output->commit;
+      }
+      commit.original = hanja_preedit;
       output->commit =
           hanja_preedit.replace(hanja_start, hanja_size, output->commit);
     }

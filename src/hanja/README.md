@@ -1,5 +1,85 @@
 # Korean Hanja and symbol data
 
+## Noun spans and homophone ranking
+
+In Korean mode the conversion session uses the eojeol analysis from
+`//ko_morph:model`. A Hanja-marked noun becomes selectable when its reading
+has an exact dictionary entry. When the primary analysis has an unknown
+prefix, a known noun before a recognized nominal suffix can still be used.
+An unknown compound span can contribute multiple nouns when it has a unique
+split into known Hanja nouns. Repeated
+Hanja presses cycle the noun spans, the whole eojeol when available, and the
+individual syllables. A span choice writes only the noun's UTF-16 range
+through TSF, preserving the original runs outside the noun. An ambiguous
+one-syllable noun such as `일` defaults to keeping Hangul in the syllable
+list and when an ambiguous initial syllable would otherwise give a
+whole-word numeral first. The noun dictionary uses the morphology annotations
+and a reviewed seed list in `ko_morph/corpus/hanja_nouns.txt`.
+
+The Hanja key uses an explicit selection or the Hangul word immediately
+before the caret, including syllables the host has already committed.
+The candidate window can anchor to the visible text-store view while
+character layout is unavailable.
+
+`context_examples.tsv` contains original CC0 sentences with a reading, its
+Hanja spelling, and a bracketed cue in a neighboring word. The ranker votes
+using the closest accessible Hangul word on either side, allowing a small
+set of Korean particle endings on the cue. It promotes a spelling only
+when it has a unique positive score. The ranker uses explicit selection
+history and then dictionary order for the other candidates. Neighbor words
+are used in memory for the conversion and only the reading and selected
+spelling are eligible for history.
+
+TSF initializes the dictionary, conversion models, Windows grapheme data,
+and an immutable history snapshot at activation. It refreshes history
+when the profile watcher signals. Candidate keys use the watched snapshot
+in memory. Explicit selections queue updates for the timer. The timer waits
+for confirmed settings and retries failed saves in the original generation.
+A history clear supersedes queued selections from older generations. A stale
+profile watcher or a protection change revokes personalized candidates, including
+candidate actions waiting for a TSF edit lock.
+
+`//session:korean_session_test` evaluates exact byte boundaries and
+top-1/top-3 accuracy on 143 held-out sentences in
+`session/testdata/hanja_holdout.tsv`. The set includes 78 labelled senses,
+20 sentences where Hangul should remain the default, and four expected
+noninitial noun spans. A negative counts as correct only if there is no
+noun span and the first candidate preserves Hangul, or there are no candidates.
+The test checks that no labelled sentence activates a training cue.
+Both ranking arms use the same span analysis. The output includes
+95% Wilson intervals, which describe this authored set at row level.
+Examples for the same reading can be correlated.
+
+| Metric | Hits | 95% Wilson interval |
+| --- | ---: | ---: |
+| Exact noun range or Hangul default | 123/143 | 79.4–90.8% |
+| Exact noun range on positive examples | 117/123 | 89.8–97.7% |
+| Hangul default on negative examples | 6/20 | 14.5–51.9% |
+| Noninitial noun range | 3/4 | 30.1–95.4% |
+| Correct reading available for ranking | 78/78 | 95.3–100% |
+| Top-1, dictionary order or context enabled | 35/78 | 34.3–55.9% |
+| Top-3, dictionary order or context enabled | 66/78 | 75.0–91.0% |
+
+The context ranker leaves dictionary order intact on this cue-disjoint
+set. The cue regression tests separately exercise known matches and ties.
+The release session test measured a warm p95 of 20.9 µs over 5,577
+conversion starts.
+
+`//win32/tip:korean_tsf_test` measures the first and warm Hanja presses
+using a live TSF test store and captured renderer commands. The timed key
+path begins after activation has loaded those resources and ends after the
+TSF edit and renderer dispatch. The two arms use the same Hanja reading,
+dictionary, morphology model, and history policy.
+
+In five fresh release-build test processes, measured initialization of
+the dictionary, models, grapheme data, and seeded encrypted history took
+22.8–34.1 ms before timing began. The first key after activation took
+0.23–3.62 ms. Warm p95 with context was 0.093–0.209 ms, and the paired
+context overhead p95 was 0.041–0.088 ms across 200 pairs per run.
+The full TSF suite measured 0.138 ms warm p95 with context.
+
+## Dictionary and symbol tables
+
 The `//hanja:dictionary` C++ library reads the two binaries built by
 `//hanja:data`. On Windows, follow the toolchain setup and PATH instructions in
 the [build recipe](../../docs/build-windows-ko.md). Run these commands from

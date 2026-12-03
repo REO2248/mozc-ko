@@ -40,12 +40,14 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/log/log.h"
+#include "absl/status/status.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "base/clock.h"
 #include "base/config_file_stream.h"
+#include "base/file_util.h"
 #include "base/hash.h"
 #include "base/port.h"
 #include "base/system_util.h"
@@ -157,7 +159,7 @@ class ConfigHandlerImpl final {
   std::shared_ptr<const Config> GetSharedDefaultConfig() const;
 
   bool SetConfig(Config config);
-  void Reload();
+  bool Reload();
 
   void SetConfigFileName(absl::string_view filename)
       ABSL_LOCKS_EXCLUDED(mutex_);
@@ -251,7 +253,7 @@ bool ConfigHandlerImpl::SetConfig(Config config) {
 }
 
 // Reload from file
-void ConfigHandlerImpl::Reload() {
+bool ConfigHandlerImpl::Reload() {
   absl::MutexLock lock(write_mutex_);
   const std::string filename = GetConfigFileName();
 
@@ -259,11 +261,15 @@ void ConfigHandlerImpl::Reload() {
   std::unique_ptr<std::istream> is(ConfigFileStream::OpenReadBinary(filename));
   auto input_config = std::make_shared<Config>();
 
+  bool confirmed = true;
   if (is == nullptr) {
-    LOG(ERROR) << filename << " is not found";
+    confirmed = absl::IsNotFound(
+        FileUtil::FileExists(ConfigFileStream::GetFileName(filename)));
+    LOG(ERROR) << "Could not open " << filename;
   } else if (!input_config->ParseFromIstream(is.get())) {
     LOG(ERROR) << filename << " is broken";
     input_config->Clear();  // revert to default setting
+    confirmed = false;
   }
 
   // we set default config when file is broken
@@ -272,6 +278,7 @@ void ConfigHandlerImpl::Reload() {
   config_hash_ = 0;
   content_hash_ = 0;
   SetConfigInternal(input_config);
+  return confirmed;
 }
 
 void ConfigHandlerImpl::SetConfigFileName(const absl::string_view filename) {
@@ -315,7 +322,7 @@ const Config& ConfigHandler::DefaultConfig() {
 }
 
 // Reload from file
-void ConfigHandler::Reload() { GetConfigHandlerImpl()->Reload(); }
+bool ConfigHandler::Reload() { return GetConfigHandlerImpl()->Reload(); }
 
 void ConfigHandler::SetConfigFileNameForTesting(
     const absl::string_view filename) {

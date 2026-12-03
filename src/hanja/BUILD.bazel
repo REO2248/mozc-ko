@@ -4,6 +4,17 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//bazel:run_build_tool.bzl", "mozc_run_build_tool")
 
+filegroup(
+    name = "context_examples",
+    srcs = ["context_examples.tsv"],
+    visibility = ["//ko_morph:__pkg__", "//session:__pkg__"],
+)
+
+exports_files(
+    ["context_NOTICE"],
+    visibility = ["//win32/installer:__pkg__"],
+)
+
 py_binary(
     name = "build_tables",
     srcs = ["build_tables.py"],

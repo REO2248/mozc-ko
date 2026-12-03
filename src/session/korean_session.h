@@ -87,14 +87,30 @@ class KoreanSession {
     const hanja::SymbolTable* symbols = nullptr;
     std::shared_ptr<const hanja::History> history;
     bool learn = false;
+    // Text outside the target, in document order. Hosts supply this only
+    // when reading the surrounding ranges is permitted.
+    std::string_view left_context;
+    std::string_view right_context;
+    // TSF supplies a watched snapshot and never checks its generation on
+    // disk during a conversion.
+    bool managed_history = false;
   };
 
   using Candidate = KoreanSuggestion;
+
+  struct HanjaSpan {
+    size_t begin;
+    size_t end;
+    bool operator==(const HanjaSpan&) const = default;
+  };
 
   struct HanjaCommit {
     std::string original;
     std::vector<hanja::Choice> choices;
     std::shared_ptr<const hanja::History> history;
+    std::optional<HanjaSpan> span;
+    std::string span_replacement;
+    bool personalized = false;
   };
 
   struct Output : hangul::Result {
@@ -113,6 +129,8 @@ class KoreanSession {
   static constexpr size_t kMaxNoSpaceSyllables = 64;
 
   explicit KoreanSession(KoreanLayout layout);
+  // Hosts can prewarm the immutable conversion models during activation.
+  static void PrepareHanjaModels();
   // Apply at a composition boundary. The caller owns the document preedit.
   void SetInputMethod(KoreanLayout layout, const hangul::Options& options);
   void EnableSuggestions(KoreanSuggestionOptions options);
@@ -147,9 +165,12 @@ class KoreanSession {
     return suggestions_ ? std::string_view(suggestions_->original)
                         : std::string_view();
   }
+  // Half-open byte offsets into the original eojeol for a noun conversion.
+  std::optional<HanjaSpan> HanjaNounSpan() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
-  bool HanjaHistoryIsCurrent(bool allowed) const;
+  bool HanjaHistoryIsCurrent(bool allowed,
+                             const hanja::History* current = nullptr) const;
   void CancelHanja() { conversion_.reset(); }
   bool HasHanja() const { return conversion_.has_value(); }
   bool HasSuggestions() const { return suggestions_.has_value(); }
@@ -188,11 +209,20 @@ class KoreanSession {
     bool presented = false;
     bool per_character = false;
     bool learn = false;
+    bool managed_history = false;
+    std::vector<HanjaSpan> spans;
+    std::vector<size_t> ambiguous_syllables;
+    // A value equal to spans.size() identifies whole-word conversion.
+    size_t span_index = 0;
+    std::vector<std::string> context_words;
     std::string replacement;
     std::vector<hanja::Choice> choices;
   };
 
   bool StartHanja(const HanjaRequest& request);
+  void FindHanjaSpans();
+  bool ShowHanjaWord();
+  void RankHanja(std::string_view reading, std::vector<Candidate>& rows) const;
   std::vector<Candidate> LookupHanja(std::string_view reading) const;
   std::string_view OriginalSyllable() const;
   bool AdvanceHanja();

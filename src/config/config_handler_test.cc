@@ -244,6 +244,22 @@ TEST_F(ConfigHandlerTest, FailedHistoryClearWriteDoesNotPublishAndCanRetry) {
             "retry-clear");
 }
 
+TEST_F(ConfigHandlerTest, ReloadDistinguishesMissingFromCorruptSettings) {
+  const auto directory = testing::MakeTempDirectoryOrDie();
+  const std::string filename =
+      FileUtil::JoinPath(directory.path(), "config.db");
+  ConfigHandler::SetConfigFileNameForTesting(filename);
+  EXPECT_TRUE(ConfigHandler::Reload());
+  ASSERT_OK(FileUtil::SetContents(filename, "\x80"));
+  EXPECT_FALSE(ConfigHandler::Reload());
+
+  Config settings;
+  settings.set_incognito_mode(true);
+  ASSERT_TRUE(ConfigHandler::SetConfig(settings));
+  EXPECT_TRUE(ConfigHandler::Reload());
+  EXPECT_TRUE(ConfigHandler::GetCopiedConfig().incognito_mode());
+}
+
 TEST_F(ConfigHandlerTest, SetConfig) {
   Config input;
   Config output;

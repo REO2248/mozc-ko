@@ -182,6 +182,22 @@ TEST(SegmenterTest, ProductionModelPreservesMixedWordByteRanges) {
   }
 }
 
+TEST(SegmenterTest, FallbackRequiresACompleteNominalSuffix) {
+  const auto model = Segmenter::Load(ReadModel(production_path));
+  ASSERT_TRUE(model);
+  const auto copula = model->AnalyzeHanjaNounPrefix("생활이라면");
+  ASSERT_TRUE(copula);
+  EXPECT_EQ(copula->lemma, "생활");
+  EXPECT_EQ(copula->begin, 0);
+  EXPECT_EQ(copula->end, std::string_view("생활").size());
+  const auto plural = model->AnalyzeHanjaNounPrefix("학생들에게");
+  ASSERT_TRUE(plural);
+  EXPECT_EQ(plural->lemma, "학생");
+  EXPECT_FALSE(model->AnalyzeHanjaNounPrefix("생활이똠"));
+  EXPECT_FALSE(model->AnalyzeHanjaNounPrefix("생활겠다"));
+  EXPECT_FALSE(model->AnalyzeHanjaNounPrefix("일부터"));
+}
+
 TEST(SegmenterTest, ViterbiUsesContextForAmbiguousSurface) {
   const auto model = Segmenter::Load(ReadFixture());
   ASSERT_TRUE(model);

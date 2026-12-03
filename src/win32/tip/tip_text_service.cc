@@ -52,6 +52,8 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
 #include "base/const.h"
+#include "base/file_util.h"
+#include "base/mmap.h"
 #include "base/process.h"
 #include "base/system_util.h"
 #include "base/update_util.h"
@@ -63,8 +65,10 @@
 #include "base/win32/win_util.h"
 #include "config/config_handler.h"
 #include "config/korean_config.h"
+#include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_session.h"
 #include "win32/base/win32_window_util.h"
 #include "win32/tip/korean_replay_keyboard.h"
 #include "win32/tip/tip_display_attributes.h"
@@ -72,6 +76,7 @@
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_edit_session_impl.h"
 #include "win32/tip/tip_enum_display_attributes.h"
+#include "win32/tip/tip_hanja_boundary.h"
 #include "win32/tip/tip_input_mode_manager.h"
 #include "win32/tip/tip_keyevent_handler.h"
 #include "win32/tip/tip_lang_bar.h"
@@ -1059,6 +1064,49 @@ class TipTextServiceImpl
 
   // TipTextService
   TfClientId GetClientID() const override { return client_id_; }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  KoreanHanjaTables GetKoreanHanjaTables() const override {
+    static const std::string folder = SystemUtil::GetServerDirectory();
+    static const auto dictionary_file =
+        Mmap::Map(FileUtil::JoinPath(folder, "hanja.bin"));
+    static const auto symbols_file =
+        Mmap::Map(FileUtil::JoinPath(folder, "symbols.bin"));
+    static const auto dictionary =
+        dictionary_file.ok()
+            ? hanja::Dictionary::Open(dictionary_file->string_view())
+            : std::nullopt;
+    static const auto symbols =
+        symbols_file.ok()
+            ? hanja::SymbolTable::Open(symbols_file->string_view())
+            : std::nullopt;
+    return {dictionary ? &*dictionary : nullptr, symbols ? &*symbols : nullptr};
+  }
+
+  std::shared_ptr<const hanja::History> GetKoreanHanjaHistory() const override {
+    return KoreanSuggestionPolicyCurrent() ? hanja_history_ : nullptr;
+  }
+
+  void QueueKoreanHanjaChoices(
+      std::shared_ptr<const hanja::History> history,
+      const std::vector<hanja::Choice>& choices) override {
+    if (history != hanja_history_) return;
+    hanja_choices_.Queue(std::move(history), choices);
+  }
+
+  void FlushKoreanHanjaChoices() {
+    using Policy = hanja::PendingChoices::Policy;
+    Policy policy = Policy::kUnconfirmed;
+    if (KoreanSuggestionPolicyCurrent()) {
+      const auto settings = config::ConfigHandler::GetSharedConfig();
+      policy = config::KoreanHanjaHistoryLevel(*settings) ==
+                       config::Config::DEFAULT_HISTORY
+                   ? Policy::kEnabled
+                   : Policy::kDisabled;
+    }
+    hanja_choices_.Flush(policy);
+  }
+#endif
   ITfThreadMgr* GetThreadManager() const override { return thread_mgr_.get(); }
   TfGuidAtom input_attribute() const override { return input_attribute_; }
   TfGuidAtom converted_attribute() const override {
@@ -1583,6 +1631,10 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
+      GetKoreanHanjaTables();
+      KoreanSession::PrepareHanjaModels();
+      // Initialize the system's grapheme data before the first TSF key.
+      HasGraphemeBoundaries({}, L"가", {});
       WatchKoreanConfig();
     }
 #endif
@@ -1590,6 +1642,10 @@ class TipTextServiceImpl
   }
 
   HRESULT UninitTaskWindow() {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    FlushKoreanHanjaChoices();
+    hanja_history_.reset();
+#endif
     korean_config_loaded_ = false;
     ui_update_posted_ = false;
     if (korean_config_watch_) {
@@ -1630,7 +1686,18 @@ class TipTextServiceImpl
   }
 
   void WatchKoreanConfig() {
-    if (KoreanSuggestionPolicyCurrent()) return;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    // COM can dispatch our timer while the host is processing a TSF edit.
+    // Leave decrypted history I/O to the next idle timer tick in that case.
+    for (const auto& [context, wrapper] : private_context_map_) {
+      if (wrapper->get()->korean_state()->editing) return;
+    }
+    if (KoreanSuggestionPolicyCurrent()) {
+      FlushKoreanHanjaChoices();
+      return;
+    }
+    hanja_history_.reset();
+#endif
     const bool had_policy = std::exchange(korean_config_loaded_, false);
     if (!korean_config_watch_ ||
         !::FindNextChangeNotification(korean_config_watch_)) {
@@ -1646,10 +1713,21 @@ class TipTextServiceImpl
     if (!korean_config_watch_ && !had_policy) return;
     // Rearm first so a concurrent update during Reload remains observable.
     if (korean_config_watch_) {
-      config::ConfigHandler::Reload();
-      korean_config_loaded_ = TipPrivateContext::ClearKoreanHistoryIfRequested();
+      const bool confirmed = config::ConfigHandler::Reload();
+      korean_config_loaded_ =
+          confirmed && TipPrivateContext::ClearKoreanHistoryIfRequested();
     }
     const auto settings = config::ConfigHandler::GetSharedConfig();
+    const bool hanja_allowed = KoreanSuggestionPolicyCurrent() &&
+                               config::KoreanHanjaHistoryLevel(*settings) !=
+                                   config::Config::NO_HISTORY;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (hanja_allowed) {
+      hanja_history_ = std::make_shared<const hanja::History>(
+          hanja::History::ReadSnapshot());
+    }
+    FlushKoreanHanjaChoices();
+#endif
     const auto korean = config::ReadKoreanConfig(*settings);
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
                          !settings->incognito_mode() &&
@@ -1659,7 +1737,7 @@ class TipTextServiceImpl
     for (const auto& [context, wrapper] : private_context_map_) {
       update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
       update_ui |= wrapper->get()->korean_state()->InvalidateHanjaHistory(
-          config::KoreanHanjaHistoryLevel(*settings) != config::Config::NO_HISTORY);
+          hanja_allowed, GetKoreanHanjaHistory().get());
       if (!allowed) {
         wrapper->get()->korean_state()->CancelSuggestions();
         update_ui = true;
@@ -1848,6 +1926,10 @@ class TipTextServiceImpl
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
   bool korean_config_loaded_ = false;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  std::shared_ptr<const hanja::History> hanja_history_;
+  hanja::PendingChoices hanja_choices_;
+#endif
   bool ui_update_posted_ = false;
   HWND renderer_callback_window_handle_;
 };

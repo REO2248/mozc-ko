@@ -81,7 +81,9 @@ class ConfigHandler {
   // Reloads config from storage.
   //
   // This method does nothing on imposed config.
-  static void Reload();
+  // Returns whether settings were read or the file was confirmed absent.
+  // Defaults are published if the settings cannot be loaded.
+  static bool Reload();
 
   // Sets config file. (for unit testing)
   static void SetConfigFileNameForTesting(absl::string_view filename);

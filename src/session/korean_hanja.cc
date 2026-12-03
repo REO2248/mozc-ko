@@ -11,14 +11,25 @@
 #include <utility>
 #include <vector>
 
+#include "base/embedded_file.h"
 #include "base/strings/unicode.h"
 #include "hangul/jamo.h"
+#include "ko_morph/segmenter.h"
+#include "session/korean_hanja_rank.h"
 #include "session/korean_session.h"
 
 namespace mozc {
 namespace {
 
 using Candidate = KoreanSession::Candidate;
+
+#include "session/korean_morphology_model.inc"
+
+const auto& HanjaSegmenter() {
+  static const auto model =
+      ko_morph::Segmenter::Load(LoadEmbeddedFile(kMorphologyModel));
+  return model;
+}
 
 // Modern Hangul NFC, with byte offsets into the original reading for the
 // per-syllable keep option. Compatibility consonants are handled separately.
@@ -55,6 +66,16 @@ std::string NormalizeReading(std::string_view input,
 }
 
 constexpr size_t kSyllableBytes = 3;
+
+bool IsHanjaNumeral(std::string_view spelling) {
+  constexpr std::u32string_view kNumerals =
+      U"〇零一二三四五六七八九十百千萬億兆";
+  const Utf8AsChars32 characters(spelling);
+  return std::all_of(characters.begin(), characters.end(),
+                     [&](char32_t character) {
+                       return kNumerals.find(character) != kNumerals.npos;
+                     });
+}
 
 std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
                                 const hanja::Candidate& candidate) {
@@ -115,10 +136,25 @@ std::string_view KoreanSession::candidate_reading() const {
                         : std::string_view();
   }
   const auto& conversion = *conversion_;
-  return conversion.per_character
-             ? std::string_view(conversion.normalized)
-                   .substr(conversion.offset, kSyllableBytes)
-             : std::string_view(conversion.normalized);
+  const std::string_view normalized = conversion.normalized;
+  if (conversion.per_character) {
+    return normalized.substr(conversion.offset, kSyllableBytes);
+  }
+  if (conversion.span_index < conversion.spans.size()) {
+    const auto [begin, end] = conversion.spans[conversion.span_index];
+    return normalized.substr(begin, end - begin);
+  }
+  return normalized;
+}
+
+std::optional<KoreanSession::HanjaSpan> KoreanSession::HanjaNounSpan() const {
+  if (!conversion_ || conversion_->per_character ||
+      conversion_->span_index >= conversion_->spans.size()) {
+    return std::nullopt;
+  }
+  const auto [begin, end] = conversion_->spans[conversion_->span_index];
+  return HanjaSpan{conversion_->original_offsets[begin / kSyllableBytes],
+                   conversion_->original_offsets[end / kSyllableBytes]};
 }
 
 void KoreanSession::MarkHanjaPresented() {
@@ -132,16 +168,23 @@ void KoreanSession::MarkHanjaPresented() {
 bool KoreanSession::DiscardStaleHanja() {
   // Once the conversion is presented, the session owns candidate keys
   // through page and syllable changes. The renderer can update asynchronously.
-  if (!conversion_ || (conversion_->presented && HanjaHistoryIsCurrent(true))) {
+  if (!conversion_ ||
+      (conversion_->presented &&
+       (conversion_->managed_history || HanjaHistoryIsCurrent(true)))) {
     return false;
   }
   CancelHanja();
   return true;
 }
 
-bool KoreanSession::HanjaHistoryIsCurrent(bool allowed) const {
-  return !conversion_ || !conversion_->history ||
-         (allowed && conversion_->history->IsCurrent());
+bool KoreanSession::HanjaHistoryIsCurrent(bool allowed,
+                                          const hanja::History* current) const {
+  if (!conversion_) return true;
+  const auto& conversion = *conversion_;
+  if (!allowed) return !conversion.history && conversion.context_words.empty();
+  return !conversion.history ||
+         (conversion.managed_history ? conversion.history.get() == current
+                                     : conversion.history->IsCurrent());
 }
 
 std::string_view KoreanSession::OriginalSyllable() const {
@@ -170,6 +213,94 @@ std::vector<Candidate> KoreanSession::LookupHanja(
   return rows;
 }
 
+void KoreanSession::FindHanjaSpans() {
+  auto& conversion = *conversion_;
+  if (!conversion.dictionary) return;
+  const auto& segmenter = HanjaSegmenter();
+  if (!segmenter) return;
+  const auto analysis = segmenter->Analyze(conversion.normalized);
+  const auto add_span = [&](const ko_morph::Morpheme& morph) {
+    if (morph.hanja_noun &&
+        !conversion.dictionary
+             ->LookupExact(std::string_view(conversion.normalized)
+                               .substr(morph.begin, morph.end - morph.begin),
+                           hanja::ReadingContext::kAsWritten, 1)
+             .empty()) {
+      conversion.spans.push_back({morph.begin, morph.end});
+    }
+  };
+  for (const auto& morph : analysis.morphemes) {
+    if (morph.pos == ko_morph::Pos::NNG || morph.pos == ko_morph::Pos::NNP ||
+        morph.pos == ko_morph::Pos::NNB) {
+      add_span(morph);
+      continue;
+    }
+    if (morph.pos == ko_morph::Pos::UNK) {
+      const auto compound = segmenter->AnalyzeHanjaCompound(morph.lemma);
+      for (auto part : compound) {
+        part.begin += morph.begin;
+        part.end += morph.begin;
+        add_span(part);
+      }
+    }
+    // A grammatical morpheme or unresolved prefix ends the nominal portion.
+    break;
+  }
+  if (conversion.spans.empty() && !analysis.morphemes.empty() &&
+      analysis.morphemes.front().pos == ko_morph::Pos::UNK) {
+    if (const auto noun =
+            segmenter->AnalyzeHanjaNounPrefix(conversion.normalized)) {
+      add_span(*noun);
+    }
+  }
+  for (const auto& ambiguity : analysis.ambiguous_hanja) {
+    for (const auto& reading : ambiguity.readings) {
+      for (const auto& morph : reading) {
+        if (morph.hanja_noun && morph.end - morph.begin == kSyllableBytes) {
+          conversion.ambiguous_syllables.push_back(morph.begin);
+        }
+      }
+    }
+  }
+  std::ranges::sort(conversion.spans, [](HanjaSpan lhs, HanjaSpan rhs) {
+    return lhs.begin == rhs.begin ? lhs.end < rhs.end : lhs.begin < rhs.begin;
+  });
+  conversion.spans.erase(
+      std::unique(conversion.spans.begin(), conversion.spans.end()),
+      conversion.spans.end());
+}
+
+void KoreanSession::PrepareHanjaModels() {
+  HanjaSegmenter();
+  PrepareHanjaContextModel();
+}
+
+void KoreanSession::RankHanja(std::string_view reading,
+                              std::vector<Candidate>& rows) const {
+  if (conversion_->history) {
+    PromotePreferred(*conversion_->history, reading, rows);
+  }
+  RankHanjaByContext(reading, conversion_->context_words, rows);
+}
+
+bool KoreanSession::ShowHanjaWord() {
+  const auto reading = candidate_reading();
+  auto rows = LookupHanja(reading);
+  if (rows.empty()) return false;
+  RankHanja(reading, rows);
+  const auto& conversion = *conversion_;
+  if (conversion.span_index >= conversion.spans.size() &&
+      std::ranges::find(conversion.ambiguous_syllables, 0) !=
+          conversion.ambiguous_syllables.end() &&
+      (reading.size() == kSyllableBytes || IsHanjaNumeral(rows.front().text))) {
+    rows.insert(rows.begin(), {conversion.original, {}});
+  }
+  conversion_->focused = 0;
+  conversion_->rows =
+      std::make_shared<const std::vector<Candidate>>(std::move(rows));
+  return true;
+}
+
 bool KoreanSession::StartHanja(const HanjaRequest& request) {
   if (request.reading.empty() ||
       request.reading.size() > kMaxHanjaReading * kSyllableBytes * 3) {
@@ -181,6 +312,7 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
   conversion.dictionary = request.dictionary;
   conversion.history = request.history;
   conversion.learn = request.learn;
+  conversion.managed_history = request.managed_history;
 
   std::vector<Candidate> rows;
   if (request.symbols) {
@@ -192,29 +324,25 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
     conversion.normalized = conversion.original;
     conversion.learn = false;
     conversion.history.reset();
-  } else {
-    conversion.normalized =
-        NormalizeReading(request.reading, conversion.original_offsets);
-    if (!conversion.normalized.empty()) {
-      rows = LookupHanja(conversion.normalized);
-    }
-    if (rows.empty() && conversion.normalized.size() > kSyllableBytes) {
+    conversion.rows =
+        std::make_shared<const std::vector<Candidate>>(std::move(rows));
+    return true;
+  }
+
+  conversion.normalized =
+      NormalizeReading(request.reading, conversion.original_offsets);
+  if (!conversion.normalized.empty()) {
+    conversion.context_words =
+        HanjaContextWords(request.left_context, request.right_context);
+    FindHanjaSpans();
+    if (ShowHanjaWord()) return true;
+    if (conversion.normalized.size() > kSyllableBytes) {
       conversion.per_character = true;
-      if (AdvanceHanja()) {
-        return true;
-      }
+      if (AdvanceHanja()) return true;
     }
   }
-  if (rows.empty()) {
-    CancelHanja();
-    return false;
-  }
-  if (conversion.history) {
-    PromotePreferred(*conversion.history, conversion.normalized, rows);
-  }
-  conversion.rows =
-      std::make_shared<const std::vector<Candidate>>(std::move(rows));
-  return true;
+  CancelHanja();
+  return false;
 }
 
 bool KoreanSession::AdvanceHanja() {
@@ -223,10 +351,13 @@ bool KoreanSession::AdvanceHanja() {
     const auto reading = candidate_reading();
     auto rows = LookupHanja(reading);
     if (!rows.empty()) {
-      if (conversion.history) {
-        PromotePreferred(*conversion.history, reading, rows);
-      }
+      RankHanja(reading, rows);
       rows.push_back({std::string(OriginalSyllable()), {}});
+      if (std::ranges::find(conversion.ambiguous_syllables,
+                            conversion.offset) !=
+          conversion.ambiguous_syllables.end()) {
+        std::rotate(rows.begin(), rows.end() - 1, rows.end());
+      }
       conversion.rows =
           std::make_shared<const std::vector<Candidate>>(std::move(rows));
       conversion.focused = 0;
@@ -243,10 +374,18 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   const Candidate& row = (*conversion.rows)[index];
   const auto reading = candidate_reading();
   if (conversion.learn &&
-      (!conversion.per_character || index + 1 != conversion.rows->size())) {
+      row.text != (conversion.per_character ? OriginalSyllable()
+                                            : conversion.original)) {
     conversion.choices.push_back({std::string(reading), row.text});
   }
-  conversion.replacement += row.text;
+  const auto span = HanjaNounSpan();
+  if (span) {
+    conversion.replacement = conversion.original.substr(0, span->begin);
+    conversion.replacement += row.text;
+    conversion.replacement += conversion.original.substr(span->end);
+  } else {
+    conversion.replacement += row.text;
+  }
   if (conversion.per_character) {
     conversion.offset += kSyllableBytes;
     if (AdvanceHanja()) {
@@ -259,9 +398,10 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
 
   Output output;
   output.commit = std::move(conversion.replacement);
-  output.hanja_commit.emplace(std::move(conversion.original),
-                              std::move(conversion.choices),
-                              std::move(conversion.history));
+  output.hanja_commit.emplace(
+      std::move(conversion.original), std::move(conversion.choices),
+      conversion.history, span, span ? row.text : std::string(),
+      conversion.history || !conversion.context_words.empty());
   Reset();
   return output;
 }
@@ -290,12 +430,30 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       }
       return ui();
     }
+    const bool has_proper_span =
+        !conversion_->spans.empty() &&
+        conversion_->spans.front().end - conversion_->spans.front().begin <
+            conversion_->normalized.size();
     if (!conversion_->per_character &&
         conversion_->normalized.size() > kSyllableBytes) {
+      if (has_proper_span &&
+          conversion_->span_index < conversion_->spans.size()) {
+        ++conversion_->span_index;
+        if (ShowHanjaWord()) return ui();
+      }
       conversion_->per_character = true;
       if (!AdvanceHanja()) {
         CancelHanja();
       }
+      return ui();
+    }
+    if (conversion_->per_character && has_proper_span) {
+      conversion_->per_character = false;
+      conversion_->span_index = 0;
+      conversion_->offset = 0;
+      conversion_->replacement.clear();
+      conversion_->choices.clear();
+      if (!ShowHanjaWord()) CancelHanja();
       return ui();
     }
   }

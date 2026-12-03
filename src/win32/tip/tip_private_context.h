@@ -87,8 +87,8 @@ struct KoreanContextState {
     hanja_visibility_token = 0;
   }
 
-  bool InvalidateHanjaHistory(bool allowed) {
-    if (session.HanjaHistoryIsCurrent(allowed)) return false;
+  bool InvalidateHanjaHistory(bool allowed, const hanja::History* current) {
+    if (session.HanjaHistoryIsCurrent(allowed, current)) return false;
     CancelHanja();
     return true;
   }
