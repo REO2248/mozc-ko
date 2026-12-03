@@ -56,11 +56,16 @@ namespace {
 #include "hangul/data/automaton_dubeolsik_old.inc"
 #include "hangul/data/automaton_sebeolsik.inc"
 #include "hangul/data/automaton_sebeolsik_old.inc"
+#include "hangul/data/automaton_shin_sebeolsik.inc"
+#include "hangul/data/automaton_sebeolsik_2014.inc"
 #include "hangul/data/keymap_dubeolsik.inc"
 #include "hangul/data/keymap_dubeolsik_old.inc"
 #include "hangul/data/keymap_sebeolsik_390.inc"
 #include "hangul/data/keymap_sebeolsik_final.inc"
 #include "hangul/data/keymap_sebeolsik_old.inc"
+#include "hangul/data/keymap_shin_sebeolsik_p2.inc"
+#include "hangul/data/keymap_shin_sebeolsik_2012.inc"
+#include "hangul/data/keymap_sebeolsik_2014.inc"
 
 struct Builtin {
   DataKind kind;
@@ -73,10 +78,15 @@ constexpr Builtin kBuiltins[] = {
     {DataKind::kKeymap, "sebeolsik-final", kKeymapSebeolsikFinal},
     {DataKind::kKeymap, "dubeolsik-old", kKeymapDubeolsikOld},
     {DataKind::kKeymap, "sebeolsik-old", kKeymapSebeolsikOld},
+    {DataKind::kKeymap, "shin-sebeolsik-p2", kKeymapShinSebeolsikP2},
+    {DataKind::kKeymap, "shin-sebeolsik-2012", kKeymapShinSebeolsik2012},
+    {DataKind::kKeymap, "sebeolsik-2014", kKeymapSebeolsik2014},
     {DataKind::kAutomaton, "dubeolsik", kAutomatonDubeolsik},
     {DataKind::kAutomaton, "sebeolsik", kAutomatonSebeolsik},
     {DataKind::kAutomaton, "dubeolsik-old", kAutomatonDubeolsikOld},
     {DataKind::kAutomaton, "sebeolsik-old", kAutomatonSebeolsikOld},
+    {DataKind::kAutomaton, "shin-sebeolsik", kAutomatonShinSebeolsik},
+    {DataKind::kAutomaton, "sebeolsik-2014", kAutomatonSebeolsik2014},
 };
 
 std::string_view KindName(DataKind kind) {

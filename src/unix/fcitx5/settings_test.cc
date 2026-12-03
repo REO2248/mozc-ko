@@ -1,0 +1,79 @@
+// Copyright 2026, mozc-ko contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "unix/fcitx5/settings.h"
+
+#include "fcitx-config/rawconfig.h"
+#include "hangul/layout.pb.h"
+#include "protocol/config.pb.h"
+#include "testing/gunit.h"
+
+namespace mozc::fcitx5ko {
+namespace {
+
+TEST(FcitxSettingsTest, ImportsAndSerializesAllLayouts) {
+  struct Case {
+    config::KoreanConfig::Layout proto;
+    const char* ini_name;
+  };
+  constexpr Case kCases[] = {
+      {config::KoreanConfig::DUBEOLSIK, "두벌식"},
+      {config::KoreanConfig::SEBEOLSIK_390, "세벌식 390"},
+      {config::KoreanConfig::SEBEOLSIK_FINAL, "세벌식 최종"},
+      {config::KoreanConfig::DUBEOLSIK_OLD, "두벌식 옛한글"},
+      {config::KoreanConfig::SEBEOLSIK_OLD, "세벌식 최종 옛한글"},
+      {config::KoreanConfig::SHIN_SEBEOLSIK_P2, "신세벌식 P2"},
+      {config::KoreanConfig::SHIN_SEBEOLSIK_2012, "신세벌식 2012"},
+      {config::KoreanConfig::SEBEOLSIK_2014, "갈마들이 공세벌식 3-2014"},
+  };
+  for (const auto& entry : kCases) {
+    config::KoreanConfig korean;
+    korean.set_layout(entry.proto);
+    Settings settings;
+    settings.Import(korean);
+
+    fcitx::RawConfig raw;
+    settings.save(raw);
+    const auto saved = raw.get("Layout");
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->value(), entry.ini_name);
+    EXPECT_EQ(settings.ToProto().korean_config().layout(), entry.proto);
+  }
+}
+
+TEST(FcitxSettingsTest, OutOfRangeLegacyLayoutFallsBackToDubeolsik) {
+  for (const int raw_layout :
+       {-1, static_cast<int>(Layout::Count), 99}) {
+    config::KoreanConfig korean;
+    korean.set_layout(static_cast<config::KoreanConfig::Layout>(raw_layout));
+    Settings settings;
+    settings.Import(korean);
+
+    fcitx::RawConfig raw;
+    settings.save(raw);
+    const auto saved = raw.get("Layout");
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->value(), "두벌식");
+    EXPECT_EQ(settings.ToProto().korean_config().layout(),
+              config::KoreanConfig::DUBEOLSIK);
+  }
+}
+
+TEST(FcitxSettingsTest, ImportsAndExportsFillOrder) {
+  config::KoreanConfig korean;
+  korean.set_layout(config::KoreanConfig::SEBEOLSIK_2014);
+  korean.mutable_engine_options()->set_order(hangul::Options::FILL);
+  Settings settings;
+  settings.Import(korean);
+
+  fcitx::RawConfig raw;
+  settings.save(raw);
+  const auto order = raw.get("Order");
+  ASSERT_NE(order, nullptr);
+  EXPECT_EQ(order->value(), "Fill empty positions (모아치기)");
+  EXPECT_EQ(settings.ToProto().korean_config().engine_options().order(),
+            hangul::Options::FILL);
+}
+
+}  // namespace
+}  // namespace mozc::fcitx5ko

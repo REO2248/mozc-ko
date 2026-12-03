@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "hangul/jamo.h"
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
@@ -550,10 +551,42 @@ std::map<std::pair<Role, char32_t>, KeySeq> JamoKeys(
   return out;
 }
 
+// Reference typing sequences for condition-based layouts, in Unicode jamo
+// order. A key's action depends on earlier strokes, so the unconditional
+// table scanner above cannot recover these sequences.
+void AddAlternatingJamoKeys(std::string_view id,
+                            std::map<std::pair<Role, char32_t>, KeySeq>& keys) {
+  auto add = [&](Role role, char32_t first, std::string_view sequences) {
+    for (std::string_view seq : absl::StrSplit(sequences, ' ')) {
+      keys[{role, first++}] = KeySeq(seq.begin(), seq.end());
+    }
+  };
+  const bool gong = id == "sebeolsik-2014";
+  add(Role::kL, kLBase, gong ? "k kk h u uu y i ; ;; n nn j l ll o 0 ' p m"
+                             : "k kk h u uu y i ; ;; n nn j l ll o / ' p m");
+  if (id == "shin-sebeolsik-p2") {
+    add(Role::kV, kVBase, "f e w q r c t s v /f /e /d x b or oc od a g id d");
+    add(Role::kT, kTBase + 1,
+        "c cc cq s sv sd g w wc wz we wq wr wf wd z e eq q x a v b t r f d");
+  } else if (id == "shin-sebeolsik-2012") {
+    add(Role::kV, kVBase, "f t w q r c e s v pf pt pd x b or oc od a g i d");
+    add(Role::kT, kTBase + 1,
+        "x xx xq s sg sc t w wx wz we wq wr wv wc z e eq q d a g f b r v c");
+  } else {
+    add(Role::kV, kVBase, "f t 6 T r c e 7 v /f /t /d 4 b 9r 9c 9d 5 g 8 d");
+    add(Role::kT, kTBase + 1,
+        "x X C s E S d w W Z D R F V Q z 3 A q 2 a e r c f v 1");
+  }
+}
+
 TEST(EngineTest, EveryModernSyllableOnEveryLayout) {
   for (const std::string& id : BuiltinIds(DataKind::kKeymap)) {
     const auto layout = Builtin(id);
-    const auto keys = JamoKeys(*layout);
+    auto keys = JamoKeys(*layout);
+    if (id == "shin-sebeolsik-p2" || id == "shin-sebeolsik-2012" ||
+        id == "sebeolsik-2014") {
+      AddAlternatingJamoKeys(id, keys);
+    }
     Engine e(layout);
     int typed = 0;
     for (char32_t s = kSBase; s < kSBase + kSCount; ++s) {

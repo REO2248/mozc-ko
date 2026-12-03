@@ -235,7 +235,7 @@ pkg_config_repository(
 pkg_config_repository(
     name = "fcitx5_core",
     exec_os = ["linux"],
-    packages = ["Fcitx5Core"],
+    packages = ["Fcitx5Core", "Fcitx5Module"],
 )
 
 # Unicode grapheme boundaries for the Fcitx5 document adapter.

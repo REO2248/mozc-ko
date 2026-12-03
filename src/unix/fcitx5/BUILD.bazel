@@ -23,6 +23,7 @@ cc_library(
 proto_library(
     name = "korean_ipc_proto",
     srcs = ["korean_ipc.proto"],
+    deps = ["//protocol:config_proto"],
 )
 
 cc_proto_library(
@@ -38,6 +39,7 @@ cc_binary(
         "document.h",
         "key_event.cc",
         "key_event.h",
+        "settings.h",
     ],
     additional_linker_inputs = ["addon.lds"],
     linkopts = [
@@ -49,7 +51,12 @@ cc_binary(
     deps = [
         ":endpoint",
         ":korean_ipc_cc_proto",
+        "//base:system_util",
         "//hangul:keycode",
+        "//hangul:layout_cc_proto",
+        "//protocol:config_cc_proto",
+        "@com_google_absl//absl/cleanup",
+        "@com_google_protobuf//:protobuf",
         "@fcitx5_core",
         "@icu_linux",
     ],
@@ -67,6 +74,37 @@ cc_test(
     deps = [
         ":korean_ipc_cc_proto",
         "//hangul:keycode",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@fcitx5_core",
+    ],
+)
+
+cc_test(
+    name = "korean_ipc_test",
+    size = "small",
+    srcs = ["korean_ipc_test.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_ipc_cc_proto",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/cleanup",
+    ],
+)
+
+cc_test(
+    name = "settings_test",
+    size = "small",
+    srcs = [
+        "settings.h",
+        "settings_test.cc",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//hangul:layout_cc_proto",
+        "//protocol:config_cc_proto",
         "//testing:gunit",
         "//testing:gunit_main",
         "@fcitx5_core",
@@ -135,13 +173,11 @@ cc_library(
         ":korean_ipc_cc_proto",
         "//base:embedded_file",
         "//base:random",
-        "//base:system_util",
+        "//config:korean_config",
         "//hangul:keycode",
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:config_cc_proto",
         "//session:korean_session",
-        "@com_google_absl//absl/log",
-        "@com_google_protobuf//:protobuf",
     ],
 )

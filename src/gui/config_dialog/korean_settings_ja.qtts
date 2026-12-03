@@ -69,6 +69,18 @@
         <translation>3ボル式 最終 旧ハングル（세벌식 최종 옛한글）</translation>
     </message>
     <message>
+        <source>신세벌식 P2</source>
+        <translation>新3ボル式 P2（신세벌식 P2）</translation>
+    </message>
+    <message>
+        <source>신세벌식 2012</source>
+        <translation>新3ボル式 2012（신세벌식 2012）</translation>
+    </message>
+    <message>
+        <source>갈마들이 공세벌식 3-2014</source>
+        <translation>交替式 公3ボル式 3-2014（갈마들이 공세벌식 3-2014）</translation>
+    </message>
+    <message>
         <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
         <translation>한/영 キーで韓国語と英字を切り替え、한자 キーで漢字変換を開きます。</translation>
     </message>
