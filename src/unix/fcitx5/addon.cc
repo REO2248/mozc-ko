@@ -497,8 +497,9 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
     request.set_active(state.active);
-    if (!state.id && hangul::IsValidUserLayoutId(*config_.layout)) {
-      request.set_custom_layout_id(*config_.layout);
+    if (!state.id && *config_.layout != kUseSettingsFile) {
+      request.set_custom_layout_id(
+          hangul::IsValidUserLayoutId(*config_.layout) ? *config_.layout : "");
     }
     *request.mutable_key() = std::move(key);
     Response response;

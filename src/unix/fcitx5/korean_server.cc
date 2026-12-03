@@ -250,7 +250,7 @@ class KoreanServer {
     uint64_t id = request.session_id();
     if (!id && request.operation() == Request::KEY && request.has_key()) {
       if (auto settings = LoadSettings()) {
-        if (!request.custom_layout_id().empty()) {
+        if (request.has_custom_layout_id()) {
           settings->set_custom_layout_id(request.custom_layout_id());
         }
         if (settings->clear_history_token() != history_token_) {

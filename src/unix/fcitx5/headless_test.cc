@@ -539,6 +539,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
     config << "Layout=" << std::string(8192, 'x') << '\n';
     Require(config.good(), "could not write oversized layout setting");
   }
+  SetSettings("completion: false\ncustom_layout_id: \"old\"\n");
   addon->reloadConfig();
   ic->reset();
   ga();
