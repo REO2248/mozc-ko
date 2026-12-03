@@ -28,6 +28,11 @@ def git(*args, input_text=None):
     ).stdout.strip()
 
 
+def git_visible(*args):
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"}
+    subprocess.run(["git", *args], check=True, cwd=ROOT, env=env)
+
+
 class Gitea:
     def __init__(self, remote):
         url = urlsplit(remote)
@@ -47,14 +52,24 @@ class Gitea:
         self.auth = "Basic " + basic
         self.api = f"{url.scheme}://{url.netloc}/api/v1/repos{path}/actions"
 
-    def request(self, path, method="GET"):
-        request = Request(self.api + path, headers={"User-Agent": "mozc-ko-ci/1.0"}, method=method)
+    def request(self, path, method="GET", body=None):
+        headers = {"User-Agent": "mozc-ko-ci/1.0"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        request = Request(self.api + path, data=data, headers=headers, method=method)
         request.add_unredirected_header("Authorization", self.auth)
         return urlopen(request, timeout=60)
 
     def get(self, path):
         with self.request(path) as response:
             return json.load(response)
+
+    def dispatch(self, workflow, ref):
+        with self.request(f"/workflows/{workflow}/dispatches",
+                          method="POST", body={"ref": ref}):
+            pass
 
     def find_runs(self, branch, sha, workflows):
         runs = {}
@@ -64,7 +79,9 @@ class Gitea:
             for run in batch:
                 flow = run["path"].split("@", 1)[0].rsplit("/", 1)[-1]
                 if flow in workflows:
-                    runs.setdefault(flow, run)
+                    previous = runs.get(flow)
+                    if previous is None or run["id"] > previous["id"]:
+                        runs[flow] = run
             if len(batch) < 50 or len(runs) == len(workflows):
                 break
         return runs
@@ -99,14 +116,25 @@ def describe(run):
     return f"{status}  {run['html_url']}"
 
 
-def wait_for_runs(client, branch, sha, workflows, deadline, status_only, previous_attempts):
+def wait_for_runs(client, branch, sha, workflows, deadline, status_only, previous_attempts,
+                  min_ids=None, start_missing=False):
+    min_ids = min_ids or {}
     shown = {}
+    started = False
+    start_after = time.monotonic() + 45
     while True:
         runs = client.find_runs(branch, sha, workflows)
         runs = {
             flow: run for flow, run in runs.items()
-            if run["run_attempt"] > previous_attempts.get(run["id"], 0)
+            if run["id"] > min_ids.get(flow, 0)
+            and run["run_attempt"] > previous_attempts.get(run["id"], 0)
         }
+        if start_missing and not started and time.monotonic() >= start_after:
+            for flow in workflows:
+                if flow not in runs:
+                    client.dispatch(flow, branch)
+                    print(f"Started {flow} on {branch}", flush=True)
+            started = True
         for flow in workflows:
             state = describe(runs[flow]) if flow in runs else "waiting for workflow run"
             if shown.get(flow) != state:
@@ -130,16 +158,30 @@ def main():
     parser.add_argument("--output", type=Path, help="Artifact directory, defaults to Git's gitea-ci directory")
     parser.add_argument("--status", action="store_true", help="Report current state and exit")
     parser.add_argument("--rerun", action="store_true", help="Rerun completed workflows to check the warm cache")
+    parser.add_argument("--push", action="store_true", help="Push the current branch to origin before waiting")
+    parser.add_argument("--dispatch", action="store_true",
+                        help="Start workflow_dispatch runs for workflows without a live run")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     if args.status and args.rerun:
         parser.error("--status and --rerun cannot be combined")
+    if args.status and (args.push or args.dispatch):
+        parser.error("--status cannot be combined with --push or --dispatch")
+    if args.rerun and (args.push or args.dispatch):
+        parser.error("--rerun cannot be combined with --push or --dispatch")
 
-    branch = args.branch or git("branch", "--show-current")
+    current = git("branch", "--show-current")
+    branch = args.branch or current
     if not branch:
         parser.error("--branch is required on a detached HEAD")
     git("check-ref-format", f"refs/heads/{branch}")
+    if args.push:
+        if branch != current:
+            parser.error("--push requires --branch to name the current branch")
+        if branch == "master":
+            parser.error("--push refuses to push master")
+        git_visible("push", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
     ref = f"refs/heads/{branch}"
     remote_head = git("ls-remote", "--exit-code", "--heads", "origin", ref)
     sha, _ = remote_head.split("\t", 1)
@@ -149,6 +191,18 @@ def main():
     print(f"{branch} @ {sha}", flush=True)
     deadline = time.monotonic() + args.timeout * 60
     attempts = {}
+    min_ids = {}
+    if args.dispatch:
+        existing = client.find_runs(branch, sha, names)
+        for flow in names:
+            run = existing.get(flow)
+            if run and run["status"] != "completed":
+                print(f"{flow} is already {run['status']}: {run['html_url']}", flush=True)
+                continue
+            if run:
+                min_ids[flow] = run["id"]
+            client.dispatch(flow, branch)
+            print(f"Started {flow} on {branch}", flush=True)
     if args.rerun:
         runs = client.find_runs(branch, sha, names)
         if len(runs) != len(names) or any(run["status"] != "completed" for run in runs.values()):
@@ -157,7 +211,8 @@ def main():
             attempts[run["id"]] = run["run_attempt"]
             with client.request(f"/runs/{run['id']}/rerun", method="POST"):
                 print(f"Requested rerun: {run['html_url']}", flush=True)
-    runs = wait_for_runs(client, branch, sha, names, deadline, args.status, attempts)
+    runs = wait_for_runs(client, branch, sha, names, deadline, args.status, attempts,
+                         min_ids=min_ids, start_missing=args.push)
     if args.status:
         return 0
     for run in runs.values():

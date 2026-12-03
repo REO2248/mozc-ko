@@ -5,54 +5,108 @@
 通常のビルドとテストはワーカー端末で Bazel を起動せず、push した
 コミットのジョブと成果物を使う。
 
+## 使い方
+
 PowerShell
 
 ```powershell
-pwsh -File tools/ko/ci_build.ps1
-pwsh -File tools/ko/ci_build.ps1 --branch REO2248/gitea-ci --workflow xwin --status
+# 現在のブランチを push し、2 つのワークフローを待って成果物を保存する
+pwsh -NoProfile -File tools/ko/ci_build.ps1 --push
+
+# 実行の状態と URL だけを表示する
+pwsh -NoProfile -File tools/ko/ci_build.ps1 --branch REO2248/gitea-ci --workflow xwin --status
 ```
 
 Linux
 
 ```sh
-bash tools/ko/ci_build.sh
+bash tools/ko/ci_build.sh --push
 bash tools/ko/ci_build.sh --branch REO2248/gitea-ci --workflow native --output ./ci-artifacts
 ```
 
+| オプション | 動作 |
+| --- | --- |
+| `--push` | 現在のブランチを `origin` に push する。`master` へは push しない。push 後 45 秒たっても実行が見つからないワークフローは `workflow_dispatch` で開始する。 |
+| `--dispatch` | その SHA に実行中のジョブがないワークフローを `workflow_dispatch` で開始する。 |
+| `--status` | 実行の状態と URL を表示して終了する。 |
+| `--rerun` | 完了した実行を同じ SHA で再実行し、ウォームキャッシュでの時間を測る。 |
+| `--workflow both\|native\|xwin` | 対象のワークフローを選ぶ。既定は両方。 |
+| `--timeout MIN` | 待機時間 (分)。既定は 90 分。 |
+| `--output DIR` | 成果物の保存先。既定は `.git/gitea-ci/<sha>/<run-id>-<attempt>/`。 |
+
 CLI は `origin` のブランチ先端を照会し、その SHA のワークフローを待つ。
-Git の既存の HTTPS 認証を使う。既定の待機時間は 90 分で、`--timeout`
-で分単位に変更できる。完了後は ZIP を Git の `gitea-ci` ディレクトリ
-または `--output` の指定先に保存する。失敗した実行からも利用できる
-ログを取得し、終了コードで失敗を返す。実行の開始、完了、成果物は
-各ジョブのリンクでも確認できる。作業中に同じブランチを別のワーカーが
-更新した場合は、CLI が表示する SHA を確認する。
+Git の既存の HTTPS 認証を使う。完了後は成果物を
+`<artifact-id>-<name>.zip` として保存する。失敗した実行からもログを取得し、
+終了コード 0 は全ワークフロー成功、1 は失敗・タイムアウト・認証エラーを表す。
+実行の開始、完了、成果物は表示される `html_url` でも確認できる。作業中に
+同じブランチを別のワーカーが更新した場合は、CLI が表示する SHA を確認する。
 
-| 対象 | CI の経路 | 実機で確認する項目 |
+| ワークフロー | 成果物 |
+| --- | --- |
+| linux-native | `linux-native-test-logs` (Bazel と headless のログ)、`fcitx5-mozc-ko-deb` |
+| linux-xwin | `linux-xwin-test-logs` (ビルド、Wine、MSI のログ)、`mozc-ko-windows-binaries`、参照 MSI のピンがある場合のみ `mozc-ko-msi` |
+
+`.deb` と MSI は ZIP の中にあり、Windows のバイナリは
+`mozc_tip32.dll`、`mozc_tip64.dll`、`mozc_server_win.exe` などを含む。
+MSI の比較とログの内容は [Gitea CI の設定](../.gitea/ci/README.md) を参照。
+
+## 所要時間
+
+実測値。キュー待ちは含まず、ジョブの開始から完了まで。
+
+| ワークフロー | コールド (キャッシュなし) | ウォーム (`--rerun`) |
 | --- | --- | --- |
-| Fcitx5 アドオン、サーバー、韓国語テスト、`.deb` | Linux でビルドし、展開したパッケージで headless テストを実行 | 対象バージョンの実デスクトップでのフロントエンド連携 |
-| Windows x64/x86 TIP DLL | xwin の x64/x86 ツールチェーンでコンパイル、リンク | 32 ビットと 64 ビットアプリの TSF 実入力、IME 切替、再変換 |
-| Windows 変換サーバー、renderer、broker、cache service、MSI カスタムアクション | x64 クロスビルド | 描画、サービスと権限、インストール中のカスタムアクション実行 |
-| Windows 韓国語単体テスト | Hangul、Hanja、session、TIP を Wine で試行。失敗はログとサマリーで確認 | Wine で利用できない TSF や Win32 の挙動 |
-| Qt 設定画面 | Windows 参照 MSI に含まれる `mozc_tool.exe` と Qt ランタイムを再利用 | Qt ツールの変更時に Windows で再ビルドし、設定画面を操作 |
-| Windows MSI | 参照 MSI のピンがある場合、WiX を Wine で起動して同一 WXS から作成し、登録テーブルとファイル一覧を比較 | ICE 検証、インストール、更新、ロールバック、アンインストール |
+| linux-native | 37:27 (run 68505) | 後述 |
+| linux-xwin | 後述 | 後述 |
 
-表はワークフローの実装範囲を示す。実行結果は Actions のジョブで確認する。
-参照 MSI の登録方法は [Gitea CI の設定](../.gitea/ci/README.md) を参照。
+コールドの内訳は、ネイティブが依存パッケージの導入 1:37、Bazel の
+ビルドとテスト 34:56、`.deb` 作成と headless テスト 0:22。Windows は
+依存パッケージの導入 9:44、xwin splat 2:00、クロスビルドが続く。
+2 回目以降はキャッシュを復元するため、依存パッケージの導入と
+キャッシュの展開だけが残る。
+
+ランナーは 1 ジョブずつ実行する。他のワーカーが CI を使っている間は
+`queued` のまま数十分から数時間待つことがある。`--status` で状態と
+ジョブの URL を確認し、待つ間はローカルの Bazel を起動しない。
 
 ## キャッシュと再実行
 
 Linux と Windows の Bazel ディスクキャッシュとリポジトリキャッシュを
-個別に保存する。同じビルド設定の後続コミットでは前回のキャッシュを
-復元し、Bazel が入力の変わったアクションを再実行する。Windows SDK、
-CRT、ATL の xwin splat は別のキャッシュで復元する。
+個別に保存する。キーはワークフロー、Bazel の設定ファイル、導入した
+パッケージの digest と SHA で、同じ digest の後続コミットは
+`restore-keys` で前回のキャッシュを復元する。Bazel は入力の変わった
+アクションだけを再実行する。Windows SDK、CRT、ATL の xwin splat は
+別のキャッシュで復元する。ディスクキャッシュは 4 GiB、リポジトリ
+キャッシュは 2 GiB に切り詰めてから保存する。
 
 初回の実行時間と、同じ SHA を `--rerun` で再実行した時間を比較する。
-実行時間は CLI と Gitea Actions で確認でき、キャッシュヒットは
-`actions/cache` のログ、保存前後のサイズはジョブサマリーに出る。
+キャッシュヒットは `actions/cache` のログ、保存前後のサイズは
+ジョブサマリーに出る。
 
 ```powershell
-pwsh -File tools/ko/ci_build.ps1 --workflow xwin --rerun
+pwsh -NoProfile -File tools/ko/ci_build.ps1 --workflow xwin --rerun
 ```
 
-ジョブが `queued` のままの場合は、Actions のジョブが要求する
-`x64` と利用可能な Linux ランナーのラベルを確認する。
+ワークフローか Bazel の設定を変えると digest が変わり、次の実行は
+コールドになる。ツールチェーンの変更を検証するときは、そのつもりで
+時間を見積もる。
+
+## Windows 実機が必要な作業
+
+CI は xwin の x64/x86 ツールチェーンで TIP DLL、変換サーバー、
+renderer、broker、cache service、カスタムアクションまでをコンパイルし、
+MSI を参照 MSI と比較する。次の項目は Windows 実機でしか確認できない。
+
+| 項目 | 理由 |
+| --- | --- |
+| TSF の実入力、IME 切替、再変換 | Wine の TSF 実装では代替できない。32 ビットと 64 ビットの両方で確認する |
+| 変換サーバーの描画、サービスと権限 | 対話セッションとサービスの権限が Wine と異なる |
+| インストール、更新、ロールバック、アンインストール | MSI のカスタムアクションを実際に実行する必要がある |
+| ICE 検証 | WiX の ICE は Windows の MSI API を要求する |
+| Qt 設定画面 | 参照 MSI の `mozc_tool.exe` と Qt ランタイムを再利用している。Qt ツールを変えたときは Windows で再ビルドする |
+
+参照 MSI のピンが null の間は、MSI の作成と比較をスキップする。
+ピンの作り方は [Gitea CI の設定](../.gitea/ci/README.md) に従い、
+Windows で `//:package` をビルドして `mozc-ko.msi` をリリースに置き、
+`windows-inputs.json` にタグと SHA-256 を記入する。リリースへの
+公開は Windows 実機を持つ作業者が行う。
