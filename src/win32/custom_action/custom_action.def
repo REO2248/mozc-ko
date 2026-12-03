@@ -9,6 +9,7 @@ EXPORTS
     ShutdownServer
     RestoreUserIMEEnvironment
     RestoreUserIMEEnvironmentRollback
+    RemoveUserTIPRegistration
     HideCancelButton
     SaveCustomActionData
     RestoreServiceState

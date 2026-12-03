@@ -33,6 +33,8 @@
 #include <msctf.h>
 #include <windows.h>
 
+#include <atlbase.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <memory>
@@ -174,6 +176,60 @@ bool UninstallHelper::RestoreKoreanUserProfile(bool was_default) {
   return (current.enabled || ::InstallLayoutOrTip(profile.c_str(), 0)) &&
          (!was_default || current.was_default ||
           ::SetDefaultLayoutOrTip(profile.c_str(), 0));
+}
+
+bool UninstallHelper::RemoveKoreanUserRegistration() {
+  // The MSI server impersonates the invoking user. The predefined HKCU handle
+  // can be cached for the process identity, so resolve the thread's hive.
+  ATL::CRegKey user;
+  if (::RegOpenCurrentUser(KEY_READ | KEY_WRITE, &user.m_hKey) !=
+      ERROR_SUCCESS) {
+    return false;
+  }
+
+  // input.dll maintains the enabled layouts, while Windows also stores TIP
+  // identifiers as values under each preferred language. Delete only our TIP
+  // value, preserving the language order and other TIPs (including Microsoft
+  // Korean IME).
+  const std::wstring id = KoreanProfileId().substr(2);
+  ATL::CRegKey languages;
+  LSTATUS result =
+      languages.Open(user, L"Control Panel\\International\\User Profile",
+                     KEY_ENUMERATE_SUB_KEYS);
+  if (result == ERROR_SUCCESS) {
+    for (DWORD index = 0;; ++index) {
+      wchar_t tag[256];  // Registry key names are at most 255 characters.
+      DWORD length = std::size(tag);
+      result = ::RegEnumKeyExW(languages, index, tag, &length, nullptr, nullptr,
+                               nullptr, nullptr);
+      if (result == ERROR_NO_MORE_ITEMS) {
+        break;
+      }
+      if (result != ERROR_SUCCESS) {
+        return false;
+      }
+      ATL::CRegKey language;
+      result = language.Open(languages, tag, KEY_SET_VALUE);
+      if (result == ERROR_SUCCESS) {
+        result = language.DeleteValue(id.c_str());
+      }
+      if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) {
+        return false;
+      }
+    }
+  } else if (result != ERROR_FILE_NOT_FOUND) {
+    return false;
+  }
+
+  ATL::CRegKey tips;
+  result = tips.Open(user, L"Software\\Microsoft\\CTF\\TIP",
+                     DELETE | KEY_READ | KEY_WRITE);
+  if (result == ERROR_SUCCESS) {
+    const auto clsid = GUIDToString(TsfProfile::GetTextServiceGuid());
+    result = ::RegDeleteTreeW(tips, clsid.c_str());
+  }
+  return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND ||
+         result == ERROR_PATH_NOT_FOUND;
 }
 
 bool UninstallHelper::RestoreUserIMEEnvironmentMain() {
