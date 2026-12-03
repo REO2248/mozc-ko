@@ -110,6 +110,7 @@ jobs:
           file "$out/windows/"*
 
       - name: Run Korean Windows tests under Wine
+        # Non-blocking: the tests abort at startup under Wine (free(): invalid pointer).
         continue-on-error: true
         working-directory: src
         run: |

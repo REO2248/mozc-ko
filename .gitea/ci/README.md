@@ -24,11 +24,11 @@ build is verified, the Windows job can reuse the Qt tool and redistributable
 DLLs from a pinned x64 release MSI. On Windows, build the release target
 `bazelisk build //:package --config=release_build --platforms=//:windows-x86_64`
 from `src` after setting up Qt and the Visual Studio dependencies. Publish
-`src/bazel-bin/win32/installer/mozc-ko.msi` as `mozc-ko.msi` in a release with
-a tag such as `native-deps/windows-x64-<commit>`. Set
-`windows_x64_msi` in `windows-inputs.json` to an object with that `tag` and the
-file's `sha256`. Refresh the input when the Qt tool, its runtime, or the
-installer's file list or registration tables change.
+`src/bazel-bin/win32/installer/mozc-ko.msi` as `mozc-ko.msi` in a prerelease
+with a tag such as `ci-ref-<short commit>` (or a release under
+`native-deps/...`). Set `windows_x64_msi` in `windows-inputs.json` to an
+object with that `tag` and the file's `sha256`. Refresh the input when the Qt
+tool, its runtime, or the installer's file list or registration tables change.
 
 CI verifies the SHA-256 and extracts the Qt and CRT files. It uses the in-tree
 WiX source and the cross-built TIPs, server, renderer, broker, cache service,
