@@ -322,6 +322,15 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   find_action_ = dic_menu_->addAction(tr("Find..."));
   find_action_->setShortcut(QKeySequence::Find);
   addAction(find_action_);
+  QMenu* sort_menu = dic_menu_->addMenu(tr("Sort by"));
+  connect(dic_menu_, &QMenu::aboutToShow, sort_menu, [this, sort_menu] {
+    sort_menu->menuAction()->setEnabled(dic_content_->isEnabled());
+  });
+  for (int column = 0; column < header_labels.size(); ++column) {
+    QAction* sort_action = sort_menu->addAction(header_labels[column]);
+    connect(sort_action, &QAction::triggered, this,
+            [this, column] { OnHeaderClicked(column); });
+  }
   dic_menu_->addSeparator();
   import_create_action_ =
       dic_menu_->addAction(tr("Import as new dictionary..."));

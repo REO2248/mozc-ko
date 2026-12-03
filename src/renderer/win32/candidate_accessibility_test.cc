@@ -1,12 +1,15 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <windows.h>
+
+#include <oleauto.h>
 #include <uiautomation.h>
 #include <wil/com.h>
 #include <wil/resource.h>
-#include <windows.h>
 
 #include <cstdint>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -80,6 +83,11 @@ void CheckView(HWND hwnd, int selected_row, int first_position) {
         S_OK);
     ASSERT_EQ(position.vt, VT_I4);
     EXPECT_EQ(position.lVal, first_position + i);
+    wil::unique_variant size;
+    ASSERT_EQ(item->GetCurrentPropertyValue(UIA_SizeOfSetPropertyId, &size),
+              S_OK);
+    ASSERT_EQ(size.vt, VT_I4);
+    EXPECT_EQ(size.lVal, 4);
     RECT bounds{};
     ASSERT_EQ(item->get_CurrentBoundingRectangle(&bounds), S_OK);
     EXPECT_GT(bounds.right, bounds.left);
@@ -112,6 +120,16 @@ void CheckView(HWND hwnd, int selected_row, int first_position) {
   int length = -1;
   ASSERT_EQ(selected->get_Length(&length), S_OK);
   EXPECT_EQ(length, selected_row == -1 ? 0 : 1);
+  if (length == 1) {
+    wil::com_ptr_nothrow<IUIAutomationElement> selected_item;
+    ASSERT_EQ(selected->GetElement(0, selected_item.put()), S_OK);
+    wil::unique_variant position;
+    ASSERT_EQ(selected_item->GetCurrentPropertyValue(
+                  UIA_PositionInSetPropertyId, &position),
+              S_OK);
+    ASSERT_EQ(position.vt, VT_I4);
+    EXPECT_EQ(position.lVal, first_position + selected_row);
+  }
 }
 
 TEST(CandidateAccessibilityTest, UiaClientReadsAnnotatedListAndSelection) {
@@ -145,6 +163,7 @@ TEST(CandidateAccessibilityTest, UiaClientReadsAnnotatedListAndSelection) {
     window.UpdateLayout(candidates);
     const Size size = window.GetLayoutSize();
     EXPECT_GT(size.height, previous_height);
+    RecordProperty("height_px_at_" + std::to_string(dpi) + "_dpi", size.height);
     previous_height = size.height;
     ASSERT_TRUE(window.SetWindowPos(HWND_TOPMOST, 40, 40, size.width,
                                     size.height,

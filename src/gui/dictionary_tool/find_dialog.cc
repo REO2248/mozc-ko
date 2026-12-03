@@ -46,6 +46,8 @@ FindDialog::FindDialog(QWidget *parent, QTableWidget *table)
       table_(table),
       last_item_(nullptr) {
   setupUi(this);
+  Querylabel->setBuddy(QuerylineEdit);
+  QuerylineEdit->setAccessibleName(Querylabel->text());
   setModal(false);
 
   connect(QuerylineEdit, SIGNAL(textChanged(const QString &)), this,

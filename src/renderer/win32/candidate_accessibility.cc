@@ -1,11 +1,12 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <windows.h>
+
 #include <oleauto.h>
 #include <uiautomation.h>
 #include <wil/com.h>
 #include <wil/resource.h>
-#include <windows.h>
 
 #include <atomic>
 #include <cstring>
@@ -127,6 +128,20 @@ class CandidateProvider final : public IRawElementProviderSimple,
         value->vt = VT_I4;
         value->lVal =
             IsRoot() ? UIA_ListControlTypeId : UIA_ListItemControlTypeId;
+        return S_OK;
+      case UIA_CulturePropertyId:
+        value->vt = VT_I4;
+        if (IsRoot()) {
+          value->lVal = MAKELCID(::GetUserDefaultUILanguage(), SORT_DEFAULT);
+        } else {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+          value->lVal = MAKELCID(MAKELANGID(LANG_JAPANESE, SUBLANG_DEFAULT),
+                                 SORT_DEFAULT);
+#else
+          value->lVal =
+              MAKELCID(MAKELANGID(LANG_KOREAN, SUBLANG_DEFAULT), SORT_DEFAULT);
+#endif
+        }
         return S_OK;
       case UIA_PositionInSetPropertyId:
       case UIA_SizeOfSetPropertyId:
