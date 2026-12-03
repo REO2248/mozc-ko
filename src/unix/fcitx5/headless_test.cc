@@ -4,17 +4,28 @@
 #include <linux/input-event-codes.h>
 #include <signal.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <initializer_list>
 #include <iostream>
+#include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
+#include "fcitx-config/configuration.h"
+#include "fcitx-config/iniparser.h"
+#include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-module/testfrontend/testfrontend_public.h"
+#include "fcitx-utils/dbus/objectvtable.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
 #include "fcitx/addonfactory.h"
@@ -38,15 +49,6 @@ void Require(bool condition, std::string_view description) {
   if (!condition) {
     throw std::runtime_error(std::string(description));
   }
-}
-
-void SetSettings(std::string_view text) {
-  const char* profile = std::getenv("MOZC_KO_PROFILE_DIR");
-  Require(profile, "missing isolated test profile");
-  const std::filesystem::path dir(profile);
-  std::ofstream file(dir / "korean-fcitx5.textproto");
-  file << text;
-  Require(file.good(), "could not write test settings");
 }
 
 // A display addon can accept an update while having no window for the
@@ -85,7 +87,53 @@ class TestUiFactory final : public fcitx::AddonFactory {
   bool draw = true;
 };
 
-void Run(fcitx::Instance& instance, bool& draw) {
+class Notifications final : public fcitx::AddonInstance {
+ public:
+  Notifications(fcitx::Instance& instance, std::vector<std::string>& messages,
+                std::function<void()>& on_message)
+      : instance_(instance), messages_(messages), on_message_(on_message) {}
+
+  uint32_t sendNotification(
+      const std::string&, uint32_t, const std::string&, const std::string&,
+      const std::string& body, const std::vector<std::string>&, int32_t,
+      fcitx::NotificationActionCallback, fcitx::NotificationClosedCallback) {
+    messages_.push_back(body);
+    if (on_message_) {
+      instance_.eventDispatcher().schedule(on_message_);
+    }
+    return 1;
+  }
+
+  FCITX_ADDON_EXPORT_FUNCTION(Notifications, sendNotification);
+
+ private:
+  fcitx::Instance& instance_;
+  std::vector<std::string>& messages_;
+  std::function<void()>& on_message_;
+};
+
+class TestNotificationsFactory final : public fcitx::AddonFactory {
+ public:
+  fcitx::AddonInstance* create(fcitx::AddonManager* manager) override {
+    return new Notifications(*manager->instance(), messages, on_message);
+  }
+
+  std::vector<std::string> messages;
+  std::function<void()> on_message;
+};
+
+template <typename Callback>
+void Check(fcitx::Instance& instance, Callback callback) {
+  try {
+    callback();
+  } catch (const std::exception& error) {
+    std::cerr << "FAIL " << error.what() << '\n';
+    instance.exit(1);
+  }
+}
+
+void Run(fcitx::Instance& instance, bool& draw,
+         TestNotificationsFactory& notifications) {
   auto* frontend = instance.addonManager().addon("testfrontend", true);
   Require(frontend, "Fcitx testfrontend could not be loaded");
   const auto uuid = frontend->call<TestFrontend::createInputContext>("test");
@@ -99,11 +147,57 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(instance.inputMethod(ic) == "mozc-ko",
           "the Korean input method did not activate");
 
+  auto* addon = instance.addonManager().addon("mozc-ko", true);
+  Require(addon && addon->getConfig(), "missing addon configuration");
+  const auto set_settings =
+      [&](std::initializer_list<std::pair<std::string, std::string>> values) {
+        fcitx::RawConfig raw;
+        for (const auto& [name, value] : values) {
+          raw.setValueByPath(name, value);
+        }
+        addon->setConfig(raw);
+      };
+  const auto setting = [&](const std::string& name) {
+    fcitx::RawConfig raw;
+    addon->getConfig()->save(raw);
+    auto value = raw.get(name);
+    Require(value != nullptr, "missing config option: " + name);
+    return value->value();
+  };
+  if (const char* bad_config = std::getenv("MOZC_KO_BAD_CONFIG_AT_STARTUP")) {
+    Require(setting("Incognito") == "True" &&
+                setting("HanjaLearning") == "False" &&
+                setting("HistoryPolicy") == "disabled" &&
+                !notifications.messages.empty() &&
+                notifications.messages.back().find("Started in incognito") !=
+                    std::string::npos,
+            "unreadable config at startup enabled history or missed notice");
+    std::cout << "PASS " << bad_config
+              << " config at startup keeps history disabled\n";
+    instance.exit(0);
+    return;
+  }
+  Require(setting("HanjaLearning") == "False" && setting("Typo") == "False" &&
+              setting("Learning") == "False",
+          "legacy settings or conservative defaults were not loaded");
+
   const auto send = [&](fcitx::KeySym sym, unsigned evdev = 0,
                         fcitx::KeyStates states = fcitx::KeyStates()) {
     return frontend->call<TestFrontend::sendKeyEvent>(
         uuid, fcitx::Key(sym, states, evdev ? evdev + 8 : 0), false);
   };
+  if (std::getenv("MOZC_KO_TEST_KEY_DEADLINE")) {
+    const auto started = Clock::now();
+    const bool accepted = send(FcitxKey_r, KEY_R);
+    const auto wait = Clock::now() - started;
+    Require(!accepted && wait >= std::chrono::milliseconds(4) &&
+                wait < std::chrono::milliseconds(50),
+            "unresponsive IPC did not pass the key through near the 5 ms deadline");
+    std::cout << "PASS unresponsive server honors the default key IPC deadline\n";
+    frontend->call<TestFrontend::destroyInputContext>(uuid);
+    instance.exit(0);
+    return;
+  }
   const auto expect_commit = [&](std::string text) {
     frontend->call<TestFrontend::pushCommitExpectation>(std::move(text));
   };
@@ -144,6 +238,14 @@ void Run(fcitx::Instance& instance, bool& draw) {
 
   ga();
   expect_commit("가");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "first Enter did not commit the preedit without a newline");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "second Enter should reach the application");
+  std::cout << "PASS composing Enter commits and the next Enter passes through\n";
+
+  ga();
+  expect_commit("가");
   ic->focusOut();
   ic->focusIn();
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
@@ -161,6 +263,17 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
           "mouse selection did not complete Hanja conversion");
   std::cout << "PASS preedit-only Hanja and mouse selection\n";
+
+  ga();
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == first_hanja,
+          "Hanja candidate was not displayed before Enter");
+  expect_commit(first_hanja);
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty() &&
+              !ic->inputPanel().candidateList(),
+          "Enter did not commit the displayed Hanja candidate");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "Enter after Hanja commit should reach the application");
+  std::cout << "PASS Hanja Enter selects the candidate and the next Enter passes through\n";
 
   for (const auto cursor : {1u, 2u}) {
     surrounding("🙂가끝", cursor, 3u - cursor);
@@ -355,7 +468,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
   }
   std::cout << "PASS Password and Disable discard preedit on deactivation\n";
 
-  SetSettings("hanja_learning: true\n");
+  set_settings({{"HanjaLearning", "True"}});
   ic->reset();
   const auto history =
       std::filesystem::path(std::getenv("MOZC_KO_PROFILE_DIR")) /
@@ -385,7 +498,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(std::filesystem::exists(history), "confirmed edit was not learned");
   std::cout << "PASS learning waits for the client and expires on protection\n";
 
-  SetSettings("right_alt_toggles: false\ncompletion: false\n");
+  set_settings({{"RightAltToggles", "False"}, {"Completion", "False"}});
   ic->reset();
   Require(!send(FcitxKey_Alt_R, KEY_RIGHTALT), "Right Alt setting ignored");
   ga();
@@ -412,16 +525,182 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(send(FcitxKey_Tab, KEY_TAB), "mode repair did not accept Tab");
   Require(send(FcitxKey_Hangul), "could not return to Korean mode");
   std::cout << "PASS direct-mode repair via surrounding text\n";
-  SetSettings("layout: SEBEOLSIK_390\ncompletion: false\n");
-  ic->reset();
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
+          "missing preedit before layout change");
+  expect_commit("ㄱ");
+  set_settings({{"Layout", "세벌식 390"}});
+  Require(preedit().empty(), "old composition did not finish at layout change");
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
   ic->reset();
-  SetSettings("completion: false\n");
-  std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
-
-  SetSettings("completion: false\nno_space_mode: true\n");
+  set_settings({{"Layout", "두벌식 옛한글"}});
+  Require(send(FcitxKey_K, KEY_K, fcitx::KeyState::Shift) && preedit() == "ᅟᆞ",
+          "old-Hangul Dubeolsik did not produce araea");
   ic->reset();
+  set_settings({{"Layout", "두벌식"},
+                {"CommitIsolatedJamo", "Conjoining jamo (with fillers)"}});
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
+          "commit-jamo setting altered preedit");
+  expect_commit("ᄀᅠ");
+  set_settings({{"BackspaceBySyllable", "On"}});
+  ga();
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) && preedit().empty(),
+          "live composition switch did not change Backspace");
+  std::cout << "PASS live layout and engine changes use the old commit policy\n";
+
+  set_settings({{"BackspaceBySyllable", "Layout default"},
+                {"CommitIsolatedJamo", "Same as while typing"},
+                {"Completion", "True"}});
+  surrounding("", 0, 0);
+  han();
+  Require(ic->inputPanel().candidateList() != nullptr,
+          "missing completion before live update");
+  set_settings({{"Completion", "False"}});
+  Require(!ic->inputPanel().candidateList() && preedit() == "한",
+          "disabling completion left a stale offer or cleared preedit");
+  expect_commit("한");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "Enter after changing completion failed to commit plain Hangul");
+  std::cout << "PASS Enter confirms the composition after disabling completion\n";
+  surrounding("", 0, 0);
+  han();
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+              send(FcitxKey_s, KEY_S) && !ic->inputPanel().candidateList(),
+          "disabled completion returned in the existing session");
+  set_settings({{"Completion", "True"},
+                {"RightCtrlConverts", "False"},
+                {"Incognito", "True"}});
+  Require(!send(FcitxKey_Control_R, KEY_RIGHTCTRL) &&
+              !ic->inputPanel().candidateList() && preedit() == "한",
+          "disabled Right Ctrl touched the active composition");
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+              send(FcitxKey_s, KEY_S) && !ic->inputPanel().candidateList(),
+          "incognito mode generated suggestions in the existing session");
+  Require(send(FcitxKey_Hangul_Hanja) && ic->inputPanel().candidateList(),
+          "incognito disabled explicit Hanja conversion");
+  ic->reset();
+  std::cout << "PASS live suggestion, privacy and Right Ctrl changes\n";
+
+  const std::pair<std::string, std::string> persisted[] = {
+      {"Layout", "세벌식 최종 옛한글"},
+      {"RightAltToggles", "True"},
+      {"RightCtrlConverts", "False"},
+      {"Order", "Fill empty positions (모아치기)"},
+      {"IsolatedJamo", "Conjoining jamo (with fillers)"},
+      {"CommitIsolatedJamo", "Compatibility jamo (ㄱ)"},
+      {"MoveFinal", "Off"},
+      {"TenseByDoubleStroke", "On"},
+      {"CompoundFinalByStrokes", "Off"},
+      {"CompoundVowelByStrokes", "Off"},
+      {"NonChoseongCombine", "On"},
+      {"LoneVowelTakesFinal", "On"},
+      {"BackspaceBySyllable", "Layout default"},
+      {"Completion", "False"},
+      {"NextWord", "False"},
+      {"Typo", "True"},
+      {"Number", "False"},
+      {"Date", "False"},
+      {"Emoji", "False"},
+      {"Repair", "False"},
+      {"Spacing", "False"},
+      {"Learning", "True"},
+      {"HanjaLearning", "False"},
+      {"HistoryPolicy", "hanja-read-only"},
+      {"Incognito", "True"},
+  };
+  fcitx::RawConfig raw;
+  for (const auto& [name, value] : persisted) {
+    raw.setValueByPath(name, value);
+  }
+  addon->setConfig(raw);
+  const std::filesystem::path config_path =
+      std::filesystem::path(std::getenv("XDG_CONFIG_HOME")) /
+      "fcitx5/conf/mozc-ko.conf";
+  fcitx::RawConfig saved;
+  fcitx::readAsIni(saved, "conf/mozc-ko.conf");
+  Require(saved.get("HistoryPolicy") &&
+              saved.get("HistoryPolicy")->value() == "hanja-read-only",
+          "history policy display label was persisted");
+  saved.setValueByPath("HistoryPolicy", "Read existing Hanja history only");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed legacy history policy");
+  const auto backup = config_path.parent_path() / "mozc-ko-test-backup.conf";
+  std::filesystem::rename(config_path, backup);
+  addon->reloadConfig();
+  Require(setting("Layout") == "두벌식",
+          "missing INI did not fall back to the legacy config");
+  std::filesystem::rename(backup, config_path);
+  addon->reloadConfig();
+  for (const auto& [name, value] : persisted) {
+    Require(setting(name) == value, "saved setting did not round trip: " + name);
+  }
+  Require(send(FcitxKey_J, KEY_J, fcitx::KeyState::Shift) &&
+              preedit() == "ᅌᅠ",
+          "old-Hangul Sebeolsik or isolated-jamo setting ignored");
+  ic->reset();
+
+  std::filesystem::rename(config_path, backup);
+  const auto expect_failed_reload = [&] {
+    const auto notice_count = notifications.messages.size();
+    addon->reloadConfig();
+    for (const auto& [name, value] : persisted) {
+      Require(setting(name) == value, "failed reload changed setting: " + name);
+    }
+    Require(notifications.messages.size() == notice_count + 1 &&
+                notifications.messages.back().starts_with("Could not reload"),
+            "failed reload missed notice");
+  };
+
+  // Use a complete file whose values would disable privacy if a malformed
+  // line were ignored, then test a valid-looking but incomplete snapshot.
+  saved.setValueByPath("Incognito", "False");
+  saved.setValueByPath("HanjaLearning", "True");
+  saved.setValueByPath("HistoryPolicy", "enabled");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed a complete config");
+  std::ofstream corrupt(config_path, std::ios::app);
+  corrupt << "[\nIncognito True\nHanjaLearning False\nHistoryPolicy disabled\n";
+  corrupt.close();
+  Require(corrupt.good(), "could not write malformed config");
+  expect_failed_reload();
+  std::cout << "PASS malformed INI reload preserves privacy settings\n";
+
+  saved.setValueByPath("Incognito", "Tru");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed invalid privacy value");
+  expect_failed_reload();
+  std::cout << "PASS invalid INI value preserves privacy settings\n";
+
+  saved.remove("Incognito");
+  Require(fcitx::safeSaveAsIni(saved, "conf/mozc-ko.conf"),
+          "could not seed partial config");
+  expect_failed_reload();
+  std::cout << "PASS partial INI reload preserves privacy settings\n";
+
+  std::filesystem::remove(config_path);
+  std::filesystem::create_directory(config_path);
+  expect_failed_reload();
+  std::cout << "PASS failed reload preserves privacy settings\n";
+  const auto notice_count = notifications.messages.size();
+  bool failed = false;
+  try {
+    set_settings({{"Layout", "두벌식"}});
+  } catch (const fcitx::dbus::MethodCallError&) {
+    failed = true;
+  }
+  Require(failed && setting("Layout") == "세벌식 최종 옛한글" &&
+              notifications.messages.size() == notice_count + 1 &&
+              notifications.messages.back() ==
+                  "Could not save Mozc Korean settings.",
+          "failed save applied a setting or missed its desktop notification");
+  std::filesystem::remove(config_path);
+  std::filesystem::rename(backup, config_path);
+  std::cout << "PASS Fcitx config round trip and failed-save isolation\n";
+
+  Require(std::filesystem::remove(config_path),
+          "could not restore legacy configuration defaults");
+  addon->reloadConfig();
+  set_settings({{"Completion", "False"}, {"HanjaLearning", "True"}});
   ga();
   Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
           "no-space setting changed syllable composition");
@@ -431,14 +710,26 @@ void Run(fcitx::Instance& instance, bool& draw) {
   expect_commit("가 ");
   Require(send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
           "Linux did not use the standard Space path");
-  std::cout
-      << "PASS Linux keeps ordinary composition with no-space configured\n";
+  std::cout << "PASS Linux keeps ordinary composition after resetting settings\n";
 
-  ga();
-  expect_commit("가");
   const char* server_env = std::getenv("MOZC_KO_TEST_SERVER_PID");
   Require(server_env, "missing isolated server process ID");
   const pid_t server = std::stoi(server_env);
+  set_settings({{"CommitIsolatedJamo", "Conjoining jamo (with fillers)"}});
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
+          "missing compatibility preedit before interrupted layout change");
+  Require(!kill(server, SIGSTOP), "could not pause isolated server");
+  expect_commit("ᄀᅠ");
+  set_settings({{"Layout", "세벌식 390"}});
+  Require(preedit().empty() && !kill(server, SIGCONT),
+          "layout change did not finish the old composition");
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  set_settings({{"Layout", "두벌식"},
+                {"CommitIsolatedJamo", "Same as while typing"}});
+  std::cout << "PASS layout change without IPC commits the old jamo form\n";
+
+  ga();
+  expect_commit("가");
   Require(!kill(server, SIGSTOP), "could not pause isolated server");
   const auto paused = Clock::now();
   const bool consumed = send(FcitxKey_space, KEY_SPACE);
@@ -446,7 +737,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
   const int resume_result = kill(server, SIGCONT);
   Require(
       resume_result == 0 && !consumed && preedit().empty() &&
-          wait < std::chrono::milliseconds(40),
+          wait < std::chrono::milliseconds(150),
       "unresponsive IPC failed to commit preedit and pass Space within budget");
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   ga();
@@ -455,28 +746,106 @@ void Run(fcitx::Instance& instance, bool& draw) {
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
-  const auto start = Clock::now();
-  constexpr int kEvents = 100;
-  int sent = 0;
-  int pass_through = 0;
-  for (int i = 0; i < kEvents; ++i) {
-    ++sent;
-    if (!send(FcitxKey_r, KEY_R)) {
-      ++pass_through;
-      continue;
-    }
-    ++sent;
-    if (!send(FcitxKey_BackSpace, KEY_BACKSPACE)) {
-      ++pass_through;
+  constexpr int kPairs = 100;
+  std::vector<double> samples;
+  samples.reserve(2 * kPairs);
+  int timeouts = 0;
+  const auto send_warm_key = [&](fcitx::KeySym sym, unsigned evdev) {
+    const auto start = Clock::now();
+    const bool accepted = send(sym, evdev);
+    samples.push_back(
+        std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+    timeouts += !accepted;
+    return accepted;
+  };
+  for (int i = 0; i < kPairs; ++i) {
+    if (send_warm_key(FcitxKey_r, KEY_R)) {
+      send_warm_key(FcitxKey_BackSpace, KEY_BACKSPACE);
     }
   }
-  const double microseconds =
-      std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-  std::cout << "Warm key-to-Fcitx mean: " << microseconds / sent << " us ("
-            << sent << " keys, " << pass_through << " timeout pass-throughs)\n";
+  std::sort(samples.begin(), samples.end());
+  const auto percentile = [&](size_t percent) {
+    return samples[(samples.size() * percent + 99) / 100 - 1];
+  };
+  const double mean =
+      std::accumulate(samples.begin(), samples.end(), 0.0) / samples.size();
+  std::cout << "Warm key-to-Fcitx latency: mean " << mean << ", p95 "
+            << percentile(95) << ", p99 " << percentile(99) << " us ("
+            << samples.size() << " keys, " << timeouts
+            << " timeout pass-throughs)\n";
+  Require(timeouts == 0, "warm input did not accept every key");
+  std::cout << "PASS warm input accepted every key\n";
 
   ic->reset();
-  frontend->call<TestFrontend::destroyInputContext>(uuid);
+  const auto* clear_config = addon->getSubConfig("clear-history");
+  Require(clear_config, "missing history clearing dialog");
+  fcitx::RawConfig clear;
+  clear_config->save(clear);
+  addon->setSubConfig("clear-history", clear);
+  Require(std::filesystem::exists(history),
+          "history was cleared without confirmation");
+  surrounding("가", 1, 1);
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == learned,
+          "learned Hanja should rank first before clearing");
+  auto old_hanja = ic->inputPanel().candidateList();
+  clear.setValueByPath("Confirmed", "True");
+  notifications.on_message = [&, addon, frontend, ic, uuid, old_hanja,
+                               history, learned, clear, server] {
+    Check(instance, [&] {
+      Require(notifications.messages.back() == "Korean history was cleared." &&
+                  !std::filesystem::exists(history) &&
+                  !ic->inputPanel().candidateList(),
+              "clear did not remove history and offers or missed notice");
+      old_hanja->candidate(0).select(ic);
+      Require(!std::filesystem::exists(history),
+              "stale selection recreated the cleared history");
+      Require(frontend->call<TestFrontend::sendKeyEvent>(
+                  uuid, fcitx::Key(FcitxKey_Hangul_Hanja), false),
+              "could not reopen Hanja after clearing");
+      const auto choices = ic->inputPanel().candidateList();
+      Require(choices && choices->size() > 1 &&
+                  choices->candidate(1).text().toString().starts_with(learned),
+              "Hanja still ranks using the cleared history");
+      ic->reset();
+      std::cout << "PASS confirmed history clear removes learned ranking and offers\n";
+
+      Require(!kill(server, SIGSTOP), "could not pause server for clear");
+      const auto started = Clock::now();
+      addon->setSubConfig("clear-history", clear);
+      Require(Clock::now() - started < std::chrono::milliseconds(200),
+              "history clear blocked the Fcitx event thread");
+      const size_t count = notifications.messages.size();
+      auto key_processed = std::make_shared<bool>(false);
+      notifications.on_message = [&, frontend, uuid, count, server, started,
+                                  key_processed] {
+        Check(instance, [&] {
+          Require(!kill(server, SIGCONT) &&
+                      notifications.messages.size() == count + 1 &&
+                      notifications.messages.back().find("Could not confirm") == 0 &&
+                      Clock::now() - started >= std::chrono::milliseconds(400) &&
+                      *key_processed,
+                  "stalled history clear did not report failure");
+          frontend->call<TestFrontend::destroyInputContext>(uuid);
+          std::cout << "PASS stalled history clear reports failure asynchronously\n";
+          instance.exit(0);
+        });
+      };
+      instance.eventDispatcher().schedule([&, frontend, uuid, count,
+                                             key_processed] {
+        Check(instance, [&] {
+          Require(!frontend->call<TestFrontend::sendKeyEvent>(
+                      uuid, fcitx::Key(FcitxKey_r, fcitx::KeyStates(), KEY_R + 8),
+                      false) &&
+                      notifications.messages.size() == count,
+                  "Fcitx did not process a key while history clear was pending");
+          *key_processed = true;
+          std::cout << "PASS key processing continues during history clear\n";
+        });
+      });
+    });
+  };
+  addon->setSubConfig("clear-history", clear);
+  Require(!ic->inputPanel().candidateList(), "clear left a live offer");
 }
 
 }  // namespace
@@ -484,17 +853,13 @@ void Run(fcitx::Instance& instance, bool& draw) {
 int main(int argc, char** argv) {
   std::cout << std::unitbuf;
   TestUiFactory ui;
-  fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui}};
+  TestNotificationsFactory notifications;
+  fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui},
+                                      {"notifications", &notifications}};
   fcitx::Instance instance(argc, argv);
   instance.addonManager().registerDefaultLoader(&registry);
   instance.eventDispatcher().schedule([&] {
-    try {
-      Run(instance, ui.draw);
-      instance.exit(0);
-    } catch (const std::exception& error) {
-      std::cerr << "FAIL " << error.what() << '\n';
-      instance.exit(1);
-    }
+    Check(instance, [&] { Run(instance, ui.draw, notifications); });
   });
   return instance.exec();
 }

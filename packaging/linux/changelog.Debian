@@ -1,0 +1,6 @@
+fcitx5-mozc-ko (@VERSION@) unstable; urgency=medium
+
+  * Package the Korean Fcitx5 addon and standalone server.
+  * Install offline licenses and document migration from a direct install.
+
+ -- mozc-ko contributors <49685454+REO2248@users.noreply.github.com>  Thu, 03 Dec 2026 20:00:00 +0900

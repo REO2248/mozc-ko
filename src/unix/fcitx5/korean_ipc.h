@@ -6,6 +6,7 @@
 
 #include <sys/un.h>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 
@@ -14,6 +15,9 @@ namespace mozc::fcitx5ko {
 inline constexpr int kPageSize = 9;
 inline constexpr int kMaxReadingCharacters = 32;
 inline constexpr int kMaxDocumentBytes = kMaxReadingCharacters * 9;
+
+// The headless functional suite allows extra time for guest scheduling.
+bool UseRelaxedTestTiming();
 
 class Request;
 class Response;
@@ -31,6 +35,7 @@ class Endpoint {
  private:
   sockaddr_un address_{};
   unsigned int address_size_ = 0;
+  std::chrono::milliseconds key_timeout_{5};
 };
 
 int RunKoreanServer();

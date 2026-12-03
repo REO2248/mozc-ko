@@ -2,15 +2,34 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include <bitset>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
+#include <vector>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "absl/cleanup/cleanup.h"
+#include "base/system_util.h"
+#include "fcitx-config/iniparser.h"
+#include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-utils/capabilityflags.h"
+#include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/eventdispatcher.h"
+#include "fcitx-utils/fs.h"
+#include "fcitx-utils/log.h"
+#include "fcitx-utils/standardpath.h"
+#include "fcitx-utils/stringutils.h"
+#include "fcitx-utils/unixfd.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/addonmanager.h"
@@ -25,15 +44,161 @@
 #include "fcitx/surroundingtext.h"
 #include "fcitx/text.h"
 #include "fcitx/userinterfacemanager.h"
+#include "google/protobuf/text_format.h"
+#include "protocol/config.pb.h"
 #include "unix/fcitx5/document.h"
 #include "unix/fcitx5/key_event.h"
 #include "unix/fcitx5/korean_ipc.h"
 #include "unix/fcitx5/korean_ipc.pb.h"
+#include "unix/fcitx5/settings.h"
 
 namespace mozc::fcitx5ko {
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
+
+// An empty result means a file could not be opened or was not a regular file.
+// A successful result with no descriptor means that the path did not exist.
+std::optional<fcitx::StandardPathFile> OpenSettingsFile(
+    const std::string& path) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+  if (fd < 0) {
+    struct stat info;
+    if (errno == ENOENT && lstat(path.c_str(), &info) != 0 && errno == ENOENT) {
+      return fcitx::StandardPathFile{};
+    }
+    return std::nullopt;
+  }
+  fcitx::StandardPathFile file(fd, path);
+  struct stat info;
+  if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+    return std::nullopt;
+  }
+  return file;
+}
+
+std::optional<std::string> ReadSettingsText(FILE* input) {
+  constexpr size_t kMaxSettingsBytes = 65536;
+  std::string text(kMaxSettingsBytes + 1, '\0');
+  text.resize(std::fread(text.data(), 1, text.size(), input));
+  if (std::ferror(input) || text.size() > kMaxSettingsBytes ||
+      text.find('\0') != std::string::npos) {
+    return std::nullopt;
+  }
+  return text;
+}
+
+bool ParseSettingsIni(std::string_view text, Settings& settings) {
+  // SaveSettings writes flat options. Fcitx's general-purpose INI reader
+  // silently skips malformed lines, which could turn missing values into
+  // defaults that enable history.
+  fcitx::RawConfig raw;
+  while (!text.empty()) {
+    const size_t newline = text.find('\n');
+    const auto line = fcitx::stringutils::trimView(text.substr(0, newline));
+    text.remove_prefix(newline == text.npos ? text.size() : newline + 1);
+    if (line.empty() || line.starts_with('#')) {
+      continue;
+    }
+    const size_t separator = line.find('=');
+    if (separator == line.npos) {
+      return false;
+    }
+    const std::string name(fcitx::stringutils::trimView(line.substr(0, separator)));
+    const auto value = fcitx::stringutils::unescapeForValue(
+        fcitx::stringutils::trimView(line.substr(separator + 1)));
+    if (!value || name.empty() || name.starts_with('[') ||
+        name.find('/') != name.npos || raw.get(name)) {
+      return false;
+    }
+    raw.setValueByPath(name, *value);
+  }
+
+  // Validate the entire snapshot, including values the configuration loader
+  // would silently replace with defaults. Accept old history policy labels.
+  const auto history = raw.get("HistoryPolicy");
+  HistoryPolicy policy;
+  if (!history || !HistoryPolicyMarshaller::Parse(policy, *history)) {
+    return false;
+  }
+  fcitx::DefaultMarshaller<HistoryPolicy>{}.marshall(*history, policy);
+  settings.load(raw);
+  fcitx::RawConfig canonical;
+  settings.save(canonical);
+  return canonical == raw;
+}
+
+std::optional<Settings> ReadSettings() {
+  Settings settings;
+  std::optional<fcitx::StandardPathFile> file(std::in_place);
+  fcitx::StandardPath::global().scanDirectories(
+      fcitx::StandardPath::Type::PkgConfig,
+      [&](const std::string& dir, bool) {
+        file = OpenSettingsFile(dir + "/" + kSettingsPath);
+        return file && !file->isValid();
+      });
+  if (!file) {
+    return std::nullopt;
+  }
+  if (file->isValid()) {
+    auto input = fcitx::fs::openFD(*file, "rb");
+    if (!input) {
+      return std::nullopt;
+    }
+    const auto text = ReadSettingsText(input.get());
+    if (!text || !ParseSettingsIni(*text, settings)) {
+      return std::nullopt;
+    }
+    return settings;
+  }
+
+  const std::string path =
+      SystemUtil::GetUserProfileDirectory() + "/korean-fcitx5.textproto";
+  file = OpenSettingsFile(path);
+  if (!file) {
+    return std::nullopt;
+  }
+  if (!file->isValid()) {
+    return settings;
+  }
+  auto legacy = fcitx::fs::openFD(*file, "rb");
+  if (!legacy) {
+    return std::nullopt;
+  }
+  const auto text = ReadSettingsText(legacy.get());
+  config::KoreanConfig korean;
+  if (!text || !google::protobuf::TextFormat::ParseFromString(*text, &korean)) {
+    return std::nullopt;
+  }
+  settings.Import(korean);
+  return settings;
+}
+
+bool SaveSettings(const Settings& settings) {
+  fcitx::RawConfig raw;
+  settings.save(raw);
+  auto file = fcitx::StandardPath::global().openUserTemp(
+      fcitx::StandardPath::Type::PkgConfig, kSettingsPath);
+  if (!file.isValid()) {
+    return false;
+  }
+  // Fcitx5 5.1.12's safeSaveAsIni cannot report a failed final rename.
+  absl::Cleanup remove_temp = [&file] { file.removeTemp(); };
+  fcitx::UnixFD fd(file.fd());
+  auto output = fcitx::fs::openFD(fd, "wb");
+  if (!output || !fcitx::writeAsIni(raw, output.get()) ||
+      std::fflush(output.get()) != 0 || fsync(file.fd()) != 0 ||
+      std::fclose(output.release()) != 0 ||
+      std::rename(file.tempPath().c_str(), file.path().c_str()) != 0) {
+    return false;
+  }
+  close(file.release());
+  return true;
+}
+
+[[noreturn]] void ReportConfigError(const char* message) {
+  throw fcitx::dbus::MethodCallError("org.freedesktop.DBus.Error.Failed", message);
+}
 
 class PresentedCandidateList final : public fcitx::CommonCandidateList {
  public:
@@ -86,6 +251,7 @@ struct State : fcitx::InputContextProperty {
   bool active = true;
   bool offer_invalidated = false;
   std::string preedit;
+  std::string commit_preedit;
   std::optional<Offer> offer;
   std::optional<PendingLearning> learning;
 };
@@ -114,7 +280,19 @@ class Candidate final : public fcitx::CandidateWord {
 class Addon final : public fcitx::InputMethodEngineV2 {
  public:
   explicit Addon(fcitx::Instance& instance)
-      : instance_(instance), endpoint_(Endpoint::ForProfile()) {
+      : instance_(instance),
+        endpoint_(Endpoint::ForProfile()) {
+    if (const auto settings = ReadSettings()) {
+      settings_ = *settings;
+    } else {
+      settings_.incognito.setValue(true);
+      settings_.hanja_learning.setValue(false);
+      settings_.history_policy.setValue(HistoryPolicy::Disabled);
+      Notify("Could not read Mozc Korean settings. Started in incognito mode.",
+             /*error=*/true);
+    }
+    proto_settings_ = settings_.ToProto();
+    history_dispatcher_.attach(&instance_.eventLoop());
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
     capability_watch_ = instance_.watchEvent(
         fcitx::EventType::InputContextCapabilityAboutToChange,
@@ -144,10 +322,67 @@ class Addon final : public fcitx::InputMethodEngineV2 {
         });
   }
 
+  const fcitx::Configuration* getConfig() const override { return &settings_; }
+
+  void setConfig(const fcitx::RawConfig& raw) override {
+    Settings next = settings_;
+    next.load(raw, /*partial=*/true);
+    if (!SaveSettings(next)) {
+      constexpr char error[] = "Could not save Mozc Korean settings.";
+      Notify(error, /*error=*/true);
+      ReportConfigError(error);
+    }
+    ApplySettings(next);
+  }
+
+  void reloadConfig() override {
+    if (const auto settings = ReadSettings()) {
+      ApplySettings(*settings);
+    } else {
+      Notify("Could not reload Mozc Korean settings. Kept the current settings.",
+             /*error=*/true);
+    }
+  }
+
+  const fcitx::Configuration* getSubConfig(
+      const std::string& path) const override {
+    return path == kClearHistoryPath ? &clear_history_settings_ : nullptr;
+  }
+
+  void setSubConfig(const std::string& path,
+                    const fcitx::RawConfig& raw) override {
+    if (path != kClearHistoryPath) {
+      return;
+    }
+    ClearHistorySettings clear;
+    clear.load(raw);
+    if (!*clear.confirmed || history_worker_.joinable()) {
+      return;
+    }
+    InvalidateOffers(/*finish_composition=*/false);
+    history_worker_ = std::jthread([this] {
+      Request request;
+      request.set_operation(Request::CLEAR_HISTORY);
+      Response response;
+      const bool cleared = endpoint_ &&
+                           endpoint_->Exchange(request, &response) &&
+                           response.history_cleared();
+      history_dispatcher_.schedule([this, cleared] {
+        history_worker_.join();
+        InvalidateOffers(/*finish_composition=*/false);
+        Notify(cleared ? "Korean history was cleared."
+                       : "Could not confirm that Korean history was cleared.",
+               /*error=*/!cleared);
+      });
+    });
+  }
+
   void keyEvent(const fcitx::InputMethodEntry&,
                 fcitx::KeyEvent& event) override {
     Key key;
-    if (!endpoint_ || !TranslateKey(event, key)) {
+    if (!endpoint_ || !TranslateKey(event, key) ||
+        (key.kind() == Key::RIGHT_ALT && !*settings_.right_alt_toggles) ||
+        (key.kind() == Key::RIGHT_CTRL && !*settings_.right_ctrl_converts)) {
       return;
     }
     const auto sym = event.rawKey().sym();
@@ -215,6 +450,49 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
  private:
+  void Notify(const char* message, bool error) {
+    if (error) {
+      FCITX_WARN() << message;
+    }
+    if (auto* notifications =
+            instance_.addonManager().addon("notifications", true)) {
+      notifications->call<fcitx::INotifications::sendNotification>(
+          "Mozc Korean", 0, error ? "dialog-error" : "input-keyboard",
+          "Mozc Korean", message, std::vector<std::string>{}, -1,
+          fcitx::NotificationActionCallback{},
+          fcitx::NotificationClosedCallback{});
+    }
+  }
+
+  void ApplySettings(const Settings& next) {
+    if (settings_ == next) {
+      return;
+    }
+    config::Config proto = next.ToProto();
+    const auto& before = proto_settings_.korean_config();
+    const auto& after = proto.korean_config();
+    InvalidateOffers(before.layout() != after.layout() ||
+                     before.engine_options().SerializeAsString() !=
+                         after.engine_options().SerializeAsString());
+    settings_ = next;
+    proto_settings_ = std::move(proto);
+  }
+
+  void InvalidateOffers(bool finish_composition) {
+    instance_.inputContextManager().foreach([&](fcitx::InputContext* ic) {
+      auto& state = GetState(*ic);
+      state.learning.reset();
+      DropOffer(*ic, state, false);
+      // Configuration changes remove the offer explicitly. The next key,
+      // including Enter, acts on the composition without a candidate revision.
+      state.offer_invalidated = false;
+      if (finish_composition && !state.preedit.empty()) {
+        FinishComposition(*ic, state);
+      }
+      return true;
+    });
+  }
+
   State& GetState(fcitx::InputContext& ic) {
     return *ic.propertyFor(&factory_);
   }
@@ -248,14 +526,15 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     state.offer_invalidated = false;
     state.learning.reset();
     state.preedit.clear();
+    state.commit_preedit.clear();
     ic.inputPanel().reset();
     ic.updatePreedit();
     UpdatePanel(ic);
   }
 
   void FinishComposition(fcitx::InputContext& ic, State& state) {
-    if (ic.hasFocus() && !DirectInput(ic) && !state.preedit.empty()) {
-      ic.commitString(std::exchange(state.preedit, {}));
+    if (ic.hasFocus() && !DirectInput(ic) && !state.commit_preedit.empty()) {
+      ic.commitString(std::exchange(state.commit_preedit, {}));
     }
     Close(ic, state);
   }
@@ -383,6 +662,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
     request.set_active(state.active);
+    *request.mutable_settings() = proto_settings_;
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
@@ -462,6 +742,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   void Present(fcitx::InputContext& ic, State& state, Response response,
                const std::optional<Document>& before,
                const std::optional<Document>& expected) {
+    state.commit_preedit = std::move(*response.mutable_commit_preedit());
     const bool preedit_changed = state.preedit != response.preedit();
     if (preedit_changed) {
       state.preedit = response.preedit();
@@ -537,10 +818,15 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
   fcitx::Instance& instance_;
   const std::optional<Endpoint> endpoint_;
+  Settings settings_;
+  config::Config proto_settings_;
+  ClearHistorySettings clear_history_settings_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
       capability_watch_, document_watch_;
   fcitx::FactoryFor<State> factory_{
       [](fcitx::InputContext&) { return new State; }};
+  fcitx::EventDispatcher history_dispatcher_;
+  std::jthread history_worker_;
 };
 
 void Candidate::select(fcitx::InputContext* ic) const {
