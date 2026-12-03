@@ -100,7 +100,8 @@ try {
         $runtime = Start-Process -FilePath $wsl -ArgumentList $arguments -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput "$storage/cache.log" -RedirectStandardError "$storage/cache-errors.log"
         $state = @{ Id = $runtime.Id; StartTicks = [string]$runtime.StartTime.ToUniversalTime().Ticks; Distro = $CacheDistro }
-        $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $processFile -Encoding utf8NoBOM
+        [IO.File]::WriteAllText("$processFile.tmp", ($state | ConvertTo-Json -Compress))
+        [IO.File]::Move("$processFile.tmp", $processFile, $true)
     }
 
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -119,8 +120,7 @@ try {
 
     # The user root contains a separate output base for each workspace hash.
     # These settings use the same volume for archived downloads and hardlinks.
-    $temporary = "$rc.tmp"
-    @(
+    $options = @(
         "startup --output_user_root=$storage/out"
         'startup --max_idle_secs=60'
         'startup --host_jvm_args=-Xmx3g'
@@ -131,8 +131,12 @@ try {
         'build --remote_download_toplevel'
         'build --jobs=4'
         'build --local_resources=memory=4096'
-    ) | Set-Content -LiteralPath $temporary -Encoding utf8NoBOM
-    [IO.File]::Move($temporary, $rc, $true)
+    )
+    $contents = ($options -join "`n") + "`n"
+    if (!(Test-Path -LiteralPath $rc) -or [IO.File]::ReadAllText($rc) -cne $contents) {
+        [IO.File]::WriteAllText("$rc.tmp", $contents)
+        [IO.File]::Move("$rc.tmp", $rc, $true)
+    }
     $env:MOZC_BAZEL_STORAGE = $storage
     $rc
 } finally {
