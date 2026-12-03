@@ -28,14 +28,9 @@ Visual Studio Build Tools 2022 を使う場合も同じ ATL コンポーネン�
 既定の x64 パッケージでは ARM64 向けの VS コンポーネントは不要。
 [Visual Studio Community のコンポーネント一覧](https://learn.microsoft.com/visualstudio/install/workload-component-id-vs-community?view=vs-2022)
 
-ATL 導入前に Bazel を実行していた場合は、導入後の最初のビルドで新しい
-output base を使う。既存の `local_config_cc` には ATL 導入前の `INCLUDE` と
-`LIB` が残り、`atlbase.h` が見つからないことがある。セットアップを再実行し、
-`src` から未使用のパスを指定してビルドする。
-
-```powershell
-bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" "--output_base=$env:LOCALAPPDATA\mozc-ko\bazel-after-atl" build //:package --config release_build
-```
+ATL の導入前に Bazel を実行していた場合は、従来のツールチェーン検出結果に
+ATL が含まれないことがあります。セットアップをやり直し、D: 上の未使用の
+出力ルートでビルドしてください。
 
 ## 共有依存関係の初期化
 
@@ -57,13 +52,11 @@ Anaconda を PATH から外して構築した、動作確認済みの依存関�
 
 ## 新しい worktree をセットアップしてビルド
 
-PowerShell 7 で worktree のルートから実行する。
-
-```powershell
-.\tools\ko\setup_worktree.ps1
-Set-Location src
-bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" build //:package --config release_build
-```
+PowerShell 7 で worktree のルートからセットアップします。
+[Bazel の出力先設定、MSI ビルド、テスト](mozc-ko-development.md#windows-msi)
+に従ってください。Bazel の出力とキャッシュは `D:/bz/<worktree-name>` 以下に置き、
+JVM を `-Xmx3g`、並列ジョブを 4 に制限します。同時に一つのビルドを実行し、
+作業が終わったら同じ設定で `bazelisk shutdown` を実行します。
 
 セットアップは `src/third_party` に共有依存関係へのジャンクションを作成し、そのシェルの
 PATH から Anaconda を外す。`BAZEL_VC` が未設定なら、ATL が入った Visual Studio を検出する。
@@ -74,29 +67,12 @@ PATH から Anaconda を外す。`BAZEL_VC` が未設定なら、ATL が入っ�
 ジャンクションを作成した worktree で `update_deps.py` や `build_qt.py` を直接実行すると、
 共有依存関係に影響する。
 
-ユーザー別の `%LOCALAPPDATA%\mozc-ko\shared.bazelrc` を `--bazelrc` で読み込むと、
-`--disk_cache` と `--repository_cache` が `%LOCALAPPDATA%\mozc-ko\bazel` 以下を使う。
-1 ビルドあたりの既定値は `--jobs=4`。20 論理コアの開発機で同時に多数をビルドする場合は、
-ワーカー数に合わせてコマンド行から `--jobs` を調整する。
-Bazel の output base には worktree ごとの既定パスが割り当てられる。
-[Bazel の出力ディレクトリ](https://bazel.build/remote/output-directories)
+## ディスク使用量
 
-## ディスク使用量と掃除
-
-- worktree ごとにソース約 170 MiB と Bazel の output base の容量が必要。
-  Phase 0 の output base (`%USERPROFILE%\_bazel_<user>\<hash>`) は約 1.9 GB。
-- 共有領域に取り込んだビルド済み依存関係は約 1.44 GiB。
-  ソースから初回構築する場合は Qt ソースやダウンロードアーカイブの容量も必要。
-- 共有ディスクキャッシュの掃除は 12 GiB を目安に Bazel がアイドル時に行う。
-  リポジトリキャッシュと worktree の出力は別途容量を確保する。
-
-```powershell
-.\tools\ko\clean_bazel_outputs.ps1         # 削除候補とサイズを表示
-.\tools\ko\clean_bazel_outputs.ps1 -Delete # 記録されたワークスペースが消えた output base を削除
-```
-
-サイズは通常ファイルの合計。スクリプトは Bazel の `DO_NOT_BUILD_HERE` を使い、
-削除の直前にもワークスペースの存在を確認する。
+- Worktree のソースと Bazel 出力用の空き容量を D: に用意します。Phase 0 では
+  ソースは約 170 MiB、単体の Bazel output base は約 1.9 GB でした。
+- 共有領域に取り込んだビルド済み依存関係は約 1.44 GiB でした。初回構築では
+  Qt のソースやダウンロードアーカイブの容量も必要です。
 
 ## Anaconda と Qt
 

@@ -4,20 +4,10 @@ Debian 13 と Fcitx5 5.1.12 を対象にした手順。入力メソッドの表�
 
 ## ビルド
 
-WSL では Linux 側のファイルシステム上のチェックアウトでビルドする。Bazelisk はリポジトリの設定で Bazel 9.0.2 を選ぶ。
-
-```sh
-sudo apt install build-essential clang pkgconf libfcitx5core-dev libicu-dev python3 zip unzip
-cd src
-CC=clang bazelisk build -c opt //unix/fcitx5:fcitx5-mozc-ko.so //server:mozc_server
-CC=clang bazelisk test -c opt //session:all
-```
-
-ヘッドレステストは Fcitx5 の testfrontend と描画を切り替えられるテスト用 UI を一時プロファイルで起動する。下記スクリプトでアドオンとサーバーのビルド、session とキー変換の Bazel テスト、ヘッドレス試験を実行する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を追加し、同じ `src/` から実行する。
-
-```sh
-bash unix/fcitx5/test_linux.sh --nocache_test_results
-```
+Bazelisk、開発パッケージ、出力パス、ビルドとヘッドレステストは
+[開発者ガイドの Linux 手順](mozc-ko-development.md#linux-fcitx5)を参照してください。
+インストールには `bazel-bin/unix/fcitx5/fcitx5-mozc-ko.so` と
+`bazel-bin/server/mozc_server` を使います。
 
 ## インストール
 
@@ -30,6 +20,11 @@ sudo install -Dm644 unix/fcitx5/mozc-ko-addon.conf /usr/share/fcitx5/addon/mozc-
 sudo install -Dm644 unix/fcitx5/mozc-ko.conf /usr/share/fcitx5/inputmethod/mozc-ko.conf
 sudo install -Dm755 bazel-bin/server/mozc_server /usr/local/lib/mozc-ko/mozc_server
 sudo install -Dm644 ../LICENSE /usr/local/share/doc/mozc-ko/LICENSE
+sudo install -Dm644 ../NOTICE /usr/local/share/doc/mozc-ko/NOTICE
+sudo install -Dm644 hanja/context_NOTICE /usr/local/share/doc/mozc-ko/hanja-context-NOTICE
+sudo install -Dm644 hangul/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/hangul-LICENSE.unicode
+sudo install -Dm644 ko_morph/corpus/NOTICE /usr/local/share/doc/mozc-ko/ko-morph-NOTICE
+sudo install -Dm644 ko_predict/corpus/cc0/authored/NOTICE /usr/local/share/doc/mozc-ko/ko-corpus-CC0-NOTICE
 sudo install -Dm644 data/libhangul/NOTICE /usr/local/share/doc/mozc-ko/libhangul-NOTICE
 sudo install -Dm644 ko_predict/data/NOTICE /usr/local/share/doc/mozc-ko/ko-predict-NOTICE
 sudo install -Dm644 ko_typo/LICENSE /usr/local/share/doc/mozc-ko/ko-typo-LICENSE
@@ -83,3 +78,30 @@ Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `Keyboard
 確定済みテキストの漢字変換、数字・日付の書き換え、入力モード修復には、フロントエンドの周辺テキスト取得と削除機能が必要になる。アドオンは ICU で対象の両端が書記素境界かを調べ、Fcitx5 の削除単位である Unicode コードポイントに換算する。候補の選択には表示した世代と同じ本文・キャレット・選択が必要になる。文字の確定や数字入力で本文が変わる候補はクライアントの更新を待ち、学習も更新後の本文を確認できた場合に行う。サーバーが 5 ms の IPC 期限内に応答しなければ、そのキーをアプリに渡す。Space と Tab では、先に画面の未確定文字をそのまま確定する。候補が選べないときの Tab も、未確定文字を確定してからアプリに渡す。未確定文字だけの変換や補完は周辺テキストがなくても使える。パスワードや機密入力として通知された入力欄では候補と未確定を即時に取り下げ、直接入力にする。Fcitx5 が URL、メール、電話、数字用と通知した欄も直接入力にする。用途を通知しないフロントエンドでは通常の欄として扱う。
 
 Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。Windows の設定画面、レジストリのユーザー定義連結語、JIS 用の誤字距離設定に対応する Linux UI と設定は今後の作業。
+
+## アンインストール
+
+1. 別の入力メソッドに切り替え、`fcitx5-configtool` で **Mozc Korean** を削除します。
+2. この手順で起動した韓国語サーバーだけを停止します。端末で起動した場合は
+   その端末で `Ctrl+C`、ユーザーサービスで起動した場合はそのサービスを停止して無効にします。
+   デスクトップの自動起動に登録した場合はその登録も解除します。
+3. この文書の手順で手動インストールしたファイルは以下のコマンドで削除し、
+   Fcitx5 を再起動します。配布パッケージを使った場合は同じパッケージマネージャーで削除します。
+
+```bash
+fcitx_addons="$(pkg-config --variable=libdir Fcitx5Core)" &&
+  test -n "$fcitx_addons" &&
+  sudo rm -f -- "$fcitx_addons/fcitx5/fcitx5-mozc-ko.so" \
+    /usr/share/fcitx5/addon/mozc-ko.conf \
+    /usr/share/fcitx5/inputmethod/mozc-ko.conf \
+    /usr/local/lib/mozc-ko/mozc_server
+
+docdir=/usr/local/share/doc/mozc-ko
+sudo rm -f -- "$docdir"/{LICENSE,NOTICE,hanja-context-NOTICE,hangul-LICENSE.unicode,ko-morph-NOTICE,ko-corpus-CC0-NOTICE,libhangul-NOTICE,ko-predict-NOTICE,ko-typo-LICENSE,LICENSE.unicode,ko-spacing-NOTICE}
+```
+
+設定や漢字履歴も
+不要になった場合は、韓国語サーバーを止めた状態で使用中のプロファイルから
+`korean-fcitx5.textproto`、`hanja-history.db` とその `.generation` ファイルを
+削除します。同じプロファイルを他の Mozc 入力方式でも使用している場合は、
+プロファイル全体を削除せず、上記のファイルを指定してください。

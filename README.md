@@ -1,82 +1,26 @@
-[Mozc - a Japanese Input Method Editor designed for multi-platform](https://github.com/google/mozc)
-===================================
+# mozc-ko
 
-Copyright 2010-2026 Google LLC
+mozc-ko는 [Google Mozc](https://github.com/google/mozc)에서 파생된 한국어 입력기입니다. Windows에서는 TSF 입력기(MSI), Linux에서는 Fcitx5 애드온과 한국어 서버로 사용합니다.
 
-Mozc is a Japanese Input Method Editor (IME) designed for multi-platform such as
-Android OS, Apple macOS, Chromium OS, GNU/Linux and Microsoft Windows.  This
-OpenSource project originates from
-[Google Japanese Input](http://www.google.com/intl/ja/ime/).
+## 설치하고 입력하기
 
-Mozc is not an officially supported Google product.
+- **Windows** — `mozc-ko.msi`를 설치한 뒤 Windows에 한국어(대한민국)를 추가하고 `Win+Space`로 **mozc-ko**를 선택합니다. [설치 및 제거](docs/mozc-ko-user.md#설치와-제거)
+- **Linux** — Fcitx5 애드온과 서버를 설치하고 Fcitx5 설정에서 **Mozc Korean**을 추가합니다. [설치 및 제거](docs/mozc-ko-user.md#linux-fcitx5)
 
-Build Status
-------------
+한글 모드로 바꾸려면 `한/영` 또는 오른쪽 Alt를 누릅니다. 기본 두벌식으로 `gksrmf`를 누르면 `한글`이 입력됩니다. `gkrry`로 `학교`를 입력한 뒤 `한자` 또는 오른쪽 Ctrl을 누르면 한자 후보를 볼 수 있습니다. 자음 하나만 입력하고 같은 키를 누르면 기호 후보가 열립니다.
 
-| Linux | Windows | macOS | Android lib |
-|:-----:|:-------:|:-----:|:-----------:|
-| [![Linux](https://github.com/google/mozc/actions/workflows/linux.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/linux.yaml) | [![Windows](https://github.com/google/mozc/actions/workflows/windows.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/windows.yaml) | [![macOS](https://github.com/google/mozc/actions/workflows/macos.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/macos.yaml) | [![Android lib](https://github.com/google/mozc/actions/workflows/android.yaml/badge.svg)](https://github.com/google/mozc/actions/workflows/android.yaml) |
+- [사용자 안내서](docs/mozc-ko-user.md)에서 자판, 조합 설정, 단축키, 후보, 무공백 입력, 사용자 사전, 기록 삭제 및 문제 해결을 확인할 수 있습니다.
+- [개발자 안내서](docs/mozc-ko-development.md)에는 빌드 및 테스트 명령, 데이터 생성 과정, master에 아직 병합되지 않은 변경이 있습니다.
+- [LICENSE](LICENSE)와 [NOTICE](NOTICE)에서 코드 및 데이터의 이용 조건을 확인할 수 있습니다.
 
+## 日本語
 
-What's Mozc?
-------------
-For historical reasons, the project name *Mozc* has two different meanings:
+mozc-ko は Google Mozc から派生した韓国語入力システムです。Windows では MSI をインストールして `Win+Space` で **mozc-ko** を選びます。Linux では Fcitx5 に **Mozc Korean** を追加します。`한/영` または右 Alt で韓英を切り替え、`한자` または右 Ctrl で漢字・記号候補を開きます。
 
-1. Internal code name of Google Japanese Input that is still commonly used
-   inside Google.
-2. Project name to release a subset of Google Japanese Input in the form of
-   source code under OSS license without any warranty nor user support.
+[Windows のインストールと削除](docs/install-ko.md) · [Fcitx5 の設定](docs/install-fcitx5-ko.md) · [韓国語ユーザー辞書](docs/korean-user-dictionary.md) · [開発者向け手順](docs/mozc-ko-development.md)
 
-In this repository, *Mozc* means the second definition unless otherwise noted.
+## English
 
-Detailed differences between Google Japanese Input and Mozc are described in [About Branding](docs/about_branding.md).
+mozc-ko is a Korean input method based on Google Mozc. On Windows, install the MSI and select **mozc-ko** with `Win+Space`. On Linux, add **Mozc Korean** to Fcitx5. Press Hangul or Right Alt to switch between Korean and Latin input. Press Hanja or Right Ctrl for Hanja and symbol candidates.
 
-For policies on vocabulary and conversion results, see
-[Vocabulary Policy](VOCABULARY_POLICY.md).
-
-Build Instructions
-------------------
-
-* [How to build Mozc for Android](docs/build_mozc_for_android.md): for Android library (`libmozc.so`)
-* [How to build Mozc for Linux](docs/build_mozc_for_linux.md): for Linux desktop
-* [Mozc Korean for Fcitx5](docs/install-fcitx5-ko.md)
-* [How to build Mozc for macOS](docs/build_mozc_in_osx.md): for macOS build
-* [How to build Mozc for Windows](docs/build_mozc_in_windows.md): for Windows
-
-Release Plan
-------------
-
-tl;dr. **There is no stable version.**
-
-As described in [About Branding](docs/about_branding.md) page, Google does
-not promise any official QA for OSS Mozc project.  Because of this,
-Mozc does not have a concept of *Stable Release*.  Instead we change version
-number every time when we introduce non-trivial change.  If you are
-interested in packaging Mozc source code, or developing your own products
-based on Mozc, feel free to pick up any version.  They should be equally
-stable (or equally unstable) in terms of no official QA process.
-
-[Release History](docs/release_history.md) page may have additional
-information and useful links about recent changes.
-
-License
--------
-
-All Mozc code written by Google is released under
-[The BSD 3-Clause License](http://opensource.org/licenses/BSD-3-Clause).
-For third party code under [src/third_party](src/third_party) directory,
-see each sub directory to find the copyright notice.  Note also that
-outside [src/third_party](src/third_party) following directories contain
-third party code.
-
-### [src/data/dictionary_oss/](src/data/dictionary_oss)
-Mixed.
-See [src/data/dictionary_oss/README.txt](src/data/dictionary_oss/README.txt)
-
-### [src/data/test/dictionary/](src/data/test/dictionary)
-The same as [src/data/dictionary_oss/](src/data/dictionary_oss).
-See [src/data/dictionary_oss/README.txt](src/data/dictionary_oss/README.txt)
-
-### [src/data/test/stress_test/](src/data/test/stress_test)
-Public Domain.  See the comment in
-[src/data/test/stress_test/sentences.txt](src/data/test/stress_test/sentences.txt)
+[Installation and removal](docs/mozc-ko-user.md#설치와-제거) · [Keyboard shortcuts](docs/mozc-ko-user.md#키보드-단축키) · [Build, tests, and data](docs/mozc-ko-development.md) · [Third-party notices](NOTICE)
