@@ -128,6 +128,27 @@ struct CandidateWindowProbe {
   }
 };
 
+HRESULT LoadUnregisteredTip(const wchar_t* path,
+                            ITfTextInputProcessorEx** tip) {
+  // Retain the DLL until this fresh probe process exits.
+  const HMODULE dll = ::LoadLibraryExW(
+      path, nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!dll) return HRESULT_FROM_WIN32(::GetLastError());
+  using GetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+  const auto get_class = reinterpret_cast<GetClassObject>(
+      ::GetProcAddress(dll, "DllGetClassObject"));
+  if (!get_class) return HRESULT_FROM_WIN32(::GetLastError());
+  wil::com_ptr_nothrow<IClassFactory> factory;
+  if (const HRESULT result =
+          get_class(TsfProfile::GetTextServiceGuid(), IID_PPV_ARGS(&factory));
+      FAILED(result)) {
+    return result;
+  }
+  return factory->CreateInstance(nullptr, __uuidof(ITfTextInputProcessorEx),
+                                 reinterpret_cast<void**>(tip));
+}
+
 TEST(KoreanTipPerf, ActivateUnregisteredTip) {
   wchar_t path[MAX_PATH];
   const DWORD length =
@@ -152,19 +173,9 @@ TEST(KoreanTipPerf, ActivateUnregisteredTip) {
 
   ReportProcess("TIP host before load", ::GetCurrentProcess());
   const auto load_start = Clock::now();
-  // Retain the DLL until this fresh probe process exits.
-  const HMODULE dll = ::LoadLibraryExW(
-      path, nullptr,
-      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-  ASSERT_TRUE(dll) << ::GetLastError();
-  using GetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
-  const auto get_class = reinterpret_cast<GetClassObject>(
-      ::GetProcAddress(dll, "DllGetClassObject"));
-  ASSERT_TRUE(get_class);
-  wil::com_ptr_nothrow<IClassFactory> factory;
-  ASSERT_TRUE(SUCCEEDED(get_class(clsid, IID_PPV_ARGS(&factory))));
   wil::com_ptr_nothrow<ITfTextInputProcessorEx> tip;
-  ASSERT_TRUE(SUCCEEDED(factory->CreateInstance(nullptr, IID_PPV_ARGS(&tip))));
+  const HRESULT loaded = LoadUnregisteredTip(path, &tip);
+  ASSERT_TRUE(SUCCEEDED(loaded)) << std::hex << loaded;
   const auto activation_start = Clock::now();
   const HRESULT activated = tip->ActivateEx(manager.get(), client_id, 0);
   const double activation_ms = MillisSince(activation_start);
@@ -631,6 +642,164 @@ class TextStore final
   std::optional<LONG> attr_position;
   std::optional<LONG> scope_split;
 };
+
+void ProbeFirstConversionWithUnregisteredTip(bool symbol) {
+  wchar_t path[MAX_PATH];
+  const DWORD length = ::GetEnvironmentVariableW(L"MOZC_KO_PERF_STAGED_TIP",
+                                                 path, std::size(path));
+  if (!length) GTEST_SKIP() << "Set MOZC_KO_PERF_STAGED_TIP";
+  ASSERT_LT(length, std::size(path));
+  const std::string directory = FileUtil::Dirname(WideToUtf8(path));
+  const std::wstring renderer_path =
+      Utf8ToWide(FileUtil::JoinPath(directory, kMozcRenderer));
+  ASSERT_TRUE(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+  const auto uninit = wil::scope_exit([] { ::CoUninitialize(); });
+  wil::com_ptr_nothrow<ITfThreadMgr> manager;
+  ASSERT_TRUE(SUCCEEDED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr,
+                                           CLSCTX_INPROC_SERVER,
+                                           IID_PPV_ARGS(&manager))));
+  TfClientId owner = TF_CLIENTID_NULL;
+  ASSERT_TRUE(SUCCEEDED(manager->Activate(&owner)));
+  const auto deactivate_manager =
+      wil::scope_exit([&] { manager->Deactivate(); });
+  wil::com_ptr_nothrow<ITfClientId> ids;
+  ASSERT_TRUE(SUCCEEDED(manager->QueryInterface(IID_PPV_ARGS(&ids))));
+  TfClientId client = TF_CLIENTID_NULL;
+  ASSERT_TRUE(
+      SUCCEEDED(ids->GetClientId(TsfProfile::GetTextServiceGuid(), &client)));
+  auto store = MakeComPtr<TextStore>();
+  store->window =
+      ::CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 640, 480, nullptr,
+                        nullptr, ::GetModuleHandleW(nullptr), nullptr);
+  ASSERT_TRUE(store->window);
+  const auto destroy_window =
+      wil::scope_exit([&] { ::DestroyWindow(store->window); });
+  wil::com_ptr_nothrow<ITfDocumentMgr> document;
+  ASSERT_TRUE(SUCCEEDED(manager->CreateDocumentMgr(&document)));
+  wil::com_ptr_nothrow<ITfContext> context;
+  TfEditCookie owner_cookie = TF_INVALID_COOKIE;
+  ASSERT_TRUE(SUCCEEDED(document->CreateContext(
+      owner, 0, static_cast<ITextStoreACP*>(store.get()), &context,
+      &owner_cookie)));
+  ASSERT_TRUE(SUCCEEDED(document->Push(context.get())));
+  const auto pop = wil::scope_exit([&] { document->Pop(TF_POPF_ALL); });
+
+  CandidateWindowProbe visible{.renderer_path = renderer_path};
+  ::GetSystemTimeAsFileTime(&visible.started);
+  const auto stop_renderer = wil::scope_exit([&] {
+    if (visible.process &&
+        ::WaitForSingleObject(visible.process.get(), 0) == WAIT_TIMEOUT) {
+      EXPECT_TRUE(::TerminateProcess(visible.process.get(), 0));
+      EXPECT_EQ(::WaitForSingleObject(visible.process.get(), 2000),
+                WAIT_OBJECT_0);
+    }
+  });
+  wil::com_ptr_nothrow<ITfTextInputProcessorEx> tip;
+  const HRESULT loaded = LoadUnregisteredTip(path, &tip);
+  ASSERT_TRUE(SUCCEEDED(loaded)) << std::hex << loaded;
+  ASSERT_EQ(tip->ActivateEx(manager.get(), client, 0), S_OK);
+  const auto deactivate_tip = wil::scope_exit([&] { tip->Deactivate(); });
+  wil::com_ptr_nothrow<ITfKeyEventSink> keys;
+  ASSERT_TRUE(SUCCEEDED(tip->QueryInterface(IID_PPV_ARGS(&keys))));
+  ::SetFocus(store->window);
+  ASSERT_TRUE(SUCCEEDED(manager->SetFocus(document.get())));
+  ASSERT_TRUE(TipStatus::SetIMEOpen(manager.get(), client, true));
+  const std::wstring reading = symbol ? L"ㄱ" : L"학교";
+  store->SetDocument(reading);
+  store->Select(0, store->End());
+
+  const UINT receipt = ::RegisterWindowMessageW(kHanjaRendererReceipt);
+  ASSERT_TRUE(receipt);
+  HWND receipt_window = nullptr;
+  WPARAM receipt_token = 0;
+  double receipt_ms = 0.0;
+  const auto start = Clock::now();
+  const auto pump = [&] {
+    MSG msg{};
+    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      if (msg.message == receipt) {
+        const HWND window = reinterpret_cast<HWND>(msg.lParam);
+        if (msg.wParam && ::IsWindowVisible(window) &&
+            ::GetPropW(window, kHanjaVisibleReceiver) == msg.hwnd &&
+            reinterpret_cast<WPARAM>(::GetPropW(window, kHanjaVisibleToken)) ==
+                msg.wParam) {
+          receipt_window = window;
+          receipt_token = msg.wParam;
+          receipt_ms = MillisSince(start);
+        }
+      }
+      ::DispatchMessageW(&msg);
+    }
+  };
+  const auto key = [&](UINT vk) {
+    BYTE saved[256]{};
+    ASSERT_TRUE(::GetKeyboardState(saved));
+    const auto reset = wil::scope_exit([&] { ::SetKeyboardState(saved); });
+    BYTE keyboard[256]{};
+    ASSERT_TRUE(::SetKeyboardState(keyboard));
+    const LPARAM flags =
+        1 | ((::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff) << 16);
+    BOOL eaten = FALSE;
+    ASSERT_EQ(keys->OnTestKeyDown(context.get(), vk, flags, &eaten), S_OK);
+    ASSERT_TRUE(eaten) << vk;
+    ASSERT_EQ(keys->OnKeyDown(context.get(), vk, flags, &eaten), S_OK);
+    ASSERT_TRUE(eaten) << vk;
+  };
+  ASSERT_NO_FATAL_FAILURE(key(VK_HANJA));
+  std::cout << "real DLL first_hanja_key_ms=" << MillisSince(start)
+            << " symbol=" << symbol << '\n';
+  const auto deadline = Clock::now() + std::chrono::seconds(8);
+  while (Clock::now() < deadline) {
+    if (!visible.window) {
+      ::EnumWindows(CandidateWindowProbe::Observe,
+                    reinterpret_cast<LPARAM>(&visible));
+      if (visible.window) {
+        std::cout << "real DLL first_window_ms=" << MillisSince(start) << '\n';
+        ReportProcess("real DLL renderer at first window",
+                      visible.process.get());
+      }
+    }
+    pump();
+    if (visible.window && receipt_window == visible.window &&
+        reinterpret_cast<WPARAM>(
+            ::GetPropW(visible.window, kHanjaVisibleToken)) == receipt_token) {
+      break;
+    }
+    ::MsgWaitForMultipleObjectsEx(0, nullptr, 10, QS_ALLINPUT,
+                                  MWMO_INPUTAVAILABLE);
+  }
+  ASSERT_TRUE(visible.window) << "No visible window from the staged renderer";
+  ASSERT_EQ(receipt_window, visible.window);
+  std::cout << "real DLL receipt_ms=" << receipt_ms << '\n';
+  if (symbol) {
+    // Symbol conversion does not write Hanja history. Read the expected row
+    // only after exercising the DLL's first use of the packaged tables.
+    const auto table = Mmap::Map(FileUtil::JoinPath(directory, "symbols.bin"));
+    ASSERT_TRUE(table.ok());
+    const auto symbols = hanja::SymbolTable::Open(table->string_view());
+    ASSERT_TRUE(symbols);
+    const auto rows = symbols->Lookup("ㄱ");
+    ASSERT_FALSE(rows.empty());
+    ASSERT_NO_FATAL_FAILURE(key(VK_RETURN));
+    pump();
+    ASSERT_EQ(store->text, Utf8ToWide(rows.front()));
+    std::cout << "real DLL symbol_commit=1\n";
+  } else {
+    // Cancel word conversion so the desktop user's Hanja history stays intact.
+    ASSERT_NO_FATAL_FAILURE(key(VK_ESCAPE));
+    pump();
+    ASSERT_EQ(store->text, reading);
+    std::cout << "real DLL hanja_cancel=1\n";
+  }
+}
+
+TEST(KoreanTipPerf, FirstHanjaWithUnregisteredTip) {
+  ProbeFirstConversionWithUnregisteredTip(false);
+}
+
+TEST(KoreanTipPerf, FirstSymbolWithUnregisteredTip) {
+  ProbeFirstConversionWithUnregisteredTip(true);
+}
 
 class CompositionSink final
     : public ComImplements<ComImplementsTraits, ITfCompositionSink> {

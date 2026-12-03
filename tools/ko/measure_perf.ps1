@@ -70,6 +70,7 @@ function Resolve-Product {
 
 $failed = $false
 $loadJobs = @()
+$stage = $null
 try {
     $runner.ProcessorAffinity = $affinity
     $runner.PriorityClass = 'BelowNormal'
@@ -145,6 +146,23 @@ try {
         }
     }
     if (!$ComparisonOnly) {
+        # Match the installer's layout without installing or registering the TIP.
+        $stage = [IO.Directory]::CreateTempSubdirectory('ko-perf-').FullName
+        $env:MOZC_KO_PERF_STAGED_TIP = Join-Path $stage 'mozc_tip64.dll'
+        Copy-Item -LiteralPath $env:MOZC_KO_PERF_TIP -Destination $env:MOZC_KO_PERF_STAGED_TIP
+        Copy-Item -LiteralPath $env:MOZC_KO_TSF_TEST_RENDERER_PATH -Destination (Join-Path $stage 'mozc_renderer.exe')
+        Copy-Item -LiteralPath $serverPath -Destination (Join-Path $stage 'mozc_server.exe')
+        Copy-Item -LiteralPath $hanja, $symbols -Destination $stage
+        for ($run = 1; $run -le $Runs; $run++) {
+            Write-Output "KoreanTipPerf.FirstHanjaWithUnregisteredTip run $run/$Runs"
+            Invoke-Probe $test 'KoreanTipPerf.FirstHanjaWithUnregisteredTip' @(
+                'real DLL first_hanja_key_ms=', 'real DLL receipt_ms=', 'real DLL hanja_cancel=1'
+            )
+            Write-Output "KoreanTipPerf.FirstSymbolWithUnregisteredTip run $run/$Runs"
+            Invoke-Probe $test 'KoreanTipPerf.FirstSymbolWithUnregisteredTip' @(
+                'real DLL first_hanja_key_ms=', 'real DLL receipt_ms=', 'real DLL symbol_commit=1'
+            )
+        }
         for ($run = 1; $run -le $Runs; $run++) {
             $modes = if ($run % 2) { 'owned', 'view' } else { 'view', 'owned' }
             foreach ($mode in $modes) {
@@ -190,5 +208,14 @@ try {
     if ($loadJobs) { $loadJobs | Remove-Job -Force }
     $runner.ProcessorAffinity = $savedAffinity
     $runner.PriorityClass = $savedPriority
+    if ($stage) {
+        Remove-Item Env:MOZC_KO_PERF_STAGED_TIP -ErrorAction SilentlyContinue
+        $companions = @((Join-Path $stage 'mozc_renderer.exe'), (Join-Path $stage 'mozc_server.exe'))
+        Get-Process -Name mozc_renderer, mozc_server -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -in $companions -and !$_.HasExited } |
+            ForEach-Object { $_.Kill(); $_.WaitForExit() }
+        Get-ChildItem -LiteralPath $stage -File | Remove-Item
+        Remove-Item -LiteralPath $stage
+    }
 }
 if ($failed) { exit 1 }
