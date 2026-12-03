@@ -275,9 +275,8 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
       context.replay_pending) {
     return;
   }
-  // Registry writes do not wake the configuration file watcher. Resolve the
-  // layout before starting a new composition, using the same precedence as
-  // the settings page.
+  // The settings dialog and reg.exe both write HKCU. Resolve the layout
+  // before starting a new composition, independently of the file watcher.
   const auto shared_config = config::ConfigHandler::GetSharedConfig();
   const KoreanLayout layout =
       ToKoreanLayout(config::ReadKoreanLayout(shared_config->korean_config()));

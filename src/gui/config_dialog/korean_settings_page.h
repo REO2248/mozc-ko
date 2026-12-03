@@ -26,6 +26,7 @@ class KoreanSettingsPage : public QWidget {
             config::Config::HistoryLearningLevel history_policy,
             bool incognito);
   void Save(const config::Config& initial, config::Config* config) const;
+  config::KoreanConfig::Layout selected_layout() const;
 
   QPushButton* clear_history_button() const { return clear_history_; }
 

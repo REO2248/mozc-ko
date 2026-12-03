@@ -253,10 +253,13 @@ void KoreanSettingsPage::Load(
   history_policy_->setCurrentIndex(history_policy);
 }
 
+config::KoreanConfig::Layout KoreanSettingsPage::selected_layout() const {
+  return static_cast<KoreanConfig::Layout>(layout_->currentIndex());
+}
+
 void KoreanSettingsPage::Save(const config::Config& initial,
                               config::Config* config) const {
   KoreanConfig edited;
-  edited.set_layout(static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
   edited.set_no_space_mode(no_space_mode_->isChecked());
   edited.set_no_space_keys(
       static_cast<KoreanConfig::NoSpaceKeys>(no_space_keys_->currentIndex()));

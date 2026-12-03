@@ -29,6 +29,7 @@
 #include "base/win32/com_implements.h"
 #include "base/win32/wide_char.h"
 #include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -622,7 +623,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   }
   ITfThreadMgr* GetThreadManager() const override { return manager.get(); }
   TipPrivateContext* GetPrivateContext(ITfContext* other) override {
-    return other == context ? &private_context : nullptr;
+    return other == context ? active_private_context : nullptr;
   }
   TipThreadContext* GetThreadContext() override { return &thread; }
   void PostUIUpdateMessage() override { posted = true; }
@@ -733,6 +734,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   TextStore* native = nullptr;
   TfClientId client_id = TF_CLIENTID_NULL;
   TipPrivateContext private_context;
+  TipPrivateContext* active_private_context = &private_context;
   TipThreadContext thread;
   HWND receiver = nullptr;
   WindowManager* windows = nullptr;
@@ -1203,36 +1205,71 @@ TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
                               sizeof(layout)), ERROR_SUCCESS);
   };
 
+  // An older version may have saved an explicit layout in config1.db.
+  // The same live registry control must work for those users.
+  auto stored = config::ConfigHandler::GetCopiedConfig();
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::DUBEOLSIK);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+
   Type("gksrmf");
   ASSERT_EQ(store_->text, L"한글");
-  set_layout(1);
+  set_layout(1);  // An active composition keeps its original layout.
   Key(VK_RETURN);
   ASSERT_EQ(store_->text, L"한글");
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글");
 
-  set_layout(2);
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글");
-  Type("uf");
-  ShiftKey('2', 0x03);
-  EXPECT_EQ(State().session.Preedit(), "닭");
-  Key(VK_RETURN);
+  const auto expect_layout = [&](DWORD layout, auto type, const wchar_t* word) {
+    SCOPED_TRACE(layout);
+    const auto expect_word = [&] {
+      const auto prior_text = store_->text;
+      type();
+      Key(VK_RETURN);
+      EXPECT_EQ(store_->text, prior_text + word);
+    };
+    expect_word();
+    // A newly initialized TIP context reads the same layout from storage.
+    TipPrivateContext fresh;
+    service_.active_private_context = &fresh;
+    const auto restore_context = wil::scope_exit(
+        [&] { service_.active_private_context = &service_.private_context; });
+    expect_word();
+  };
 
-  set_layout(3);
-  Key('R', 0x13);
-  ShiftKey('K', 0x25);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
-  Key(VK_RETURN);
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(1, [&] { Type("ufwx"); }, L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_FINAL));
+  expect_layout(2, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(
+      2,
+      [&] {
+        Type("uf");
+        ShiftKey('2', 0x03);
+      },
+      L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK_OLD));
+  expect_layout(
+      3,
+      [&] {
+        Type("g");
+        ShiftKey('K', 0x25);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_OLD));
+  expect_layout(
+      4,
+      [&] {
+        Type("m");
+        ShiftKey(VK_OEM_2, 0x35);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK));
+  expect_layout(0, [&] { Type("gksrmf"); }, L"한글");
 
-  set_layout(4);
-  Key('K', 0x25);
-  ShiftKey(VK_OEM_2, 0x35);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글닭\u1100\u119E\u1100\u119E");
+  ASSERT_EQ(::RegDeleteValueW(settings.get(), L"KoreanLayout"), ERROR_SUCCESS);
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::SEBEOLSIK_390);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
 }
 
 TEST_F(KoreanTsfTest, NoSpaceFocusedHanjaReplacesOnlyTheNoun) {
