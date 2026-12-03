@@ -434,7 +434,10 @@ void RankHanjaByContext(std::string_view reading,
     if (best_score > 0) {
       if (best_score >= 12 && best_score - second_score >= 6) {
         std::rotate(start, best, best + 1);
+        return;
       }
+      // A weak cue must not hide a reliable frequency prior.
+      if (!has_history_preference) RankHanjaByFrequency(reading, rows);
       return;
     }
     if (best_topic_score >= 5 && best_topic_score - second_topic_score >= 2) {

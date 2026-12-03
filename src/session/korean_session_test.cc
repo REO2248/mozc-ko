@@ -832,6 +832,25 @@ TEST_F(KoreanHanjaTest, ConjugatingAnAuthoredCuePreservesItsSense) {
   }
 }
 
+TEST_F(KoreanHanjaTest, WeakCueFallsBackToFrequencyPrior) {
+  // 밝혔다 supports 立場, but at distance 3 it scores only 8. A weak cue
+  // must not suppress the frequency prior and leave the dictionary order.
+  const auto words = HanjaContextWords("밝혔다 어제 관계자들이 ", {});
+  std::vector<KoreanSuggestion> rows;
+  for (const auto& candidate : request.dictionary->LookupExact("입장")) {
+    if (std::ranges::find(rows, candidate.text, &KoreanSuggestion::text) ==
+        rows.end()) {
+      rows.push_back({std::string(candidate.text), {}});
+    }
+  }
+  ASSERT_GE(rows.size(), 2);
+  auto frequency = rows;
+  RankHanjaByFrequency("입장", frequency);
+  ASSERT_EQ(frequency.front().text, "立場");
+  RankHanjaByContext("입장", words, false, rows);
+  EXPECT_EQ(rows.front().text, frequency.front().text);
+}
+
 TEST_F(KoreanHanjaTest, ContextCanMatchTopicsWithoutRegisteredSurfaceCues) {
   request.right_context = " 경찰이 수사를 시작했다.";
   EXPECT_FALSE(HasHanjaSurfaceCue(
