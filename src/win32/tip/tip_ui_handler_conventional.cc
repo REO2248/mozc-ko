@@ -356,9 +356,15 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     return;
   }
   const auto korean = private_context->korean_state();
-  if (korean->InvalidateHanjaHistory(
-          config::KoreanHanjaHistoryLevel(*config::ConfigHandler::GetSharedConfig()) !=
-          config::Config::NO_HISTORY)) {
+  const auto invalidate_hanja = [&] {
+    return korean->InvalidateHanjaHistory(
+        text_service->KoreanSuggestionPolicyCurrent() &&
+            config::KoreanHanjaHistoryLevel(
+                *config::ConfigHandler::GetSharedConfig()) !=
+                config::Config::NO_HISTORY,
+        text_service->GetKoreanHanjaHistory().get());
+  };
+  if (invalidate_hanja()) {
     return;
   }
   korean->hanja_visibility_token = 0;
@@ -436,6 +442,9 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     command->set_visible(false);
   }
   if (*no_layout) {
+    command->set_visible(false);
+  }
+  if (invalidate_hanja()) {
     command->set_visible(false);
   }
   if (command->visible()) {

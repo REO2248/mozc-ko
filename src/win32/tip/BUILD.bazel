@@ -211,6 +211,7 @@ mozc_cc_library(
         ":tip_dll_module",
         ":tip_edit_session",
         ":tip_enum_display_attributes",
+        ":tip_hanja_boundary",
         ":tip_input_mode_manager",
         ":tip_keyevent_handler",
         ":tip_lang_bar",
@@ -239,6 +240,7 @@ mozc_cc_library(
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:commands_cc_proto",
+        "//session:korean_session",
         "//win32/base:msctf_dll",  # buildcleaner: keep
         "//win32/base:win32_window_util",
         "@com_google_absl//absl/base",
@@ -535,6 +537,7 @@ mozc_cc_test(
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
         ":tip_edit_session",
+        ":tip_hanja_boundary",
         ":tip_keyevent_handler",
         ":tip_private_context",
         ":tip_status",

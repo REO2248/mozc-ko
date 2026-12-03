@@ -256,7 +256,6 @@ def main():
                        help='Individual source domain files')
   parser.add_argument('--output', type=Path, required=True)
   parser.add_argument('--hanja-nouns', type=Path)
-  parser.add_argument('--hanja-examples', type=Path)
   parser.add_argument('--export-mozc', type=Path)
   args = parser.parse_args()
   pos = read_pos(args.pos)
@@ -265,10 +264,6 @@ def main():
   nouns = set()
   if args.hanja_nouns:
     nouns.update(args.hanja_nouns.read_text(encoding='utf-8').split())
-  if args.hanja_examples:
-    nouns.update(line.split('\t')[0]
-                 for line in args.hanja_examples.read_text(encoding='utf-8').splitlines()
-                 if line and not line.startswith('#'))
   matrix, lexicon = train(sentences, pos, nouns)
   write_model(args.output, pos, matrix, lexicon)
   if args.export_mozc:

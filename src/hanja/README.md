@@ -7,8 +7,11 @@ In Korean mode the conversion session uses the eojeol analysis from
 has an exact dictionary entry. An unknown compound span can contribute
 multiple nouns when it has a unique split into known Hanja nouns. Repeated
 Hanja presses cycle the noun spans, the whole eojeol when available, and the
-individual syllables. A span choice changes its original byte range and
-preserves the surrounding Hangul.
+individual syllables. A span choice writes only the noun's UTF-16 range
+through TSF, preserving the original runs outside the noun. An ambiguous
+one-syllable noun such as `일` defaults to keeping Hangul in the syllable
+list. The noun dictionary uses the morphology annotations and a reviewed
+seed list of nouns in `ko_morph/corpus/hanja_nouns.txt`.
 
 `context_examples.tsv` contains original CC0 sentences with a reading, its
 Hanja spelling, and a bracketed cue in a neighboring word. The ranker votes
@@ -19,28 +22,42 @@ history and then dictionary order for the other candidates. Neighbor words
 are used in memory for the conversion and only the reading and selected
 spelling are eligible for history.
 
-`//session:korean_session_test` evaluates exact first-noun byte boundaries
-and top-1/top-3 candidate accuracy on separately authored sentences in
-`session/testdata/hanja_holdout.tsv`. The baseline uses the same span
-analysis and unpersonalized dictionary order. The held-out sentences use
-both repeated cue words and new context. The results describe performance
-on this authored set.
-`//win32/tip:korean_tsf_test` measures warm key presses in a Windows TSF
-test host with a live text store and captured renderer commands. The
-benchmark alternates the same target with and without neighboring words
-and reports the p95 of the paired differences. Both paths use the same
+TSF initializes the dictionary, conversion models, Windows grapheme data,
+and an immutable history snapshot at activation. It refreshes history
+when the profile watcher signals. Candidate keys use the watched snapshot
+in memory. Explicit selections queue updates for the timer, and history
+writes check the disk generation before saving. A stale profile watcher
+or a protection change revokes personalized candidates, including
+candidate actions waiting for a TSF edit lock.
+
+`//session:korean_session_test` evaluates exact byte boundaries and
+top-1/top-3 accuracy on 139 new sentences in
+`session/testdata/hanja_holdout.tsv`. The set includes 78 labelled senses,
+18 sentences with no expected noun span, and four expected noninitial
+noun spans. The test checks that no labelled sentence activates a training
+cue. Both ranking arms use the same span analysis. The output includes
+95% Wilson intervals, which describe this authored set at row level.
+Examples for the same reading can be correlated.
+
+| Metric | Hits | 95% Wilson interval |
+| --- | ---: | ---: |
+| Exact noun range or expected absence | 129/139 | 87.3–96.0% |
+| Expected absence of a noun range | 18/18 | 82.4–100% |
+| Noninitial noun range | 3/4 | 30.1–95.4% |
+| Correct reading available for ranking | 78/78 | 95.3–100% |
+| Top-1, dictionary order or context enabled | 35/78 | 34.3–55.9% |
+| Top-3, dictionary order or context enabled | 66/78 | 75.0–91.0% |
+
+The context ranker leaves dictionary order intact on this cue-disjoint
+set. The cue regression tests separately exercise known matches and ties.
+The release session test measured a warm p95 of 17.7 µs over 5,421
+conversion starts.
+
+`//win32/tip:korean_tsf_test` measures the first and warm Hanja presses
+using a live TSF test store and captured renderer commands. The timed key
+path begins after activation has loaded those resources and ends after the
+TSF edit and renderer dispatch. The two arms use the same Hanja reading,
 dictionary, morphology model, and history policy.
-
-The M5 held-out run found the expected first span in 61 of 64 examples.
-Among 45 labelled homophone cases, top-1 changed from 19 to 34 and top-3
-from 37 to 42. A release-build session test measured 22.7 µs p95 across
-2,496 warm conversion starts.
-
-In the Windows TSF run, end-to-end p95 was 22.21 ms without neighboring
-words and 27.04 ms with neighboring words. The paired extra-cost p95 was
-14.58 ms in that run and 5.37–9.18 ms in three isolated test invocations
-on the same machine while other builds were active. These measurements
-did not establish the 5 ms paired latency target.
 
 ## Dictionary and symbol tables
 

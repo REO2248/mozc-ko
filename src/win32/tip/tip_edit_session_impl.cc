@@ -135,9 +135,8 @@ bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
 
 config::Config::HistoryLearningLevel HanjaHistoryLevel(
     TipTextService* service) {
-  if (!service->KoreanSuggestionPolicyCurrent()) {
-    config::ConfigHandler::Reload();
-  }
+  if (!service->KoreanSuggestionPolicyCurrent())
+    return config::Config::NO_HISTORY;
   return config::KoreanHanjaHistoryLevel(*config::ConfigHandler::GetSharedConfig());
 }
 
@@ -1545,15 +1544,24 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       }
     }
 
-    if ((state->session.HasHanja() &&
-         state->InvalidateHanjaHistory(HanjaHistoryLevel(service) !=
-                                       config::Config::NO_HISTORY)) ||
-        state->session.DiscardStaleHanja()) {
-      // Enter and Space resume ordinary Hangul behavior. A new Hanja
-      // press can retry after layout or refresh the cleared rankings.
+    const bool invalid_personalization =
+        state->session.HasHanja() &&
+        state->InvalidateHanjaHistory(
+            HanjaHistoryLevel(service) != config::Config::NO_HISTORY,
+            service->GetKoreanHanjaHistory().get());
+    if (invalid_personalization || state->session.DiscardStaleHanja()) {
+      // A Hanja press can reopen the list. Selection keys from a revoked
+      // personalized list cannot apply that list to the document.
       state->CancelHanja();
       UpdateUI(service, context, cookie);
       if (!is_current()) {
+        return S_OK;
+      }
+      if (invalid_personalization &&
+          (key.kind == Kind::kEnter || key.kind == Kind::kSpace ||
+           key.candidate_action !=
+               KoreanSession::Key::CandidateAction::kNone)) {
+        *eaten = TRUE;
         return S_OK;
       }
     }
@@ -1585,24 +1593,34 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         const auto level =
             allow_personalization ? HanjaHistoryLevel(service)
                                   : config::Config::NO_HISTORY;
-        if (level != config::Config::NO_HISTORY) {
+        const auto can_read_context = [&] {
+          return level != config::Config::NO_HISTORY &&
+                 AllowsHanjaAt(range.get(), cookie) && is_current() &&
+                 HanjaHistoryLevel(service) != config::Config::NO_HISTORY;
+        };
+        if (can_read_context()) {
           left_context = ReadHanjaContext(range.get(), cookie, TF_ANCHOR_START);
-          if (is_current()) {
+          if (can_read_context()) {
             right_context =
                 ReadHanjaContext(range.get(), cookie, TF_ANCHOR_END);
           }
         }
+        const bool personalization_current = can_read_context();
+        auto history = personalization_current
+                           ? service->GetKoreanHanjaHistory()
+                           : nullptr;
         request.emplace(KoreanSession::HanjaRequest{
             .reading = reading,
             .dictionary = tables.dictionary,
             .symbols = tables.symbols,
-            .history = level == config::Config::NO_HISTORY
-                           ? nullptr
-                           : std::make_shared<const hanja::History>(
-                                 hanja::History::Load()),
-            .learn = level == config::Config::DEFAULT_HISTORY,
-            .left_context = left_context,
-            .right_context = right_context});
+            .history = history,
+            .learn = history &&
+                     HanjaHistoryLevel(service) == config::Config::DEFAULT_HISTORY,
+            .left_context =
+                personalization_current ? left_context : std::string_view(),
+            .right_context =
+                personalization_current ? right_context : std::string_view(),
+            .managed_history = true});
       }
     }
     if (!is_current()) {
@@ -1768,10 +1786,14 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           wil::com_ptr_nothrow<ITfRange> selection;
           TfActiveSelEnd active_end = TF_AE_NONE;
           auto range = state->hanja_range;
-          const auto& history = output.hanja_commit->history;
-          if ((history && (HanjaHistoryLevel(service) == config::Config::NO_HISTORY ||
-                           !history->IsCurrent())) ||
-              !can_edit_hanja() ||
+          const auto& commit = *output.hanja_commit;
+          const auto policy_current = [&] {
+            return !commit.personalized ||
+                   (HanjaHistoryLevel(service) != config::Config::NO_HISTORY &&
+                    (!commit.history ||
+                     commit.history == service->GetKoreanHanjaHistory()));
+          };
+          if (!policy_current() || !can_edit_hanja() ||
               FAILED(TipRangeUtil::GetDefaultSelection(
                   context, cookie, &selection, &active_end)) ||
               !AllowsHanjaAt(selection.get(), cookie) ||
@@ -1783,14 +1805,40 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             state->CancelHanja();
             return Result::kInvalidated;
           }
-          const std::wstring text = Utf8ToWide(output.commit);
           // The target may cover both committed prefix and live preedit. End
           // the composition before writing a range that crosses its boundary.
           const auto finished = finish_composition();
           if (finished != Result::kApplied) return finished;
-          if (!can_edit_hanja() || !is_current()) return Result::kInvalidated;
-          if (text != state->hanja_original &&
-              FAILED(range->SetText(cookie, 0, text.data(), text.size()))) {
+          if (!can_edit_hanja() || !is_current() || !policy_current() ||
+              FAILED(TipRangeUtil::GetDefaultSelection(
+                  context, cookie, &selection, &active_end)) ||
+              !AllowsHanjaAt(selection.get(), cookie) ||
+              !IsHanjaTargetCurrent(*state, selection.get(), cookie)) {
+            return Result::kInvalidated;
+          }
+          auto target = range;
+          std::wstring text = Utf8ToWide(output.commit);
+          if (commit.span) {
+            const std::string_view original = commit.original;
+            const LONG begin =
+                Utf8ToWide(original.substr(0, commit.span->begin)).size();
+            const LONG end =
+                Utf8ToWide(original.substr(commit.span->end)).size();
+            LONG shifted = 0;
+            if (FAILED(range->Clone(&target)) ||
+                FAILED(target->ShiftStart(cookie, begin, &shifted, nullptr)) ||
+                shifted != begin ||
+                FAILED(target->ShiftEnd(cookie, -end, &shifted, nullptr)) ||
+                shifted != -end || !AllowsHanjaAt(target.get(), cookie)) {
+              return Result::kInvalidated;
+            }
+            text = Utf8ToWide(commit.span_replacement);
+          }
+          if (!can_edit_hanja() || !is_current() || !policy_current()) {
+            return Result::kInvalidated;
+          }
+          if ((commit.span || text != state->hanja_original) &&
+              FAILED(target->SetText(cookie, 0, text.data(), text.size()))) {
             return Result::kRetry;
           }
           *eaten = TRUE;
@@ -1968,7 +2016,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         HanjaHistoryLevel(service) == config::Config::DEFAULT_HISTORY &&
         AllowsHanjaAt(committed.get(), cookie) && can_edit_hanja() &&
         is_current()) {
-      output.hanja_commit->history->Save(output.hanja_commit->choices);
+      service->QueueKoreanHanjaChoices(output.hanja_commit->history,
+                                       output.hanja_commit->choices);
     }
     if (!is_current()) return S_OK;
     state->CancelHanja();

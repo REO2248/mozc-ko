@@ -25,6 +25,12 @@ using Candidate = KoreanSession::Candidate;
 
 #include "session/korean_morphology_model.inc"
 
+const auto& HanjaSegmenter() {
+  static const auto model =
+      ko_morph::Segmenter::Load(LoadEmbeddedFile(kMorphologyModel));
+  return model;
+}
+
 // Modern Hangul NFC, with byte offsets into the original reading for the
 // per-syllable keep option. Compatibility consonants are handled separately.
 std::string NormalizeReading(std::string_view input,
@@ -152,16 +158,23 @@ void KoreanSession::MarkHanjaPresented() {
 bool KoreanSession::DiscardStaleHanja() {
   // Once the conversion is presented, the session owns candidate keys
   // through page and syllable changes. The renderer can update asynchronously.
-  if (!conversion_ || (conversion_->presented && HanjaHistoryIsCurrent(true))) {
+  if (!conversion_ ||
+      (conversion_->presented &&
+       (conversion_->managed_history || HanjaHistoryIsCurrent(true)))) {
     return false;
   }
   CancelHanja();
   return true;
 }
 
-bool KoreanSession::HanjaHistoryIsCurrent(bool allowed) const {
-  return !conversion_ || !conversion_->history ||
-         (allowed && conversion_->history->IsCurrent());
+bool KoreanSession::HanjaHistoryIsCurrent(bool allowed,
+                                          const hanja::History* current) const {
+  if (!conversion_) return true;
+  const auto& conversion = *conversion_;
+  if (!allowed) return !conversion.history && conversion.context_words.empty();
+  return !conversion.history ||
+         (conversion.managed_history ? conversion.history.get() == current
+                                     : conversion.history->IsCurrent());
 }
 
 std::string_view KoreanSession::OriginalSyllable() const {
@@ -196,8 +209,7 @@ void KoreanSession::FindHanjaSpans() {
       conversion.normalized.size() <= kSyllableBytes) {
     return;
   }
-  static const auto segmenter =
-      ko_morph::Segmenter::Load(LoadEmbeddedFile(kMorphologyModel));
+  const auto& segmenter = HanjaSegmenter();
   if (!segmenter) return;
   const auto analysis = segmenter->Analyze(conversion.normalized);
   const auto add_span = [&](const ko_morph::Morpheme& morph) {
@@ -213,7 +225,11 @@ void KoreanSession::FindHanjaSpans() {
     }
   };
   for (const auto& morph : analysis.morphemes) {
-    add_span(morph);
+    if (morph.pos == ko_morph::Pos::NNG || morph.pos == ko_morph::Pos::NNP ||
+        morph.pos == ko_morph::Pos::NNB) {
+      add_span(morph);
+      continue;
+    }
     if (morph.pos == ko_morph::Pos::UNK) {
       const auto compound = segmenter->AnalyzeHanjaCompound(morph.lemma);
       for (auto part : compound) {
@@ -222,10 +238,16 @@ void KoreanSession::FindHanjaSpans() {
         add_span(part);
       }
     }
+    // A grammatical morpheme or unresolved prefix ends the nominal portion.
+    break;
   }
   for (const auto& ambiguity : analysis.ambiguous_hanja) {
     for (const auto& reading : ambiguity.readings) {
-      for (const auto& morph : reading) add_span(morph);
+      for (const auto& morph : reading) {
+        if (morph.hanja_noun && morph.end - morph.begin == kSyllableBytes) {
+          conversion.ambiguous_syllables.push_back(morph.begin);
+        }
+      }
     }
   }
   std::ranges::sort(conversion.spans, [](HanjaSpan lhs, HanjaSpan rhs) {
@@ -234,6 +256,11 @@ void KoreanSession::FindHanjaSpans() {
   conversion.spans.erase(
       std::unique(conversion.spans.begin(), conversion.spans.end()),
       conversion.spans.end());
+}
+
+void KoreanSession::PrepareHanjaModels() {
+  HanjaSegmenter();
+  PrepareHanjaContextModel();
 }
 
 void KoreanSession::RankHanja(std::string_view reading,
@@ -265,6 +292,7 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
   conversion.dictionary = request.dictionary;
   conversion.history = request.history;
   conversion.learn = request.learn;
+  conversion.managed_history = request.managed_history;
 
   std::vector<Candidate> rows;
   if (request.symbols) {
@@ -305,6 +333,11 @@ bool KoreanSession::AdvanceHanja() {
     if (!rows.empty()) {
       RankHanja(reading, rows);
       rows.push_back({std::string(OriginalSyllable()), {}});
+      if (std::ranges::find(conversion.ambiguous_syllables,
+                            conversion.offset) !=
+          conversion.ambiguous_syllables.end()) {
+        std::rotate(rows.begin(), rows.end() - 1, rows.end());
+      }
       conversion.rows =
           std::make_shared<const std::vector<Candidate>>(std::move(rows));
       conversion.focused = 0;
@@ -321,10 +354,11 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   const Candidate& row = (*conversion.rows)[index];
   const auto reading = candidate_reading();
   if (conversion.learn &&
-      (!conversion.per_character || index + 1 != conversion.rows->size())) {
+      (!conversion.per_character || row.text != OriginalSyllable())) {
     conversion.choices.push_back({std::string(reading), row.text});
   }
-  if (const auto span = HanjaNounSpan()) {
+  const auto span = HanjaNounSpan();
+  if (span) {
     conversion.replacement = conversion.original.substr(0, span->begin);
     conversion.replacement += row.text;
     conversion.replacement += conversion.original.substr(span->end);
@@ -343,9 +377,10 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
 
   Output output;
   output.commit = std::move(conversion.replacement);
-  output.hanja_commit.emplace(std::move(conversion.original),
-                              std::move(conversion.choices),
-                              std::move(conversion.history));
+  output.hanja_commit.emplace(
+      std::move(conversion.original), std::move(conversion.choices),
+      conversion.history, span, span ? row.text : std::string(),
+      conversion.history || !conversion.context_words.empty());
   Reset();
   return output;
 }

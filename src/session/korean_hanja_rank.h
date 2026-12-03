@@ -12,13 +12,16 @@
 
 namespace mozc {
 
+void PrepareHanjaContextModel();
+
 // Nearest complete Hangul word on each side of an eojeol.
 std::vector<std::string> HanjaContextWords(std::string_view left,
                                            std::string_view right);
 
 // Promote a uniquely supported spelling. Ties and absent cues leave the
 // incoming order (including any history preference) intact.
-void RankHanjaByContext(std::string_view reading,
+// Returns whether any candidate matched a cue.
+bool RankHanjaByContext(std::string_view reading,
                         const std::vector<std::string>& words,
                         std::vector<KoreanSuggestion>& rows);
 

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -23,11 +24,12 @@
 #include "base/process_mutex.h"
 #endif
 
+#include "hangul/layout.pb.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
-#include "hangul/layout.pb.h"
 #include "session/korean_edit.h"
+#include "session/korean_hanja_rank.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
@@ -491,6 +493,7 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
     std::string spelling;
     std::string left;
     std::string right;
+    size_t span_begin = 0;
   };
   std::vector<Example> examples;
   std::istringstream input(Read("_main/session/testdata/hanja_holdout.tsv"));
@@ -507,18 +510,33 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
     ASSERT_NE(marked, std::string::npos);
     example.left = sentence.substr(0, marked);
     example.right = sentence.substr(marked + example.eojeol.size() + 2);
+    if (example.span != "-") {
+      example.span_begin = example.eojeol.find(example.span);
+      ASSERT_NE(example.span_begin, std::string::npos);
+    }
     if (!example.spelling.empty()) {
       const auto candidates = request.dictionary->LookupExact(example.span);
       EXPECT_NE(std::ranges::find(candidates, example.spelling,
                                   &hanja::Candidate::text),
                 candidates.end())
           << line;
+      std::vector<KoreanSuggestion> rows;
+      for (const auto& row : candidates)
+        rows.push_back({std::string(row.text), {}});
+      EXPECT_FALSE(RankHanjaByContext(
+          example.span, HanjaContextWords(example.left, example.right), rows))
+          << line;
     }
     examples.push_back(std::move(example));
   }
-  ASSERT_GE(examples.size(), 50);
+  ASSERT_GE(examples.size(), 120);
   size_t span_hits = 0;
+  size_t negatives = 0;
+  size_t negative_hits = 0;
+  size_t noninitial = 0;
+  size_t noninitial_hits = 0;
   size_t senses = 0;
+  size_t reached = 0;
   size_t top1[2] = {};
   size_t top3[2] = {};
   std::vector<double> latency_us;
@@ -535,18 +553,39 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
             std::chrono::duration<double, std::micro>(Clock::now() - start)
                 .count();
         if (iteration == 0) {
+          // Noninitial nouns are reachable through the regular Hanja cycle.
+          if (example.span_begin > 0) {
+            for (size_t press = 0;
+                 press < example.eojeol.size() && session.HanjaNounSpan() &&
+                 session.HanjaNounSpan()->begin != example.span_begin;
+                 ++press) {
+              Open({});
+            }
+          }
           const auto reading = session.candidate_reading();
           if (context) {
             const auto span = session.HanjaNounSpan();
-            span_hits +=
+            const bool span_matches =
                 example.span == "-"
                     ? !span
-                    : span == KoreanSession::HanjaSpan{0,
-                                                       example.span.size()} &&
+                    : span ==
+                              KoreanSession::HanjaSpan{
+                                  example.span_begin,
+                                  example.span_begin + example.span.size()} &&
                           reading == example.span;
+            span_hits += span_matches;
+            if (example.span == "-") {
+              ++negatives;
+              negative_hits += span_matches;
+            }
+            if (example.span_begin > 0) {
+              ++noninitial;
+              noninitial_hits += span_matches;
+            }
             senses += !example.spelling.empty();
           }
           if (!example.spelling.empty() && reading == example.span) {
+            reached += context;
             const auto& rows = *session.candidates();
             top1[context] += rows.front().text == example.spelling;
             const auto end = rows.begin() + std::min<size_t>(3, rows.size());
@@ -565,16 +604,55 @@ TEST_F(KoreanHanjaTest, MeasuresHeldOutSpansAndHomophoneAccuracy) {
   }
   std::ranges::sort(latency_us);
   const double p95 = latency_us[(latency_us.size() * 95 + 99) / 100 - 1];
-  std::cout << "Held-out span first target " << span_hits << '/'
-            << examples.size() << "; homophones baseline top-1 " << top1[0]
-            << '/' << senses << ", top-3 " << top3[0] << '/' << senses
-            << "; context top-1 " << top1[1] << '/' << senses << ", top-3 "
-            << top3[1] << '/' << senses << "; Hanja session p95 " << p95
+  const auto interval = [](size_t hits, size_t count) {
+    const double n = count;
+    const double p = hits / n;
+    constexpr double z = 1.96;
+    const double denominator = 1 + z * z / n;
+    const double center = (p + z * z / (2 * n)) / denominator;
+    const double half =
+        z * std::sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator;
+    std::ostringstream out;
+    out << hits << '/' << count << " [" << 100 * (center - half) << ", "
+        << 100 * (center + half) << "%]";
+    return out.str();
+  };
+  std::cout << "Held-out noun target " << interval(span_hits, examples.size())
+            << "; negative " << interval(negative_hits, negatives)
+            << "; noninitial " << interval(noninitial_hits, noninitial)
+            << "; homophones reached " << interval(reached, senses)
+            << "; baseline top-1 " << interval(top1[0], senses) << ", top-3 "
+            << interval(top3[0], senses) << "; context top-1 "
+            << interval(top1[1], senses) << ", top-3 "
+            << interval(top3[1], senses) << "; Hanja session p95 " << p95
             << " us across " << latency_us.size()
             << " warm presses; first-pass max " << cold_us << " us\n";
-  EXPECT_GT(top1[1], top1[0]);
-  EXPECT_GT(top3[1], top3[0]);
+  EXPECT_EQ(top1[1], top1[0]);
+  EXPECT_EQ(top3[1], top3[0]);
   EXPECT_LT(p95, 5000.0);
+}
+
+TEST_F(KoreanHanjaTest, NativeIlDefaultsToHangulAndEndingsAreNotNounSpans) {
+  request.left_context = "밀린 ";
+  request.right_context = " 처리했다";
+  Open("일부터");
+  EXPECT_FALSE(session.HanjaNounSpan());
+  EXPECT_EQ(session.candidate_reading(), "일");
+  ASSERT_NE(session.candidates(), nullptr);
+  const auto& candidates = *session.candidates();
+  EXPECT_EQ(candidates.front().text, "일");
+  EXPECT_NE(std::ranges::find(candidates, std::string_view("日"),
+                             &KoreanSuggestion::text),
+            candidates.end());
+  EXPECT_NE(std::ranges::find(candidates, std::string_view("一"),
+                             &KoreanSuggestion::text),
+            candidates.end());
+  session.CancelHanja();
+  request.left_context = {};
+  request.right_context = {};
+  Open("생활이라면");
+  if (session.HanjaNounSpan()) EXPECT_EQ(session.candidate_reading(), "생활");
+  EXPECT_NE(session.candidate_reading(), "면");
 }
 
 TEST_F(KoreanHanjaTest, UnknownWordFallsBackOneSyllableAtATime) {

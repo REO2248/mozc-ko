@@ -70,20 +70,26 @@ class KoreanSession {
     // when reading the surrounding ranges is permitted.
     std::string_view left_context;
     std::string_view right_context;
+    // TSF supplies a watched snapshot and never checks its generation on
+    // disk during a conversion.
+    bool managed_history = false;
   };
 
   using Candidate = KoreanSuggestion;
-
-  struct HanjaCommit {
-    std::string original;
-    std::vector<hanja::Choice> choices;
-    std::shared_ptr<const hanja::History> history;
-  };
 
   struct HanjaSpan {
     size_t begin;
     size_t end;
     bool operator==(const HanjaSpan&) const = default;
+  };
+
+  struct HanjaCommit {
+    std::string original;
+    std::vector<hanja::Choice> choices;
+    std::shared_ptr<const hanja::History> history;
+    std::optional<HanjaSpan> span;
+    std::string span_replacement;
+    bool personalized = false;
   };
 
   struct Output : hangul::Result {
@@ -100,6 +106,8 @@ class KoreanSession {
   static constexpr size_t kMaxHanjaReading = 32;
 
   explicit KoreanSession(KoreanLayout layout);
+  // Hosts can prewarm the immutable conversion models during activation.
+  static void PrepareHanjaModels();
   // Apply at a composition boundary. The caller owns the document preedit.
   void SetInputMethod(KoreanLayout layout, const hangul::Options& options);
   void EnableSuggestions(KoreanSuggestionOptions options);
@@ -124,7 +132,8 @@ class KoreanSession {
   std::optional<HanjaSpan> HanjaNounSpan() const;
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
-  bool HanjaHistoryIsCurrent(bool allowed) const;
+  bool HanjaHistoryIsCurrent(bool allowed,
+                             const hanja::History* current = nullptr) const;
   void CancelHanja() { conversion_.reset(); }
   bool HasHanja() const { return conversion_.has_value(); }
   bool HasSuggestions() const { return suggestions_.has_value(); }
@@ -160,7 +169,9 @@ class KoreanSession {
     bool presented = false;
     bool per_character = false;
     bool learn = false;
+    bool managed_history = false;
     std::vector<HanjaSpan> spans;
+    std::vector<size_t> ambiguous_syllables;
     // A value equal to spans.size() identifies whole-word conversion.
     size_t span_index = 0;
     std::vector<std::string> context_words;

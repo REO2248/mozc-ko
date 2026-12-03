@@ -6,7 +6,7 @@ To the extent any contributor holds rights in the annotations, they dedicate
 them under CC0 1.0 Universal. The original Korean examples come from the
 mozc-ko authored corpus under CC0 1.0 Universal. See
 src/ko_predict/corpus/cc0/authored/NOTICE for the source dedication.
-The generated Korean morphology data derives solely from these annotations.
+The generated Korean morphology data derives from these annotations and
+the authored Hanja noun list.
 The original examples in testdata/annotations.txt are also dedicated under CC0.
-The authored Hanja noun list and sense-labelled readings used for the
-Hanja conversion model are dedicated under CC0. See src/hanja/context_NOTICE.
+The authored Hanja noun list is dedicated under CC0.

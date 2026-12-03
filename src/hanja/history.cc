@@ -28,8 +28,8 @@ std::string HistoryPath() {
                             "hanja-history.db");
 }
 
-std::optional<std::string> ReadGeneration() {
-  auto marker = FileUtil::GetContents(HistoryPath() + ".generation");
+std::optional<std::string> ReadGeneration(const std::string& path) {
+  auto marker = FileUtil::GetContents(path + ".generation");
   if (absl::IsNotFound(marker.status())) {
     return "0";  // History written before generation tracking.
   }
@@ -61,13 +61,20 @@ History History::Load() {
   return lock.Lock() ? LoadUnlocked() : History{};
 }
 
+History History::ReadSnapshot() {
+  auto history = LoadUnlocked();
+  if (!history.generation_ || !history.IsCurrent()) return {};
+  return history;
+}
+
 History History::LoadUnlocked() {
   History history;
-  history.generation_ = ReadGeneration();
+  history.path_ = HistoryPath();
+  history.generation_ = ReadGeneration(history.path_);
   if (!history.generation_) {
     return history;
   }
-  const std::string path = HistoryPath();
+  const auto& path = history.path_;
   std::string data;
   if (!FileUtil::FileExists(path).ok() ||
       !storage::EncryptedStringStorage(path).Load(&data)) {
@@ -98,7 +105,8 @@ History History::LoadUnlocked() {
 }
 
 bool History::IsCurrent() const {
-  return !generation_ || generation_ == ReadGeneration();
+  return !generation_ ||
+         (path_ == HistoryPath() && generation_ == ReadGeneration(path_));
 }
 
 bool History::Save(const std::vector<Choice>& choices) const {
@@ -111,7 +119,8 @@ bool History::Save(const std::vector<Choice>& choices) const {
     return false;
   }
   auto history = LoadUnlocked();
-  if (!generation_ || generation_ != history.generation_) {
+  if (!generation_ || path_ != history.path_ ||
+      generation_ != history.generation_) {
     return true;  // A clear supersedes this conversion's choices.
   }
   for (const auto& choice : choices) {
@@ -124,7 +133,7 @@ bool History::Save(const std::vector<Choice>& choices) const {
   for (const auto& [reading, text] : history.choices_) {
     data.append(reading).append("\t").append(text).append("\n");
   }
-  if (!storage::EncryptedStringStorage(HistoryPath()).Save(data)) {
+  if (!storage::EncryptedStringStorage(history.path_).Save(data)) {
     LOG(WARNING) << "Could not save Hanja choice history";
     return false;
   }

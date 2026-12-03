@@ -36,6 +36,8 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace mozc::commands {
 class RendererCommand;
@@ -43,7 +45,9 @@ class RendererCommand;
 
 namespace mozc::hanja {
 class Dictionary;
+class History;
 class SymbolTable;
+struct Choice;
 }  // namespace mozc::hanja
 
 namespace mozc {
@@ -78,6 +82,12 @@ class TipTextService : public IUnknown {
   virtual bool PostKoreanWork() { return false; }
   virtual bool KoreanSuggestionPolicyCurrent() const { return true; }
   virtual KoreanHanjaTables GetKoreanHanjaTables() const { return {}; }
+  virtual std::shared_ptr<const hanja::History> GetKoreanHanjaHistory() const {
+    return {};
+  }
+  virtual void QueueKoreanHanjaChoices(
+      std::shared_ptr<const hanja::History> history,
+      const std::vector<hanja::Choice>& choices) {}
   static bool IsKoreanConfigWatchCurrent(HANDLE watch) {
     return watch && watch != INVALID_HANDLE_VALUE &&
            ::WaitForSingleObject(watch, 0) == WAIT_TIMEOUT;

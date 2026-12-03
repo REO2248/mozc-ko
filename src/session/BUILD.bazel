@@ -78,7 +78,6 @@ mozc_cc_library(
     srcs = [
         "korean_hanja.cc",
         "korean_hanja_rank.cc",
-        "korean_hanja_rank.h",
         "korean_session.cc",
         "korean_suggestions.cc",
         ":korean_prediction_model",
@@ -88,6 +87,7 @@ mozc_cc_library(
     ],
     hdrs = [
         "korean_edit.h",
+        "korean_hanja_rank.h",
         "korean_session.h",
         "korean_suggestions.h",
     ],

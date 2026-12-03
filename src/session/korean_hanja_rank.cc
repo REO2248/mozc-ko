@@ -52,6 +52,11 @@ std::unordered_map<std::string_view, std::vector<Cue>> LoadCues() {
   return model;
 }
 
+const auto& HanjaContextModel() {
+  static const auto model = LoadCues();
+  return model;
+}
+
 bool IsContextSeparator(char32_t c) {
   return c == U' ' || c == U'\t' || c == U'\r' || c == U'\n' || c == U'\u3000';
 }
@@ -100,13 +105,15 @@ std::vector<std::string> HanjaContextWords(std::string_view left,
   return words;
 }
 
-void RankHanjaByContext(std::string_view reading,
+void PrepareHanjaContextModel() { HanjaContextModel(); }
+
+bool RankHanjaByContext(std::string_view reading,
                         const std::vector<std::string>& words,
                         std::vector<KoreanSuggestion>& rows) {
-  if (words.empty() || rows.size() < 2) return;
-  static const auto model = LoadCues();
+  if (words.empty() || rows.empty()) return false;
+  const auto& model = HanjaContextModel();
   const auto found = model.find(reading);
-  if (found == model.end()) return;
+  if (found == model.end()) return false;
   auto best = rows.end();
   int best_score = 0;
   bool tied = false;
@@ -125,6 +132,7 @@ void RankHanjaByContext(std::string_view reading,
     }
   }
   if (best_score > 0 && !tied) std::rotate(rows.begin(), best, best + 1);
+  return best_score > 0;
 }
 
 }  // namespace mozc

@@ -39,6 +39,7 @@
 #include "testing/mozctest.h"
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_edit_session_impl.h"
+#include "win32/tip/tip_hanja_boundary.h"
 #include "win32/tip/tip_keyevent_handler.h"
 #include "win32/tip/tip_private_context.h"
 #include "win32/tip/tip_status.h"
@@ -285,6 +286,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
         capacity ? std::min<ULONG>(end - start, capacity) : end - start;
     if (capacity && count) {
       max_text_read = std::max(max_text_read, count);
+      text_reads.emplace_back(start, start + count);
       std::wmemcpy(buffer, text.data() + start, count);
     }
     *chars = capacity ? count : 0;
@@ -296,6 +298,8 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   STDMETHODIMP SetText(DWORD, LONG start, LONG end, const WCHAR* value,
                        ULONG size, TS_TEXTCHANGE* change) override {
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
+    if (writable_end && end > *writable_end) return TS_E_READONLY;
+    text_writes.emplace_back(start, end);
     text.replace(start, end - start, value, size);
     const LONG new_end = start + size;
     if (change) *change = {start, end, new_end};
@@ -447,6 +451,9 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   int locks = 0;
   int refused = 0;
   ULONG max_text_read = 0;
+  std::vector<std::pair<LONG, LONG>> text_reads;
+  std::vector<std::pair<LONG, LONG>> text_writes;
+  std::optional<LONG> writable_end;
 
  private:
   wil::com_ptr_nothrow<ITextStoreACPSink> sink_;
@@ -547,6 +554,20 @@ class TestService final : public TipTextService, public ITfTextEditSink {
     static const auto dictionary =
         data.ok() ? hanja::Dictionary::Open(data->string_view()) : std::nullopt;
     return {.dictionary = dictionary ? &*dictionary : nullptr};
+  }
+  std::shared_ptr<const hanja::History> GetKoreanHanjaHistory() const override {
+    return simulate_failed_watch ? nullptr : hanja_history;
+  }
+  void QueueKoreanHanjaChoices(
+      std::shared_ptr<const hanja::History> history,
+      const std::vector<hanja::Choice>& choices) override {
+    if (history == hanja_history) pending_hanja_choices = choices;
+  }
+  void FlushHanjaChoices() {
+    if (!pending_hanja_choices.empty()) {
+      hanja_history->Save(pending_hanja_choices);
+      pending_hanja_choices.clear();
+    }
   }
   ITfThreadMgr* GetThreadManager() const override { return manager.get(); }
   TipPrivateContext* GetPrivateContext(ITfContext* other) override {
@@ -667,6 +688,8 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool posted = false;
   bool work_posted = false;
   bool simulate_failed_watch = false;
+  std::shared_ptr<const hanja::History> hanja_history;
+  std::vector<hanja::Choice> pending_hanja_choices;
   std::optional<commands::RendererCommand> pending_render;
   int edits = 0;
   int rendered = 0;
@@ -1112,9 +1135,14 @@ TEST_F(KoreanTsfTest, HanjaContextReadsHonorPrivateAndIncognitoScopes) {
   settings.set_incognito_mode(true);
   config::ConfigHandler::SetConfig(settings);
   store_->max_text_read = 0;
+  store_->text_reads.clear();
   Key(VK_HANJA);
   // Retain the existing target and short grapheme-boundary validation.
   EXPECT_LE(store_->max_text_read, 2);
+  for (const auto& [begin, end] : store_->text_reads) {
+    EXPECT_GE(begin, start - 2);
+    EXPECT_LE(end, start + 4);
+  }
   ASSERT_NE(State().session.candidates(), nullptr);
   EXPECT_EQ(State().session.candidates()->front().text, "士氣");
   Key(VK_RETURN);
@@ -1140,6 +1168,8 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   config::ConfigHandler::GetDefaultConfig(&settings);
   settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
   config::ConfigHandler::SetConfig(settings);
+  service_.hanja_history =
+      std::make_shared<const hanja::History>(hanja::History::Load());
 
   Type("gkrrydptj");
   ASSERT_EQ(store_->text, L"학교에서");
@@ -1150,6 +1180,9 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   Key(VK_RETURN);
   FinishQueuedKeys();
   ASSERT_EQ(store_->text, L"學校에서");
+  EXPECT_EQ(store_->text_writes.back(), (std::pair<LONG, LONG>{0, 2}));
+  EXPECT_TRUE(hanja::History::Load().Preferred("학교").empty());
+  service_.FlushHanjaChoices();
   const auto history = hanja::History::Load();
   EXPECT_EQ(history.Preferred("학교"), "學校");
   EXPECT_TRUE(history.Preferred("학교에서").empty());
@@ -1174,11 +1207,102 @@ TEST_F(KoreanTsfTest, HanjaSpansConvertPreeditSelectionAndRecentCommit) {
   EXPECT_EQ(store_->text, L"學校에서 學校에서 學校에서 기다렸다");
 }
 
+TEST_F(KoreanTsfTest, HanjaSelectionWritesOnlyNfdNounAcrossLockRetry) {
+  store_->SetDocument(L" 학교에서 ");
+  store_->Select(1, 10);
+  store_->writable_end = 6;
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_RETURN, 0, false);
+  FinishQueuedKeys();
+  ASSERT_EQ(store_->text, L" 學校에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{1, 6}}));
+  EXPECT_EQ(store_->selection.acpStart, 7);
+  EXPECT_EQ(store_->selection.acpEnd, 7);
+}
+
+TEST_F(KoreanTsfTest, HanjaSelectionWritesOnlyNoninitialNoun) {
+  store_->SetDocument(L" 학교생활에서 ");
+  store_->Select(1, 7);
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "생활");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L" 학교生活에서 ");
+  EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{3, 5}}));
+  EXPECT_EQ(store_->selection.acpStart, 7);
+}
+
+TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  const std::wstring original = L"정말 사기 혐의를 조사했다.";
+  for (int scenario = 0; scenario < 5; ++scenario) {
+    if (scenario == 4) {
+      service_.hanja_history =
+          std::make_shared<const hanja::History>(hanja::History::ReadSnapshot());
+    }
+    store_->SetDocument(original);
+    store_->Select(3, 5);
+    Key(VK_HANJA);
+    ASSERT_NE(State().session.candidates(), nullptr);
+    ASSERT_EQ(State().session.candidates()->front().text, "詐欺");
+    if (scenario == 2) {
+      store_->deny_sync = true;
+      store_->hold_async = true;
+      Key(VK_RETURN, 0, false);
+      ASSERT_TRUE(WaitForPendingLock());
+    }
+    settings.set_incognito_mode(scenario == 0 || scenario == 2);
+    settings.mutable_korean_config()->set_hanja_learning(scenario != 3);
+    config::ConfigHandler::SetConfig(settings);
+    service_.simulate_failed_watch = scenario == 1;
+    if (scenario == 4) {
+      ASSERT_TRUE(hanja::History::Clear());
+      service_.hanja_history =
+          std::make_shared<const hanja::History>(hanja::History::ReadSnapshot());
+    }
+    const size_t writes = store_->text_writes.size();
+    if (scenario != 2) Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, original);
+    EXPECT_EQ(store_->text_writes.size(), writes);
+    EXPECT_FALSE(State().session.HasHanja());
+    EXPECT_TRUE(service_.pending_hanja_choices.empty());
+    settings.set_incognito_mode(false);
+    settings.mutable_korean_config()->set_hanja_learning(true);
+    config::ConfigHandler::SetConfig(settings);
+    service_.simulate_failed_watch = false;
+  }
+}
+
 TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   config::Config settings;
   config::ConfigHandler::GetDefaultConfig(&settings);
   settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
   config::ConfigHandler::SetConfig(settings);
+  ASSERT_TRUE(hanja::History::Load().Save({{"학교", "學校"}}));
+  const auto tables_start = Clock::now();
+  ASSERT_NE(service_.GetKoreanHanjaTables().dictionary, nullptr);
+  const double tables_us = std::chrono::duration<double, std::micro>(
+      Clock::now() - tables_start).count();
+  const auto models_start = Clock::now();
+  KoreanSession::PrepareHanjaModels();
+  ASSERT_TRUE(HasGraphemeBoundaries({}, L"가", {}));
+  const double models_us = std::chrono::duration<double, std::micro>(
+      Clock::now() - models_start).count();
+  const auto activation_start = Clock::now();
+  service_.hanja_history =
+      std::make_shared<const hanja::History>(hanja::History::ReadSnapshot());
+  const double snapshot_us =
+      std::chrono::duration<double, std::micro>(Clock::now() - activation_start)
+          .count();
   service_.defer_render = true;
   constexpr int kSamples = 200;
   std::vector<double> with_context;
@@ -1216,11 +1340,30 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
     std::ranges::sort(samples);
     return samples[(samples.size() * 95 + 99) / 100 - 1];
   };
-  std::cout << "TSF Hanja first press " << first_press
+  std::cout << "TSF Hanja preloaded dictionary " << tables_us
+            << " us; preloaded models " << models_us
+            << " us; preloaded history " << snapshot_us
+            << " us; first press " << first_press
             << " us; warm p95 without context " << p95(without_context)
             << " us, with context " << p95(with_context)
-            << " us, context added " << p95(added) << " us across "
-            << kSamples << " paired presses\n";
+            << " us, context added " << p95(added) << " us across " << kSamples
+            << " paired presses\n";
+  EXPECT_LT(p95(with_context), 5000.0);
+}
+
+TEST_F(KoreanTsfTest, HanjaSnapshotDoesNotSignalProfileWatch) {
+  const std::wstring profile =
+      Utf8ToWide(SystemUtil::GetUserProfileDirectory());
+  const auto saved = hanja::History::Load();
+  ASSERT_TRUE(saved.Save({{"사기", "詐欺"}}));
+  const HANDLE watch = ::FindFirstChangeNotificationW(
+      profile.c_str(), FALSE,
+      FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+  ASSERT_NE(watch, INVALID_HANDLE_VALUE);
+  const auto close =
+      wil::scope_exit([&] { ::FindCloseChangeNotification(watch); });
+  EXPECT_EQ(hanja::History::ReadSnapshot().Preferred("사기"), "詐欺");
+  EXPECT_TRUE(TipTextService::IsKoreanConfigWatchCurrent(watch));
 }
 
 struct CpuTimes {
