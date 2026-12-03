@@ -1630,8 +1630,7 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
                                             ITfRange* input,
                                             KoreanReconversion* result) {
   auto state = GetKoreanState(service, context);
-  if (!state || !CanReconvertKorean(service, context, cookie, *state) ||
-      !AllowsHanjaAt(input, cookie)) {
+  if (!state || !CanReconvertKorean(service, context, cookie, *state)) {
     return S_FALSE;
   }
   const uint64_t focus = service->GetThreadContext()->GetFocusRevision();
@@ -1640,18 +1639,11 @@ HRESULT TipEditSessionImpl::ReconvertKorean(TipTextService* service,
   wil::com_ptr_nothrow<ITfRange> target;
   std::wstring original;
   BOOL empty = FALSE;
-  wil::com_ptr_nothrow<ITfRange> limit;
-  LONG shifted = 0;
-  LONG comparison = 0;
-  // Bound the property enumeration before inspecting an arbitrary host range.
-  if (FAILED(input->Clone(&limit)) ||
-      FAILED(limit->Collapse(cookie, TF_ANCHOR_START)) ||
-      FAILED(limit->ShiftEnd(cookie, kMaxHanjaUnits, &shifted, nullptr)) ||
-      FAILED(limit->CompareEnd(cookie, input, TF_ANCHOR_END, &comparison)) ||
-      comparison < 0 || FAILED(input->Clone(&target)) ||
+  if (FAILED(input->Clone(&target)) ||
       FAILED(target->IsEmpty(cookie, &empty)) ||
-      (empty &&
-       !ExtendToHanjaWordStart(target.get(), cookie, 0, AllowsHostHanjaAt)) ||
+      (empty && (!AllowsHostHanjaAt(target.get(), cookie) ||
+                 !ExtendToHanjaWordStart(target.get(), cookie, 0,
+                                         AllowsHostHanjaAt))) ||
       !ReadHanjaTarget(target.get(), cookie, &original, AllowsHostHanjaAt)) {
     return S_FALSE;
   }

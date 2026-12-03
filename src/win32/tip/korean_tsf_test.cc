@@ -1922,7 +1922,7 @@ TEST_F(KoreanTsfTest, HostReconversionRejectsProtectedAndSplitGraphemes) {
   store_->SetMixedScope(1);
   store_->text_reads.clear();
   expect_rejected();
-  EXPECT_TRUE(store_->text_reads.empty());
+  EXPECT_EQ(store_->text_reads, (std::vector<std::pair<LONG, LONG>>{}));
   store_->SetScope(IS_DEFAULT);
   store_->SetDocument(L"학교\u0301");
   expect_rejected();
