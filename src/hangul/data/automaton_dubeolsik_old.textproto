@@ -1,0 +1,37 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+
+id: "dubeolsik-old"
+name: "두벌식 옛한글"
+base: "sebeolsik-old"
+
+options {
+  move_final: true
+  non_choseong_combine: true
+  tense_by_double_stroke: false
+}
+
+# Keep the modern two-set switch for modern tense consonants. The old
+# repeated jamo rules inherited from sebeolsik-old work independently.
+combine { a: "Lㄱ" b: "Lㄱ" result: "Lㄲ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㄷ" b: "Lㄷ" result: "Lㄸ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅂ" b: "Lㅂ" result: "Lㅃ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅅ" b: "Lㅅ" result: "Lㅆ" group: TENSE_BY_DOUBLE_STROKE }
+combine { a: "Lㅈ" b: "Lㅈ" result: "Lㅉ" group: TENSE_BY_DOUBLE_STROKE }
+
+test { name: "modern final double stroke starts a new initial by default"
+       keymap: "dubeolsik-old"
+       keys: "r k r r ~"
+       expect: "–｜ᄀᅠ → –｜가 → –｜각 → 각｜ᄀᅠ → ᄀᅠ｜–" }
+test { name: "modern final double stroke combines with the switch on"
+       keymap: "dubeolsik-old"
+       options { tense_by_double_stroke: true }
+       keys: "r k r r ~"
+       expect: "–｜ᄀᅠ → –｜가 → –｜각 → –｜갂 → 갂｜–" }
+
+test { name: "shared ㆁ moves from final to initial"
+       keymap: "dubeolsik-old"
+       keys: "w h D k ~"
+       expect: "–｜ᄌᅠ → –｜조 → –｜조ᇰ → 조｜ᅌᅡ → ᅌᅡ｜–" }

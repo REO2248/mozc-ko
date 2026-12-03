@@ -58,7 +58,7 @@ combine { a: "Tㅂ" b: "Tㅅ" result: "Tㅄ" group: COMPOUND_FINAL_BY_STROKES }
 test { name: "390 order STRICT: medial after a final starts a syllable"
        keymap: "sebeolsik-390"
        keys: "m s f"
-       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → {Lㅎ,Tㄴ}｜ㅏ" }
+       expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → ᄒᅠᅟᅠᆫ｜ㅏ" }
 test { name: "390 FILL: L T V" keymap: "sebeolsik-390" options { order: FILL }
        keys: "m s f" expect: "–｜ㅎ → –｜{Lㅎ,Tㄴ} → –｜한" }
 test { name: "390 FILL: L V T" keymap: "sebeolsik-390" options { order: FILL }

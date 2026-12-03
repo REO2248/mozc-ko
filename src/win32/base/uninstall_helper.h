@@ -56,8 +56,7 @@ class UninstallHelper {
   // Please beware that this method touches HKCU hive especially when you
   // call this method from a custom action.
   static bool RestoreUserIMEEnvironmentMain();
-  // Snapshot the fallback before machine-wide unregister hides the old
-  // profile. User settings are written only in the MSI commit action.
+  // Snapshot and disable the enabled profile before machine-wide unregister.
   struct KoreanProfile {
     std::wstring fallback;
     bool enabled = false;
@@ -68,6 +67,8 @@ class UninstallHelper {
       std::span<const tagLAYOUTORTIPPROFILE> profiles);
   static bool FinishKoreanUninstall(std::wstring_view fallback);
   static bool RestoreKoreanUserProfile(bool was_default);
+  // Remove residual CTF and Windows language-list state at MSI commit.
+  static bool RemoveKoreanUserRegistration();
 
   template <typename SetDefault, typename Remove>
   static bool ApplyKoreanUserRemoval(bool change_default,

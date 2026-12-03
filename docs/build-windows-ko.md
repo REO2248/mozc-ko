@@ -24,8 +24,18 @@ Visual Studio Installer の「C++ によるデスクトップ開発」に加え�
 MSVC と同じバージョンの **C++ ATL for latest v143 build tools (x86 & x64)**
 (`Microsoft.VisualStudio.Component.VC.ATL`) を個別コンポーネントで有効にする。
 セットアップは選択中の MSVC の `atlmfc/include/atlbase.h` を確認する。
+Visual Studio Build Tools 2022 を使う場合も同じ ATL コンポーネントが必要。
 既定の x64 パッケージでは ARM64 向けの VS コンポーネントは不要。
 [Visual Studio Community のコンポーネント一覧](https://learn.microsoft.com/visualstudio/install/workload-component-id-vs-community?view=vs-2022)
+
+ATL 導入前に Bazel を実行していた場合は、導入後の最初のビルドで新しい
+output base を使う。既存の `local_config_cc` には ATL 導入前の `INCLUDE` と
+`LIB` が残り、`atlbase.h` が見つからないことがある。セットアップを再実行し、
+`src` から未使用のパスを指定してビルドする。
+
+```powershell
+bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\shared.bazelrc" "--output_base=$env:LOCALAPPDATA\mozc-ko\bazel-after-atl" build //:package --config release_build
+```
 
 ## 共有依存関係の初期化
 

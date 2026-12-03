@@ -30,7 +30,7 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 
 | `HKCU\Software\mozc-ko` の値名 | 値 |
 | --- | --- |
-| `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종 |
+| `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종、`3` 두벌식 옛한글、`4` 세벌식 최종 옛한글。[旧ハングルのキー表](old-hangul.md) |
 | `RightAltToggles` | `1` 有効、`0` 無効 |
 | `RightCtrlConverts` | `1` 右 Ctrl で漢字変換（既定）、`0` 無効 |
 
@@ -118,9 +118,25 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
 ## アンインストール
 
 1. `Win+Space` で別の入力方式に切り替え、mozc-ko を使ったアプリを閉じます。
-2. 韓国語の「言語のオプション」→「キーボード」から **mozc-ko** を削除します。
-3. 「設定」→「アプリ」→「インストールされているアプリ」で **mozc-ko** を
-   アンインストールします。Windows に求められた場合は再起動します。
+2. 「設定」→「アプリ」→「インストールされているアプリ」で **mozc-ko** を
+   アンインストールします。DLL を読み込んだアプリなどが残っていると、Windows が
+   再起動を求めることがあります。
    MSI を手元に置いている場合は `msiexec /x .\mozc-ko.msi` でも削除できます。
-4. 追加した配列や代替キーの個人設定が不要なら、
+3. 追加した配列や代替キーの個人設定が不要なら、
    `HKCU\Software\mozc-ko` の `KoreanLayout`、`RightAltToggles`、`RightCtrlConverts` を削除します。
+
+削除を実行した Windows ユーザーの入力方式から mozc-ko が外れ、既存の Microsoft
+IME などは引き続き使えます。管理者として別のユーザー資格情報で実行すると、その
+アカウントの設定が対象になります。マシン全体の TIP 登録は削除されます。他の
+ユーザーの言語リストに項目が残る場合は、そのユーザーでサインインし、韓国語の
+「言語のオプション」→「キーボード」で mozc-ko を削除してください。
+
+VM で確認するときは、Microsoft IME と mozc-ko の両方を韓国語に追加して
+mozc-ko を既定に設定します。mozc-ko でメモ帳に入力してからメモ帳を閉じ、
+同じユーザーで次を実行します。起動中の設定画面がある場合も試してください。
+
+```powershell
+.\tools\ko\test_uninstall.ps1 -MsiPath .\mozc-ko.msi
+```
+
+`Win+Space` で Microsoft IME を選択し、メモ帳にハングルを入力できることも確認します。

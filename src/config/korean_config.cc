@@ -19,7 +19,8 @@ namespace {
 std::optional<KoreanConfig::Layout> KoreanRegistryLayout(
     KoreanRegistryReader read) {
   const auto layout = read(L"KoreanLayout");
-  if (!layout || *layout > KoreanConfig::SEBEOLSIK_FINAL) {
+  if (!layout || *layout > KoreanConfig::Layout_MAX ||
+      !KoreanConfig::Layout_IsValid(static_cast<int>(*layout))) {
     return std::nullopt;
   }
   return static_cast<KoreanConfig::Layout>(*layout);
