@@ -7,14 +7,18 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
+#include "fcitx-config/configuration.h"
+#include "fcitx-config/iniparser.h"
 #include "fcitx-module/testfrontend/testfrontend_public.h"
+#include "fcitx-utils/dbus/objectvtable.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
 #include "fcitx/addonfactory.h"
@@ -38,15 +42,6 @@ void Require(bool condition, std::string_view description) {
   if (!condition) {
     throw std::runtime_error(std::string(description));
   }
-}
-
-void SetSettings(std::string_view text) {
-  const char* profile = std::getenv("MOZC_KO_PROFILE_DIR");
-  Require(profile, "missing isolated test profile");
-  const std::filesystem::path dir(profile);
-  std::ofstream file(dir / "korean-fcitx5.textproto");
-  file << text;
-  Require(file.good(), "could not write test settings");
 }
 
 // A display addon can accept an update while having no window for the
@@ -98,6 +93,27 @@ void Run(fcitx::Instance& instance, bool& draw) {
   instance.setCurrentInputMethod(ic, "mozc-ko", true);
   Require(instance.inputMethod(ic) == "mozc-ko",
           "the Korean input method did not activate");
+
+  auto* addon = instance.addonManager().addon("mozc-ko", true);
+  Require(addon && addon->getConfig(), "missing addon configuration");
+  const auto set_settings =
+      [&](std::initializer_list<std::pair<std::string, std::string>> values) {
+        fcitx::RawConfig raw;
+        for (const auto& [name, value] : values) {
+          raw.setValueByPath(name, value);
+        }
+        addon->setConfig(raw);
+      };
+  const auto setting = [&](const std::string& name) {
+    fcitx::RawConfig raw;
+    addon->getConfig()->save(raw);
+    auto value = raw.get(name);
+    Require(value != nullptr, "missing config option: " + name);
+    return value->value();
+  };
+  Require(setting("HanjaLearning") == "False" && setting("Typo") == "False" &&
+              setting("Learning") == "False",
+          "legacy settings or conservative defaults were not loaded");
 
   const auto send = [&](fcitx::KeySym sym, unsigned evdev = 0,
                         fcitx::KeyStates states = fcitx::KeyStates()) {
@@ -355,7 +371,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
   }
   std::cout << "PASS Password and Disable discard preedit on deactivation\n";
 
-  SetSettings("hanja_learning: true\n");
+  set_settings({{"HanjaLearning", "True"}});
   ic->reset();
   const auto history =
       std::filesystem::path(std::getenv("MOZC_KO_PROFILE_DIR")) /
@@ -385,7 +401,30 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(std::filesystem::exists(history), "confirmed edit was not learned");
   std::cout << "PASS learning waits for the client and expires on protection\n";
 
-  SetSettings("right_alt_toggles: false\ncompletion: false\n");
+  const auto* clear_config = addon->getSubConfig("clear-history");
+  Require(clear_config, "missing history clearing dialog");
+  fcitx::RawConfig clear;
+  clear_config->save(clear);
+  addon->setSubConfig("clear-history", clear);
+  Require(std::filesystem::exists(history),
+          "history was cleared without confirmation");
+  surrounding("가", 1, 1);
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == learned,
+          "learned Hanja should rank first before clearing");
+  auto old_hanja = ic->inputPanel().candidateList();
+  clear.setValueByPath("Confirmed", "True");
+  addon->setSubConfig("clear-history", clear);
+  Require(!std::filesystem::exists(history) && !ic->inputPanel().candidateList(),
+          "clear did not remove the history file and live Hanja candidates");
+  old_hanja->candidate(0).select(ic);
+  Require(!std::filesystem::exists(history),
+          "stale selection recreated the cleared history");
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(1) == learned,
+          "Hanja still ranks using the cleared history");
+  Require(send(FcitxKey_Escape, KEY_ESC), "cancel Hanja after clear");
+  std::cout << "PASS confirmed history clear removes learned ranking and offers\n";
+
+  set_settings({{"RightAltToggles", "False"}, {"Completion", "False"}});
   ic->reset();
   Require(!send(FcitxKey_Alt_R, KEY_RIGHTALT), "Right Alt setting ignored");
   ga();
@@ -412,16 +451,124 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(send(FcitxKey_Tab, KEY_TAB), "mode repair did not accept Tab");
   Require(send(FcitxKey_Hangul), "could not return to Korean mode");
   std::cout << "PASS direct-mode repair via surrounding text\n";
-  SetSettings("layout: SEBEOLSIK_390\ncompletion: false\n");
-  ic->reset();
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
+          "missing preedit before layout change");
+  expect_commit("ㄱ");
+  set_settings({{"Layout", "세벌식 390"}});
+  Require(preedit().empty(), "old composition did not finish at layout change");
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
   ic->reset();
-  SetSettings("completion: false\n");
-  std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
-
-  SetSettings("completion: false\nno_space_mode: true\n");
+  set_settings({{"Layout", "두벌식 옛한글"}});
+  Require(send(FcitxKey_K, KEY_K, fcitx::KeyState::Shift) && preedit() == "ᅟᆞ",
+          "old-Hangul Dubeolsik did not produce araea");
   ic->reset();
+  set_settings({{"Layout", "두벌식"},
+                {"CommitIsolatedJamo", "Conjoining jamo (with fillers)"}});
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
+          "commit-jamo setting altered preedit");
+  expect_commit("ᄀᅠ");
+  set_settings({{"BackspaceBySyllable", "On"}});
+  ga();
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) && preedit().empty(),
+          "live composition switch did not change Backspace");
+  std::cout << "PASS live layout and engine changes use the old commit policy\n";
+
+  set_settings({{"BackspaceBySyllable", "Layout default"},
+                {"CommitIsolatedJamo", "Same as while typing"},
+                {"Completion", "True"}});
+  surrounding("", 0, 0);
+  han();
+  Require(ic->inputPanel().candidateList() != nullptr,
+          "missing completion before live update");
+  set_settings({{"Completion", "False"}});
+  Require(!ic->inputPanel().candidateList() && preedit() == "한",
+          "disabling completion left a stale offer or cleared preedit");
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+              send(FcitxKey_s, KEY_S) && !ic->inputPanel().candidateList(),
+          "disabled completion returned in the existing session");
+  set_settings({{"Completion", "True"},
+                {"RightCtrlConverts", "False"},
+                {"Incognito", "True"}});
+  Require(!send(FcitxKey_Control_R, KEY_RIGHTCTRL) &&
+              !ic->inputPanel().candidateList() && preedit() == "한",
+          "disabled Right Ctrl touched the active composition");
+  Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+              send(FcitxKey_s, KEY_S) && !ic->inputPanel().candidateList(),
+          "incognito mode generated suggestions in the existing session");
+  Require(send(FcitxKey_Hangul_Hanja) && ic->inputPanel().candidateList(),
+          "incognito disabled explicit Hanja conversion");
+  ic->reset();
+  std::cout << "PASS live suggestion, privacy and Right Ctrl changes\n";
+
+  const std::pair<std::string, std::string> persisted[] = {
+      {"Layout", "세벌식 최종 옛한글"},
+      {"RightAltToggles", "True"},
+      {"RightCtrlConverts", "False"},
+      {"Order", "Fill empty positions (모아치기)"},
+      {"IsolatedJamo", "Conjoining jamo (with fillers)"},
+      {"CommitIsolatedJamo", "Compatibility jamo (ㄱ)"},
+      {"MoveFinal", "Off"},
+      {"TenseByDoubleStroke", "On"},
+      {"CompoundFinalByStrokes", "Off"},
+      {"CompoundVowelByStrokes", "Off"},
+      {"NonChoseongCombine", "On"},
+      {"LoneVowelTakesFinal", "On"},
+      {"BackspaceBySyllable", "Layout default"},
+      {"Completion", "False"},
+      {"NextWord", "False"},
+      {"Typo", "True"},
+      {"Number", "False"},
+      {"Date", "False"},
+      {"Emoji", "False"},
+      {"Repair", "False"},
+      {"Spacing", "False"},
+      {"Learning", "True"},
+      {"HanjaLearning", "False"},
+      {"HistoryPolicy", "Read existing Hanja history only"},
+      {"Incognito", "False"},
+  };
+  fcitx::RawConfig raw;
+  for (const auto& [name, value] : persisted) {
+    raw.setValueByPath(name, value);
+  }
+  addon->setConfig(raw);
+  const std::filesystem::path config_path =
+      std::filesystem::path(std::getenv("XDG_CONFIG_HOME")) /
+      "fcitx5/conf/mozc-ko.conf";
+  const auto backup = config_path.parent_path() / "mozc-ko-test-backup.conf";
+  std::filesystem::rename(config_path, backup);
+  addon->reloadConfig();
+  Require(setting("Layout") == "두벌식",
+          "missing INI did not fall back to the legacy config");
+  std::filesystem::rename(backup, config_path);
+  addon->reloadConfig();
+  for (const auto& [name, value] : persisted) {
+    Require(setting(name) == value, "saved setting did not round trip: " + name);
+  }
+  Require(send(FcitxKey_J, KEY_J, fcitx::KeyState::Shift) &&
+              preedit() == "ᅌᅠ",
+          "old-Hangul Sebeolsik or isolated-jamo setting ignored");
+  ic->reset();
+
+  std::filesystem::rename(config_path, backup);
+  std::filesystem::create_directory(config_path);
+  bool failed = false;
+  try {
+    set_settings({{"Layout", "두벌식"}});
+  } catch (const fcitx::dbus::MethodCallError&) {
+    failed = true;
+  }
+  Require(failed && setting("Layout") == "세벌식 최종 옛한글",
+          "failed save applied a setting");
+  std::filesystem::remove(config_path);
+  std::filesystem::rename(backup, config_path);
+  std::cout << "PASS Fcitx config round trip and failed-save isolation\n";
+
+  Require(fcitx::safeSaveAsIni(fcitx::RawConfig(), "conf/mozc-ko.conf"),
+          "could not restore test configuration defaults");
+  addon->reloadConfig();
+  set_settings({{"Completion", "False"}});
   ga();
   Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
           "no-space setting changed syllable composition");
@@ -431,8 +578,7 @@ void Run(fcitx::Instance& instance, bool& draw) {
   expect_commit("가 ");
   Require(send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
           "Linux did not use the standard Space path");
-  std::cout
-      << "PASS Linux keeps ordinary composition with no-space configured\n";
+  std::cout << "PASS Linux keeps ordinary composition after resetting settings\n";
 
   ga();
   expect_commit("가");

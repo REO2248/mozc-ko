@@ -53,33 +53,18 @@ Fcitx fork のエンジンとファクトリに LGPL 表記があるため、こ
 - 漢字キーまたは右 Ctrl で読みを変換する。Fcitx5 の候補一覧で矢印、`PageUp`、`PageDown`、数字、クリックが使える。`Enter` で確定し、`Esc` で候補を閉じる。「가」の変換を、未確定の状態と確定後の選択範囲の両方で確認できる。
 - 韓国語の補完は `Tab` で採用できる。英数モードで誤って入力した `gksrmf` を直すときは、その語の末尾で `Ctrl+Shift+F12` を押し、候補の「한글」を選ぶ。
 
-設定ファイルは `${XDG_CONFIG_HOME:-$HOME/.config}/mozc/korean-fcitx5.textproto`。既存の `$HOME/.mozc` ディレクトリがある場合はそちらを使う。別のプロファイルを使う場合は、プロファイル用ディレクトリの絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。形式は [`KoreanConfig`](../src/protocol/config.proto) の protobuf テキスト形式。サンプルの値に変えたい項目だけ記載し、保存後に別の入力メソッドへ切り替えてから **Mozc Korean** に戻す。
+`fcitx5-configtool` の **アドオン → Mozc Korean → 設定** で変更できる。配列は 두벌식、세벌식 390、세벌식 최종 と 옛한글 用の 2 配列。字母順、単独字母の表示・確定形式、合成の各スイッチを調整できる。右 Alt と右 Ctrl の代替キーを個別に無効化しても、専用の 한/영 と 한자 キーは使える。誤打訂正と候補学習は既定でオフ。漢字の選択学習は独立した設定で、既定でオン。
 
-```textproto
-layout: SEBEOLSIK_390
-right_alt_toggles: false
-right_ctrl_converts: true
-engine_options {
-  tense_by_double_stroke: true
-}
-completion: true
-next_word: true
-typo: false
-number: true
-date: true
-emoji: true
-repair: true
-spacing: true
-learning: false
-hanja_learning: true
-```
+適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。
 
-配列は `DUBEOLSIK`、`SEBEOLSIK_390`、`SEBEOLSIK_FINAL`。設定を省略するとプロトコルの既定値を使う。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。漢字履歴の `hanja_learning` と候補学習の `learning` は独立している。候補学習のメモリ内履歴を消すには `clear_history_token` を別の文字列に変えるか、韓国語サーバーを再起動する。
+履歴ポリシーの **Read existing Hanja history only** は既存の漢字順位を読み取り、学習と提案を停止する。**Disable suggestions and history** または **Incognito mode** では提案と漢字履歴を使わず、漢字キーによる辞書変換は使える。学習した候補と漢字の選択を削除するには、韓国語サーバーが動いている状態で **Clear Korean history** の設定を開き、確認項目をオンにして確定する。
+
+Fcitx5 は設定を `${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/mozc-ko.conf` に保存する。このファイルがない場合は、Mozc プロファイルの `korean-fcitx5.textproto` から対応する項目を読み込む。最初の適用で Fcitx5 の設定に移行する。Mozc プロファイルには `${XDG_CONFIG_HOME:-$HOME/.config}/mozc`、または既存の `$HOME/.mozc` を使う。別のプロファイルを使う場合は、その絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。
 
 ## フロントエンドごとの確認点
 
-Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `KeyboardEvent.code` に変換する。キーボード配列に左右されず、同じ物理位置が同じ韓国語キーになる。キーコードを送らないフロントエンドでは、ASCII キーシンボルから US 配列の位置を補う。AltGr が必要な配列では `right_alt_toggles: false` を指定できる。
+Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `KeyboardEvent.code` に変換する。キーボード配列に左右されず、同じ物理位置が同じ韓国語キーになる。キーコードを送らないフロントエンドでは、ASCII キーシンボルから US 配列の位置を補う。AltGr が必要な配列では右 Alt による韓英切り替えを無効にできる。
 
 確定済みテキストの漢字変換、数字・日付の書き換え、入力モード修復には、フロントエンドの周辺テキスト取得と削除機能が必要になる。アドオンは ICU で対象の両端が書記素境界かを調べ、Fcitx5 の削除単位である Unicode コードポイントに換算する。候補の選択には表示した世代と同じ本文・キャレット・選択が必要になる。文字の確定や数字入力で本文が変わる候補はクライアントの更新を待ち、学習も更新後の本文を確認できた場合に行う。サーバーが 5 ms の IPC 期限内に応答しなければ、そのキーをアプリに渡す。Space と Tab では、先に画面の未確定文字をそのまま確定する。候補が選べないときの Tab も、未確定文字を確定してからアプリに渡す。未確定文字だけの変換や補完は周辺テキストがなくても使える。パスワードや機密入力として通知された入力欄では候補と未確定を即時に取り下げ、直接入力にする。Fcitx5 が URL、メール、電話、数字用と通知した欄も直接入力にする。用途を通知しないフロントエンドでは通常の欄として扱う。
 
-Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。Windows の設定画面、レジストリのユーザー定義連結語、JIS 用の誤字距離設定に対応する Linux UI と設定は今後の作業。
+Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。ユーザー定義連結語と JIS 用の誤字距離設定は今後の作業。

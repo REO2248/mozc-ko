@@ -75,7 +75,7 @@ if ! grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" ||
   exit 1
 fi
 echo 'PASS server starts with a fresh profile and missing parents'
-echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+printf 'hanja_learning: false\nno_space_mode: true\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
 if timeout 20 "$temp/headless_test" -D --disable all \
   --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1; then
