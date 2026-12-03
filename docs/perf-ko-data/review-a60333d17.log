@@ -1,0 +1,248 @@
+KoreanTipPerf.ActivateUnregisteredTip run 1/2
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=13.9805 peak_working_set_mib=13.9805 private_commit_mib=2.37109 affinity=3 priority=16384
+TIP activate_ms=88.6434 load_create_activate_ms=357.437
+TIP host after activation working_set_mib=17.1602 peak_working_set_mib=17.1641 private_commit_mib=3.27734 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (433 ms)
+[----------] 1 test from KoreanTipPerf (433 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (435 ms total)
+[  PASSED  ] 1 test.
+KoreanTipPerf.ActivateUnregisteredTip run 2/2
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=13.9844 peak_working_set_mib=13.9844 private_commit_mib=2.37109 affinity=3 priority=16384
+TIP activate_ms=61.3765 load_create_activate_ms=81.3919
+TIP host after activation working_set_mib=17.207 peak_working_set_mib=17.207 private_commit_mib=3.31641 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (158 ms)
+[----------] 1 test from KoreanTipPerf (158 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (159 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 1/2
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=75 build_workers_start=4 fixture_setup_ms=448.502
+TSF host before first key working_set_mib=21.8867 peak_working_set_mib=24.5508 private_commit_mib=4.03516 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=4.5124
+TSF host after first word working_set_mib=61.1406 peak_working_set_mib=61.1406 private_commit_mib=77.332 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0113
+TSF first key ms enabled=1.2111 enabled_through_read=3.1371 disabled_second_pass=0.0516
+TSF sync added ms, n=1050 p50=0.0146 p95=0.9874 p99=3.4237
+TSF refused sync then async added ms, n=150 p50=0.002 p95=1.3876 p99=3.9645
+TSF sync through deferred read added ms, n=1050 p50=0.0886 p95=1.3285 p99=3.6838
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0575 p95=1.7549 p99=4.1269
+TSF sync enabled ms, n=1050 p50=0.0493 p95=1.0854 p99=3.4413
+TSF machine warm_cpu_busy_pct=94.5165 build_workers_end=6
+TSF deferred read ms, n=1180 p95=0.3686 p99=1.4858
+TSF injected lock wait ms, n=260 p95=0.4704 p99=1.1556
+TSF draw-to-receipt ms, first=3250.62 warm n=71 p95=52.989 p99=65.8434
+[       OK ] KoreanTsfTest.ReportsAddedComAndRendererLatency (7146 ms)
+[----------] 1 test from KoreanTsfTest (7146 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (7146 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 2/2
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=75 build_workers_start=6 fixture_setup_ms=499.608
+TSF host before first key working_set_mib=21.9141 peak_working_set_mib=24.5977 private_commit_mib=4.06641 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=3.5662
+TSF host after first word working_set_mib=61.3945 peak_working_set_mib=61.3945 private_commit_mib=77.1797 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0124
+TSF first key ms enabled=0.4945 enabled_through_read=0.6395 disabled_second_pass=0.4239
+TSF sync added ms, n=1050 p50=0.0139 p95=0.4774 p99=1.8125
+TSF refused sync then async added ms, n=150 p50=-0.0009 p95=1.7344 p99=4.4623
+TSF sync through deferred read added ms, n=1050 p50=0.0844 p95=0.7952 p99=2.2575
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0332 p95=1.802 p99=4.5518
+TSF sync enabled ms, n=1050 p50=0.0444 p95=0.5777 p99=1.8695
+TSF machine warm_cpu_busy_pct=97.2487 build_workers_end=6
+TSF deferred read ms, n=1180 p95=0.2711 p99=0.9139
+TSF injected lock wait ms, n=260 p95=0.4091 p99=1.2255
+TSF draw-to-receipt ms, first=2320.69 warm n=71 p95=53.0962 p99=75.2935
+[       OK ] KoreanTsfTest.ReportsAddedComAndRendererLatency (6081 ms)
+[----------] 1 test from KoreanTsfTest (6081 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (6081 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 1/2
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=21.5859 peak_working_set_mib=21.5859 private_commit_mib=3.73047 affinity=3 priority=16384
+Hanja cold_key_ms=234.478
+TSF host after first Hanja working_set_mib=30.9375 peak_working_set_mib=30.9375 private_commit_mib=4.76562 affinity=3 priority=16384
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (855 ms)
+[----------] 1 test from KoreanTsfTest (856 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (856 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 2/2
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=21.6055 peak_working_set_mib=21.6172 private_commit_mib=3.72656 affinity=3 priority=16384
+Hanja cold_key_ms=49.791
+TSF host after first Hanja working_set_mib=30.9727 peak_working_set_mib=30.9727 private_commit_mib=4.77734 affinity=3 priority=16384
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (555 ms)
+[----------] 1 test from KoreanTsfTest (555 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (555 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 1/2
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 50188.7 us; preloaded models 33779.3 us; preloaded history 17717.3 us; first press 3455.5 us across 200 paired presses
+Hanja warm without_context us p50=203.7 p95=2920.4 p99=5028.1
+Hanja warm with_context us p50=190.6 p95=3291.6 p99=9728.3
+Hanja warm added us p50=2 p95=1761 p99=5734.2
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (1118 ms)
+[----------] 1 test from KoreanTsfTest (1118 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1119 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 2/2
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 41342.3 us; preloaded models 16083.3 us; preloaded history 11292.7 us; first press 2149.3 us across 200 paired presses
+Hanja warm without_context us p50=47.2 p95=315.7 p99=812.2
+Hanja warm with_context us p50=48.1 p95=369.4 p99=1181.2
+Hanja warm added us p50=0.9 p95=305.5 p99=1074.5
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (680 ms)
+[----------] 1 test from KoreanTsfTest (680 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (680 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 1/2
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer at first window working_set_mib=17.5469 peak_working_set_mib=17.5469 private_commit_mib=3.72656 affinity=3 priority=16384
+renderer first_window_from_first_key_ms=766.45 from_space_ms=710.857
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (4204 ms)
+[----------] 1 test from KoreanTsfTest (4204 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (4204 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 2/2
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer at first window working_set_mib=17.5508 peak_working_set_mib=17.5508 private_commit_mib=3.71875 affinity=3 priority=16384
+renderer first_window_from_first_key_ms=595.054 from_space_ms=553.386
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (4909 ms)
+[----------] 1 test from KoreanTsfTest (4909 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (4909 ms total)
+[  PASSED  ] 1 test.
+KoreanModelsPerf.FirstUse run 1/2 owned=1
+Note: Google Test filter = KoreanModelsPerf.FirstUse
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanModelsPerf
+[ RUN      ] KoreanModelsPerf.FirstUse
+host before models working_set_mib=11.2812 peak_working_set_mib=11.2812 private_commit_mib=2.14453 affinity=3 priority=16384
+predictor bytes=119007 owned=1 first_load_ms=0.425
+host after predictor working_set_mib=11.5977 peak_working_set_mib=11.5977 private_commit_mib=2.26172 affinity=3 priority=16384
+spacing first_use_ms=0.3193
+morph bytes=93613 first_load_ms=2.1854
+[       OK ] KoreanModelsPerf.FirstUse (45 ms)
+[----------] 1 test from KoreanModelsPerf (45 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (46 ms total)
+[  PASSED  ] 1 test.
+KoreanModelsPerf.FirstUse run 1/2 owned=0
+Note: Google Test filter = KoreanModelsPerf.FirstUse
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanModelsPerf
+[ RUN      ] KoreanModelsPerf.FirstUse
+host before models working_set_mib=11.2852 peak_working_set_mib=11.2852 private_commit_mib=2.14453 affinity=3 priority=16384
+predictor bytes=119007 owned=0 first_load_ms=0.497
+host after predictor working_set_mib=11.4844 peak_working_set_mib=11.4844 private_commit_mib=2.14453 affinity=3 priority=16384
+spacing first_use_ms=0.8371
+morph bytes=93613 first_load_ms=1.8666
+[       OK ] KoreanModelsPerf.FirstUse (32 ms)
+[----------] 1 test from KoreanModelsPerf (32 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (32 ms total)
+[  PASSED  ] 1 test.
+KoreanModelsPerf.FirstUse run 2/2 owned=0
+Note: Google Test filter = KoreanModelsPerf.FirstUse
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanModelsPerf
+[ RUN      ] KoreanModelsPerf.FirstUse
+host before models working_set_mib=11.2852 peak_working_set_mib=11.2852 private_commit_mib=2.14844 affinity=3 priority=16384
+predictor bytes=119007 owned=0 first_load_ms=0.2746
+host after predictor working_set_mib=11.4844 peak_working_set_mib=11.4844 private_commit_mib=2.14844 affinity=3 priority=16384
+spacing first_use_ms=0.3112
+morph bytes=93613 first_load_ms=1.1406
+[       OK ] KoreanModelsPerf.FirstUse (83 ms)
+[----------] 1 test from KoreanModelsPerf (83 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (83 ms total)
+[  PASSED  ] 1 test.
+KoreanModelsPerf.FirstUse run 2/2 owned=1
+Note: Google Test filter = KoreanModelsPerf.FirstUse
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanModelsPerf
+[ RUN      ] KoreanModelsPerf.FirstUse
+host before models working_set_mib=11.2852 peak_working_set_mib=11.2852 private_commit_mib=2.14844 affinity=3 priority=16384
+predictor bytes=119007 owned=1 first_load_ms=0.5602
+host after predictor working_set_mib=11.6016 peak_working_set_mib=11.6016 private_commit_mib=2.26562 affinity=3 priority=16384
+spacing first_use_ms=0.4017
+morph bytes=93613 first_load_ms=0.9583
+[       OK ] KoreanModelsPerf.FirstUse (26 ms)
+[----------] 1 test from KoreanModelsPerf (26 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (26 ms total)
+[  PASSED  ] 1 test.
+
+Process           : server (idle)
+WorkingSetMiB     : 8.69
+PeakWorkingSetMiB : 8.69
+PrivateCommitMiB  : 1.79
+
