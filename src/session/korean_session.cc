@@ -66,6 +66,7 @@ void KoreanSession::SetInputMethod(KoreanLayout layout,
 }
 
 void KoreanSession::EnableSuggestions(KoreanSuggestionOptions options) {
+  user_dictionary_ = options.user_dictionary;
   model_.reset();
   if (options.completion || options.next_word || options.typo ||
       options.number || options.date || options.emoji || options.repair ||
@@ -252,6 +253,8 @@ void KoreanSession::ResetSuggestionContext() {
   word_prefix_.clear();
   previous_word_.clear();
   accepted_word_.clear();
+  accepted_user_word_ = false;
+  previous_user_word_ = false;
   strokes_.clear();
   truncated_word_ = false;
   truncated_strokes_ = false;
@@ -321,13 +324,16 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
   const auto& row = (*suggestions.rows)[index];
   Output output{{.commit = row.text}};
   output.suggestion_original = suggestions.original;
-  if (model_->options().learning && !suggestions.host) {
+  if (model_->options().learning && !suggestions.host &&
+      !row.from_user_dictionary && !previous_user_word_) {
     output.suggestion_learning = KoreanSuggestionModel::Learning{
         previous_word_, row.text, row.completion,
         KoreanSuggestionModel::HistoryGeneration()};
   }
+  const bool from_user_dictionary = row.from_user_dictionary;
   Reset();
   accepted_word_ = output.commit;
+  accepted_user_word_ = from_user_dictionary;
   return output;
 }
 
@@ -346,19 +352,21 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
       word = word_prefix_;
       word += suffix;
     }
-    if (model_->options().learning && !word.empty() &&
+    if (model_->options().learning && !previous_user_word_ && !word.empty() &&
         !previous_word_.empty()) {
       output.suggestion_learning = KoreanSuggestionModel::Learning{
           .previous = previous_word_,
           .word = word,
           .history_generation = KoreanSuggestionModel::HistoryGeneration()};
     }
+    const bool user_word = word.empty() && accepted_user_word_;
     if (word.empty()) {
       word = accepted_word_;
     }
     ResetSuggestionContext();
     if (key.kind == Kind::kSpace) {
       previous_word_ = word;
+      previous_user_word_ = user_word;
       output.suggestion_query = Query::kAfterSpace;
     }
     return;
@@ -369,6 +377,7 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     return;
   }
   accepted_word_.clear();
+  accepted_user_word_ = false;
   if (word_prefix_.size() + output.commit.size() + output.preedit.size() >
       kMaxWordBytes) {
     truncated_word_ = true;

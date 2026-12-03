@@ -34,13 +34,19 @@
 #include <string>
 #include <vector>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "base/file_util.h"
+#include "base/vlog.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "dictionary/user_dictionary_util.h"
 #include "protocol/user_dictionary_storage.pb.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
+#include "testing/mozctest.h"
 
 namespace mozc {
 namespace user_dictionary {
@@ -78,6 +84,192 @@ class TestInputIterator : public InputIteratorInterface {
 };
 
 }  // namespace
+
+TEST(UserDictionaryImporter, KoreanNalgaesetCompactAndGrouped) {
+  StringTextLineIterator iter(
+      "한\t韓漢𠮷\r\n"
+      "학교\r\n"
+      "\t學校\t한자\r\n"
+      "\t배움터");
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(NALGAESET, &iter, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 5);
+  EXPECT_EQ(dictionary.entries(0).value(), "韓");
+  EXPECT_EQ(dictionary.entries(1).value(), "漢");
+  EXPECT_EQ(dictionary.entries(2).value(), "𠮷");
+  EXPECT_EQ(dictionary.entries(3).key(), "학교");
+  EXPECT_EQ(dictionary.entries(3).value(), "學校");
+  EXPECT_EQ(dictionary.entries(3).comment(), "한자");
+  EXPECT_EQ(dictionary.entries(4).value(), "배움터");
+}
+
+TEST(UserDictionaryImporter, KoreanTsvNormalizesAndRejectsInvalidEntries) {
+  EXPECT_EQ(GuessEncodingType("학교\t학교\n"), UTF8);
+  StringTextLineIterator iter(
+      "학교\t學校\tNNP\t뜻\n"
+      "학교\t學校\tNNP\t뜻\n"
+      "학교 축제\t학교 祝祭\n"
+      "がっこう\tSchool\tNNG\n"
+      "학교\t school \tNOT_A_POS\n"
+      "학교\tbad\x01\tNNG");
+  UserDictionary dictionary;
+  EXPECT_EQ(
+      ImportFromTextLineIterator(KOREAN_TSV, &iter, &dictionary).raw_code(),
+      ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  ASSERT_EQ(dictionary.entries_size(), 2);
+  EXPECT_EQ(dictionary.entries(0).key(), "학교");
+  EXPECT_EQ(dictionary.entries(0).korean_pos(), "NNP");
+  EXPECT_EQ(dictionary.entries(1).value(), "학교 祝祭");
+  EXPECT_EQ(dictionary.entries(1).korean_pos(), "NNG");
+}
+
+TEST(UserDictionaryImporter, RejectsOversizedAndExtraColumnsBeforeApplying) {
+  const std::string input = "학교\t學校\tNNG\t뜻\textra\n" +
+                            std::string(40000, 'x') + "\n학교\t배움터\tNNG";
+  StringTextLineIterator iter(input);
+  UserDictionary dictionary;
+  ImportSummary summary;
+  EXPECT_EQ(
+      ImportFromTextLineIterator(IME_AUTO_DETECT, &iter, &dictionary, &summary)
+          .raw_code(),
+      ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  EXPECT_EQ(summary.invalid_rows, 2);
+  EXPECT_EQ(summary.first_invalid_line, 1);
+  ASSERT_EQ(dictionary.entries_size(), 1);
+  EXPECT_EQ(dictionary.entries(0).value(), "배움터");
+
+  const std::string compact = "한\t" + std::string(4097, 'a');
+  StringTextLineIterator nalgaeset(compact);
+  EXPECT_EQ(
+      ImportFromTextLineIterator(NALGAESET, &nalgaeset, &dictionary).raw_code(),
+      ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  EXPECT_EQ(dictionary.entries_size(), 1);
+}
+
+TEST(UserDictionaryImporter, ReadsUnicodeFilesAndRejectsBrokenInput) {
+  const auto file = testing::MakeTempFileOrDie();
+  const auto verify = [&](std::string_view bytes, EncodingType encoding,
+                          EncodingType detected) {
+    ASSERT_OK(FileUtil::SetContents(file.path(), bytes));
+    ASSERT_OK_AND_ASSIGN(auto decoded, ReadDictionaryTextFile(
+                                           file.path(), KOREAN_TSV, encoding));
+    EXPECT_EQ(decoded.encoding, detected);
+    StringTextLineIterator iter(decoded.text);
+    UserDictionary dictionary;
+    ASSERT_OK(ImportFromTextLineIterator(KOREAN_TSV, &iter, &dictionary));
+    ASSERT_EQ(dictionary.entries_size(), 1);
+    EXPECT_EQ(dictionary.entries(0).key(), "학교");
+    EXPECT_EQ(dictionary.entries(0).value(), "𠮷");
+  };
+  verify("\xef\xbb\xbf학교\t𠮷", ENCODING_AUTO_DETECT, UTF8);
+  const auto as_utf16 = [](bool big_endian) {
+    std::string result;
+    for (const char16_t unit : std::u16string_view(u"\ufeff학교\t𠮷")) {
+      result.push_back(static_cast<char>(big_endian ? unit >> 8 : unit & 0xff));
+      result.push_back(static_cast<char>(big_endian ? unit & 0xff : unit >> 8));
+    }
+    return result;
+  };
+  verify(as_utf16(false), ENCODING_AUTO_DETECT, UTF16);
+  verify(as_utf16(true), ENCODING_AUTO_DETECT, UTF16_BE);
+  verify(as_utf16(false).substr(2), UTF16, UTF16);
+  verify(as_utf16(true).substr(2), UTF16_BE, UTF16_BE);
+
+  for (const std::string bytes :
+       {std::string("\xff\xfe\x01", 3), std::string("\xff\xfe\x00\xd8", 4)}) {
+    ASSERT_OK(FileUtil::SetContents(file.path(), bytes));
+    EXPECT_TRUE(absl::IsInvalidArgument(
+        ReadDictionaryTextFile(file.path(), KOREAN_TSV, ENCODING_AUTO_DETECT)
+            .status()));
+  }
+  ASSERT_OK(FileUtil::SetContents(
+      file.path(), std::string(kMaxDictionaryLineBytes + 1, 'x')));
+  EXPECT_TRUE(absl::IsResourceExhausted(
+      ReadDictionaryTextFile(file.path(), KOREAN_TSV, UTF8).status()));
+  ASSERT_OK(FileUtil::SetContents(
+      file.path(), std::string(kMaxDictionaryTextBytes + 1, 'x')));
+  EXPECT_TRUE(absl::IsResourceExhausted(
+      ReadDictionaryTextFile(file.path(), KOREAN_TSV, UTF8).status()));
+}
+
+#ifdef _WIN32
+TEST(UserDictionaryImporter, KoreanFilesDetectAndSelectCp949) {
+  const auto file = testing::MakeTempFileOrDie();
+  ASSERT_OK(
+      FileUtil::SetContents(file.path(), "\xc7\xd0\xb1\xb3\t\xc7\xd0\xb1\xb3"));
+  for (const auto encoding : {ENCODING_AUTO_DETECT, CP949}) {
+    ASSERT_OK_AND_ASSIGN(auto decoded, ReadDictionaryTextFile(
+                                           file.path(), KOREAN_TSV, encoding));
+    EXPECT_EQ(decoded.encoding, CP949);
+    EXPECT_EQ(decoded.text, "학교\t학교");
+  }
+  ASSERT_OK(FileUtil::SetContents(
+      file.path(), "# \xc1\xd6\xbc\xae\n\xc7\xd0\xb1\xb3\t\xc7\xd0\xb1\xb3"));
+  ASSERT_OK_AND_ASSIGN(
+      const auto korean,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, ENCODING_AUTO_DETECT,
+                             LegacyEncodingDefault::kKorean));
+  EXPECT_EQ(korean.encoding, CP949);
+  EXPECT_EQ(korean.text, "# 주석\n학교\t학교");
+  StringTextLineIterator lines(korean.text);
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(IME_AUTO_DETECT, &lines, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 1);
+  EXPECT_EQ(dictionary.entries(0).key(), "학교");
+  ASSERT_OK(FileUtil::SetContents(file.path(), "\xc7"));
+  EXPECT_TRUE(absl::IsInvalidArgument(
+      ReadDictionaryTextFile(file.path(), KOREAN_TSV, CP949).status()));
+}
+
+TEST(UserDictionaryImporter, JapaneseModeUsesShiftJisForAmbiguousLegacyText) {
+  const auto file = testing::MakeTempFileOrDie();
+  ASSERT_OK(FileUtil::SetContents(file.path(),
+                                  "\x82\xaa\x82\xc1\x82\xb1\x82\xa4\t"
+                                  "\x8a\x77\x8d\x5a\t\x96\xbc\x8e\x8c"));
+  ASSERT_OK_AND_ASSIGN(
+      const auto japanese,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, ENCODING_AUTO_DETECT,
+                             LegacyEncodingDefault::kJapanese));
+  EXPECT_EQ(japanese.encoding, SHIFT_JIS);
+  EXPECT_EQ(japanese.text, "がっこう\t学校\t名詞");
+  ASSERT_OK_AND_ASSIGN(
+      const auto explicit_choice,
+      ReadDictionaryTextFile(file.path(), IME_AUTO_DETECT, SHIFT_JIS,
+                             LegacyEncodingDefault::kKorean));
+  EXPECT_EQ(explicit_choice.text, japanese.text);
+  StringTextLineIterator lines(japanese.text);
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(IME_AUTO_DETECT, &lines, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 1);
+  EXPECT_EQ(dictionary.entries(0).value(), "学校");
+}
+#endif
+
+TEST(UserDictionaryImporter, DoesNotLogEntryTextAtVerboseLevel) {
+  class Sink : public absl::LogSink {
+   public:
+    void Send(const absl::LogEntry& entry) override {
+      messages.emplace_back(entry.text_message());
+    }
+    std::vector<std::string> messages;
+  } sink;
+  const int verbosity = internal::GetVLogLevel();
+  internal::SetConfigVLogLevel(2);
+  absl::AddLogSink(&sink);
+  StringTextLineIterator iter(
+      "학교\tPRIVATE_VALID_SURFACE\tNNG\tPRIVATE_COMMENT\n"
+      "학교\tPRIVATE_INVALID_SURFACE\tPRIVATE_BAD_TAG");
+  UserDictionary dictionary;
+  const auto status = ImportFromTextLineIterator(MOZC, &iter, &dictionary);
+  absl::RemoveLogSink(&sink);
+  internal::SetConfigVLogLevel(verbosity);
+  EXPECT_EQ(status.raw_code(), ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  EXPECT_EQ(dictionary.entries_size(), 1);
+  for (const auto& message : sink.messages) {
+    EXPECT_EQ(message.find("PRIVATE_"), std::string::npos);
+    EXPECT_EQ(message.find("학교"), std::string::npos);
+  }
+}
 
 TEST(UserDictionaryImporter, ImportFromNormalTextTest) {
   constexpr absl::string_view kInput =

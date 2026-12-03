@@ -805,14 +805,7 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
   void ShiftKey(UINT vk, UINT scan) {
-    std::array<BYTE, 256> keyboard;
-    ASSERT_TRUE(::GetKeyboardState(keyboard.data()));
-    auto shifted = keyboard;
-    shifted[VK_SHIFT] |= 0x80;
-    ASSERT_TRUE(::SetKeyboardState(shifted.data()));
-    const auto restore =
-        wil::scope_exit([&] { ::SetKeyboardState(keyboard.data()); });
-    Key(vk, scan);
+    Key(vk, scan, /*pump=*/true, /*shift=*/true);
   }
   std::pair<bool, bool> Shortcut(UINT vk, std::initializer_list<UINT> mods,
                                  bool repeat = false) {

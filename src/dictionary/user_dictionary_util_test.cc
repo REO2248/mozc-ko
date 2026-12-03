@@ -42,6 +42,34 @@ namespace mozc {
 namespace user_dictionary {
 namespace {
 
+TEST(UserDictionaryUtilTest, EditingRetainsMetadataAndMigratesLegacyHangul) {
+  UserDictionary::Entry japanese;
+  japanese.set_key("とうきょう");
+  japanese.set_value("東京");
+  japanese.set_pos(UserDictionary::PLACE_NAME);
+  japanese.set_locale("ja");
+  const std::string unknown = "\xa0\x06\x01";
+  ASSERT_TRUE(japanese.ParseFromString(japanese.SerializeAsString() + unknown));
+  ApplyEntryEdit(japanese, "とうきょう", "東京", "地名", "",
+                 UserDictionary::PLACE_NAME);
+  EXPECT_EQ(japanese.locale(), "ja");
+  EXPECT_EQ(japanese.comment(), "地名");
+  EXPECT_TRUE(japanese.SerializeAsString().ends_with(unknown));
+
+  UserDictionary::Entry legacy;
+  legacy.set_key("학교");
+  legacy.set_value("學校");
+  legacy.set_pos(UserDictionary::NOUN);
+  ApplyEntryEdit(legacy, legacy.key(), legacy.value(), "설명", "NNG",
+                 UserDictionary::NO_POS);
+  EXPECT_EQ(legacy.key(), "학교");
+  EXPECT_EQ(legacy.korean_pos(), "NNG");
+  EXPECT_FALSE(legacy.has_pos());
+  EXPECT_OK(ValidateEntry(legacy));
+  legacy.set_value("학\u202e교");
+  EXPECT_FALSE(ValidateEntry(legacy).ok());
+}
+
 using ::mozc::user_dictionary::UserDictionary;
 
 TEST(UserDictionaryUtilTest, TestIsValidReading) {

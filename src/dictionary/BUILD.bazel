@@ -319,6 +319,7 @@ mozc_cc_library(
         "//gui/base:__pkg__",
         "//gui/dictionary_tool:__pkg__",
         "//gui/word_register_dialog:__pkg__",
+        "//session:__pkg__",
     ],
     deps = [
         "//base:config_file_stream",
@@ -326,6 +327,8 @@ mozc_cc_library(
         "//base:vlog",
         "//base/strings:japanese",
         "//base/strings:unicode",
+        "//hangul:jamo",
+        "//ko_morph:pos_tags",
         "//protocol:user_dictionary_storage_cc_proto",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/status",

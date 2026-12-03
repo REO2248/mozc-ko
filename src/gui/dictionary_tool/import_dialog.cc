@@ -39,6 +39,50 @@
 namespace mozc {
 namespace gui {
 
+QString DictionaryImportFormatName(user_dictionary::IMEType format) {
+  using namespace user_dictionary;
+  switch (format) {
+    case MOZC:
+      return QObject::tr("Mozc / TSV");
+    case KOREAN_TSV:
+      return QObject::tr("Korean TSV");
+    case KOREAN_TWO_COLUMN:
+      return QObject::tr("Two-column exchange text");
+    case NALGAESET:
+      return QObject::tr("날개셋 (modern Hangul readings)");
+    case MSIME:
+      return QObject::tr("Microsoft Japanese IME");
+    case ATOK:
+      return QObject::tr("ATOK");
+    case KOTOERI:
+      return QObject::tr("Kotoeri");
+    case GBOARD_V1:
+      return QObject::tr("Gboard");
+    case IME_AUTO_DETECT:
+      return QObject::tr("Auto detection");
+    default:
+      return QObject::tr("Unknown format");
+  }
+}
+
+QString DictionaryImportEncodingName(user_dictionary::EncodingType encoding) {
+  using namespace user_dictionary;
+  switch (encoding) {
+    case UTF8:
+      return QStringLiteral("UTF-8");
+    case UTF16:
+      return QStringLiteral("UTF-16LE");
+    case UTF16_BE:
+      return QStringLiteral("UTF-16BE");
+    case CP949:
+      return QStringLiteral("CP949");
+    case SHIFT_JIS:
+      return QStringLiteral("Shift JIS");
+    default:
+      return QObject::tr("Auto detection");
+  }
+}
+
 ImportDialog::ImportDialog(QWidget* parent)
     : QDialog(parent,
               // To disable context help on Windows.
@@ -50,33 +94,24 @@ ImportDialog::ImportDialog(QWidget* parent)
   }
 
   // Initialize combo boxes for lists of IMEs and character encodings.
-  ime_combobox_->addItem(tr("Auto detection"),
-                         static_cast<int>(user_dictionary::IME_AUTO_DETECT));
-  ime_combobox_->addItem(tr("Google"), static_cast<int>(user_dictionary::MOZC));
-
-  if constexpr (port::IsWindows()) {
-    ime_combobox_->addItem(tr("Microsoft IME"),
-                           static_cast<int>(user_dictionary::MSIME));
-    ime_combobox_->addItem(tr("ATOK"), static_cast<int>(user_dictionary::ATOK));
-    ime_combobox_->addItem(tr("Kotoeri"),
-                           static_cast<int>(user_dictionary::KOTOERI));
-  } else {
-    ime_combobox_->addItem(tr("Kotoeri"),
-                           static_cast<int>(user_dictionary::KOTOERI));
-    ime_combobox_->addItem(tr("ATOK"), static_cast<int>(user_dictionary::ATOK));
-    ime_combobox_->addItem(tr("Microsoft IME"),
-                           static_cast<int>(user_dictionary::MSIME));
+  using namespace user_dictionary;
+  for (const auto format :
+       {IME_AUTO_DETECT, MOZC, KOREAN_TSV, KOREAN_TWO_COLUMN, NALGAESET, MSIME,
+        ATOK, KOTOERI}) {
+    ime_combobox_->addItem(DictionaryImportFormatName(format),
+                           static_cast<int>(format));
   }
 
-  encoding_combobox_->addItem(
-      tr("Auto detection"),
-      static_cast<int>(user_dictionary::ENCODING_AUTO_DETECT));
-  encoding_combobox_->addItem(tr("Unicode"),
-                              static_cast<int>(user_dictionary::UTF16));
-  encoding_combobox_->addItem(tr("Shift JIS"),
-                              static_cast<int>(user_dictionary::SHIFT_JIS));
-  encoding_combobox_->addItem(tr("UTF-8"),
-                              static_cast<int>(user_dictionary::UTF8));
+  for (const auto encoding :
+       {ENCODING_AUTO_DETECT, UTF8, UTF16, UTF16_BE, CP949, SHIFT_JIS}) {
+    if (encoding != CP949 || port::IsWindows()) {
+      encoding_combobox_->addItem(DictionaryImportEncodingName(encoding),
+                                  static_cast<int>(encoding));
+    }
+  }
+  encoding_combobox_->setToolTip(
+      tr("Use CP949 for Korean legacy files. Select UTF-16LE or UTF-16BE "
+         "explicitly for UTF-16 files without a byte order mark."));
 
   QPushButton* button = buttonbox_->button(QDialogButtonBox::Ok);
   if (button != nullptr) {

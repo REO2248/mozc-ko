@@ -428,7 +428,8 @@ bool RendererClient::ExecCommand(const commands::RendererCommand& command) {
     return true;
   }
 
-  MOZC_VLOG(2) << "Sending: " << command;
+  MOZC_VLOG(2) << "Sending renderer command type=" << command.type()
+               << " visible=" << command.visible();
 
   std::unique_ptr<IPCClientInterface> client(CreateIPCClient());
 

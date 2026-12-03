@@ -210,6 +210,7 @@ mozc_cc_library(
     hdrs = ["win32_server.h"],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
+    visibility = ["//renderer:__pkg__", "//renderer/win32:__pkg__"],
     deps = [
         ":text_renderer",
         ":window_manager",

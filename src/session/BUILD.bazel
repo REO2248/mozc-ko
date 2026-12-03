@@ -66,6 +66,7 @@ mozc_cc_library(
         "korean_session.cc",
         "korean_no_space.cc",
         "korean_suggestions.cc",
+        "korean_user_dictionary.cc",
         ":korean_prediction_model",
         ":korean_typo_vocabulary",
     ],
@@ -73,11 +74,15 @@ mozc_cc_library(
         "korean_edit.h",
         "korean_session.h",
         "korean_suggestions.h",
+        "korean_user_dictionary.h",
     ],
     visibility = ["//unix/fcitx5:__pkg__", "//win32/tip:__pkg__"],
     deps = [
         "//base:embedded_file",
+        "//base:file_util",
         "//base/strings:unicode",
+        "//client/user_dictionary:user_dictionary_storage",
+        "//dictionary:user_dictionary_util",
         "//hangul:engine",
         "//hangul:jamo",
         "//hangul:keycode",
@@ -93,6 +98,7 @@ mozc_cc_library(
         "//ko_typo:corrector",
         "//ko_typo:keyboard_geometry",
         "//protocol:commands_cc_proto",
+        "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -130,8 +136,11 @@ mozc_cc_test(
     srcs = ["korean_suggestions_test.cc"],
     deps = [
         ":korean_session",
+        "//base:file_util",
+        "//client/user_dictionary:user_dictionary_storage",
         "//testing:gunit",
         "//testing:gunit_main",
+        "//testing:mozctest",
     ],
 )
 

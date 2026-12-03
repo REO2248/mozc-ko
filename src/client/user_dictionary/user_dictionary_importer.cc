@@ -29,12 +29,19 @@
 
 #include "client/user_dictionary/user_dictionary_importer.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <ios>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -42,7 +49,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
-#include "absl/hash/hash.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -52,14 +58,15 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
+#include "base/file_stream.h"
 #include "base/japanese_util.h"
-#include "base/mmap.h"
 #include "base/number_util.h"
 #include "base/strings/unicode.h"
 #include "base/util.h"
 #include "base/vlog.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "dictionary/user_dictionary_util.h"
+#include "gui/base/encoding_util.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
@@ -68,9 +75,10 @@ namespace {
 
 using ::mozc::user_dictionary::UserDictionary;
 
-size_t HashOf(const UserDictionary::Entry& entry) {
-  DCHECK(UserDictionary::PosType_IsValid(entry.pos()));
-  return absl::HashOf(entry.key(), entry.value(), entry.pos());
+auto EntryKey(const UserDictionary::Entry& entry) {
+  return std::tuple<absl::string_view, absl::string_view, int,
+                    absl::string_view>(entry.key(), entry.value(), entry.pos(),
+                                       entry.korean_pos());
 }
 
 // Normalizes POS (removes full width ascii and half width katakana).
@@ -94,6 +102,67 @@ using PosMap = absl::flat_hash_map<absl::string_view, UserDictionary::PosType>;
 // Include actual POS mapping rules defined outside the file.
 #include "dictionary/pos_map.inc"
 
+bool IsKoreanTextFormat(IMEType type) {
+  return type == KOREAN_TSV || type == KOREAN_TWO_COLUMN || type == NALGAESET;
+}
+
+bool ContainsSpace(std::string_view s) {
+  return s.find_first_of(" \t") != s.npos;
+}
+
+absl::StatusOr<std::string> DecodeUtf16(std::string_view bytes,
+                                        bool big_endian) {
+  if (bytes.size() % 2 != 0) {
+    return absl::InvalidArgumentError("Incomplete UTF-16 code unit.");
+  }
+  const auto unit = [&](size_t i) {
+    const auto first = static_cast<unsigned char>(bytes[i]);
+    const auto second = static_cast<unsigned char>(bytes[i + 1]);
+    return big_endian ? (first << 8) | second : (second << 8) | first;
+  };
+  std::string result;
+  result.reserve(bytes.size());
+  for (size_t i = 0; i < bytes.size(); i += 2) {
+    char32_t c = unit(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 2 < bytes.size()) {
+      const char32_t trail = unit(i + 2);
+      if (trail >= 0xdc00 && trail <= 0xdfff) {
+        c = 0x10000 + ((c - 0xd800) << 10) + (trail - 0xdc00);
+        i += 2;
+      }
+    }
+    if (c == 0 || (c >= 0xd800 && c <= 0xdfff)) {
+      return absl::InvalidArgumentError("Invalid UTF-16 character.");
+    }
+    strings::StrAppendChar32(&result, c);
+  }
+  return result;
+}
+
+absl::StatusOr<std::string> DecodeCp949(std::string_view bytes) {
+#ifdef _WIN32
+  if (bytes.empty()) {
+    return std::string();
+  }
+  constexpr UINT kCp949 = 949;
+  const int units = ::MultiByteToWideChar(
+      kCp949, MB_ERR_INVALID_CHARS, bytes.data(), bytes.size(), nullptr, 0);
+  if (units > 0) {
+    std::wstring utf16(units, L'\0');
+    if (::MultiByteToWideChar(kCp949, MB_ERR_INVALID_CHARS, bytes.data(),
+                              bytes.size(), utf16.data(), units) == units) {
+      return DecodeUtf16(
+          std::string_view(reinterpret_cast<const char*>(utf16.data()),
+                           utf16.size() * sizeof(wchar_t)),
+          false);
+    }
+  }
+  return absl::InvalidArgumentError("Invalid CP949 byte sequence.");
+#else
+  return absl::UnimplementedError("CP949 import requires Windows.");
+#endif
+}
+
 }  // namespace
 
 // Convert POS of a third party IME to that of Mozc using the given mapping.
@@ -106,6 +175,14 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   }
 
   to->Clear();
+
+  if (IsKoreanPos(from.pos)) {
+    to->set_key(NormalizeKoreanReading(from.key));
+    to->set_value(from.value);
+    to->set_comment(from.comment);
+    to->set_korean_pos(from.pos);
+    return ValidateEntry(*to).ok();
+  }
 
   if (from.pos.empty()) {
     return false;
@@ -122,7 +199,7 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   // Search for mapping for the given POS.
   const auto it = pos_map.find(pos);
   if (it == pos_map.end()) {
-    LOG(WARNING) << "Invalid POS is passed: " << from.pos;
+    LOG(WARNING) << "Invalid POS.";
     return false;
   }
 
@@ -149,8 +226,9 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   return user_dictionary::ValidateEntry(*to).ok();
 }
 
-absl::Status ImportFromIterator(InputIteratorInterface* iter,
-                                UserDictionary* user_dic) {
+static absl::Status ImportEntries(InputIteratorInterface* iter,
+                                  UserDictionary* user_dic,
+                                  ImportSummary* summary, size_t max_rows) {
   if (iter == nullptr || user_dic == nullptr) {
     LOG(ERROR) << "iter or user_dic is nullptr";
     return ToStatus(ExtendedErrorCode::IMPORT_FATAL);
@@ -158,52 +236,80 @@ absl::Status ImportFromIterator(InputIteratorInterface* iter,
 
   ExtendedErrorCode ret = ExtendedErrorCode::OK;
 
-  absl::flat_hash_set<size_t> existent_entries;
+  absl::flat_hash_set<decltype(EntryKey(UserDictionary::Entry()))>
+      existent_entries;
   for (const auto& entry : user_dic->entries()) {
-    existent_entries.insert(HashOf(entry));
+    existent_entries.insert(EntryKey(entry));
   }
 
   RawEntry raw_entry;
+  size_t rows = 0;
   while (iter->Next(&raw_entry)) {
-    if (mozc::UserDictionaryStorage::IsDictionaryFull(*user_dic)) {
+    if (++rows > max_rows) {
       LOG(WARNING) << "Too many words in one dictionary";
       return ToStatus(ExtendedErrorCode::IMPORT_TOO_MANY_WORDS);
     }
 
-    if (raw_entry.key.empty() && raw_entry.value.empty() &&
-        raw_entry.comment.empty()) {
+    if (!raw_entry.malformed && raw_entry.key.empty() &&
+        raw_entry.value.empty() && raw_entry.comment.empty()) {
       // Empty entry is just skipped. It could be annoying if we show a
       // warning dialog when these empty candidates exist.
       continue;
     }
 
     UserDictionary::Entry entry;
-    if (!ConvertEntry(raw_entry, &entry)) {
+    if (raw_entry.malformed || !ConvertEntry(raw_entry, &entry)) {
       LOG(WARNING) << "Entry is not valid";
       ret = ExtendedErrorCode::IMPORT_INVALID_ENTRIES;
+      if (summary && summary->invalid_rows++ == 0) {
+        summary->first_invalid_line = raw_entry.line_number;
+      }
       continue;
     }
 
     // Don't register words if it is already in the current dictionary.
-    if (!existent_entries.insert(HashOf(entry)).second) {
+    if (existent_entries.contains(EntryKey(entry))) {
       continue;
+    }
+    if (mozc::UserDictionaryStorage::IsDictionaryFull(*user_dic)) {
+      LOG(WARNING) << "Too many words in one dictionary";
+      return ToStatus(ExtendedErrorCode::IMPORT_TOO_MANY_WORDS);
     }
 
     user_dic->mutable_entries()->Add(std::move(entry));
+    existent_entries.insert(
+        EntryKey(user_dic->entries(user_dic->entries_size() - 1)));
   }
 
   return ret == ExtendedErrorCode::OK ? absl::OkStatus() : ToStatus(ret);
 }
 
+absl::Status ImportFromIterator(InputIteratorInterface* iter,
+                                UserDictionary* user_dic) {
+  return ImportEntries(iter, user_dic, nullptr,
+                       mozc::UserDictionaryStorage::max_entry_size());
+}
+
 absl::Status ImportFromTextLineIterator(IMEType ime_type,
                                         TextLineIteratorInterface* iter,
-                                        UserDictionary* user_dic) {
+                                        UserDictionary* user_dic,
+                                        ImportSummary* summary) {
+  if (iter && user_dic && !iter->IsAvailable()) {
+    if (summary) {
+      *summary = {.ime_type = ime_type == IME_AUTO_DETECT ? MOZC : ime_type};
+    }
+    return absl::OkStatus();
+  }
   TextInputIterator text_iter(ime_type, iter);
+  if (summary) {
+    *summary = {.ime_type = text_iter.ime_type()};
+  }
   if (text_iter.ime_type() == NUM_IMES) {
     return ToStatus(ExtendedErrorCode::IMPORT_NOT_SUPPORTED);
   }
 
-  return ImportFromIterator(&text_iter, user_dic);
+  return ImportEntries(&text_iter, user_dic, summary,
+                       mozc::UserDictionaryStorage::max_entry_size());
 }
 
 StringTextLineIterator::StringTextLineIterator(absl::string_view data)
@@ -221,7 +327,9 @@ bool StringTextLineIterator::Next(std::string* line) {
   constexpr absl::string_view kCRLF("\r\n");
   for (auto it = first_; it != data_.end(); ++it) {
     if (*it == '\n' || *it == '\r') {
-      line->assign(first_, it);
+      line->assign(
+          first_,
+          first_ + std::min<size_t>(it - first_, kMaxDictionaryLineBytes + 1));
       // Handles CR/LF issue.
       if (absl::string_view(std::to_address(it), data_.end() - it)
               .starts_with(kCRLF)) {
@@ -232,7 +340,8 @@ bool StringTextLineIterator::Next(std::string* line) {
     }
   }
 
-  line->assign(first_, data_.end());
+  line->assign(first_, first_ + std::min<size_t>(data_.end() - first_,
+                                                 kMaxDictionaryLineBytes + 1));
   first_ = data_.end();
   return true;
 }
@@ -249,10 +358,13 @@ TextInputIterator::TextInputIterator(IMEType ime_type,
 
   IMEType guessed_type = NUM_IMES;
   std::string line;
-  if (iter_->Next(&line)) {
-    guessed_type = GuessIMEType(line);
-    iter_->Reset();
+  while (iter_->Next(&line)) {
+    if (!line.empty()) {
+      guessed_type = GuessIMEType(line);
+      break;
+    }
   }
+  iter_->Reset();
 
   ime_type_ = DetermineFinalIMEType(ime_type, guessed_type);
 
@@ -261,8 +373,9 @@ TextInputIterator::TextInputIterator(IMEType ime_type,
 
 bool TextInputIterator::IsAvailable() const {
   DCHECK(iter_);
-  return (iter_->IsAvailable() && ime_type_ != IME_AUTO_DETECT &&
-          ime_type_ != NUM_IMES);
+  return ((korean_candidate_index_ < korean_candidates_.size() ||
+           iter_->IsAvailable()) &&
+          ime_type_ != IME_AUTO_DETECT && ime_type_ != NUM_IMES);
 }
 
 bool TextInputIterator::Next(RawEntry* entry) {
@@ -278,9 +391,22 @@ bool TextInputIterator::Next(RawEntry* entry) {
   }
 
   entry->Clear();
+  entry->line_number = line_number_;
+  if (korean_candidate_index_ < korean_candidates_.size()) {
+    entry->key = korean_reading_;
+    entry->value = std::move(korean_candidates_[korean_candidate_index_++]);
+    entry->pos = "NNG";
+    return true;
+  }
 
   std::string line;
   while (iter_->Next(&line)) {
+    entry->line_number = ++line_number_;
+    if (line.size() > kMaxDictionaryLineBytes) {
+      entry->malformed = true;
+      korean_reading_.clear();
+      return true;
+    }
     Util::ChopReturns(&line);
     // Skip empty lines.
     if (line.empty()) {
@@ -294,17 +420,91 @@ bool TextInputIterator::Next(RawEntry* entry) {
       continue;
     }
 
-    MOZC_VLOG(2) << line;
-
     std::vector<std::string> values;
     switch (ime_type_) {
+      case NALGAESET: {
+        values = absl::StrSplit(line, '\t');
+        if (!values[0].empty()) {
+          korean_reading_ = ContainsSpace(values[0])
+                                ? std::string()
+                                : NormalizeKoreanReading(values[0]);
+          if (values.size() == 1 && !korean_reading_.empty()) {
+            continue;
+          }
+          // The compact form contains a string of individual code points.
+          // Return the first candidate now and queue the rest.
+          if (values.size() == 2 && !korean_reading_.empty() &&
+              !ContainsSpace(values[1]) && strings::IsValidUtf8(values[1]) &&
+              strings::CharsLen(values[1]) <= kMaxNalgaesetCompactCandidates) {
+            korean_candidates_.clear();
+            for (auto candidate : Utf8AsChars(values[1])) {
+              korean_candidates_.emplace_back(candidate);
+            }
+            korean_candidate_index_ = 0;
+            if (!korean_candidates_.empty()) {
+              return Next(entry);
+            }
+          }
+          korean_reading_.clear();
+        } else if ((values.size() == 2 || values.size() == 3) &&
+                   !korean_reading_.empty() && !values[1].empty() &&
+                   !ContainsSpace(values[1])) {
+          entry->key = korean_reading_;
+          entry->value = std::move(values[1]);
+          entry->pos = "NNG";
+          if (values.size() == 3) {
+            entry->comment = std::move(values[2]);
+          }
+          return true;
+        }
+        entry->malformed = true;
+        return true;
+      }
+      case KOREAN_TSV:
+      case KOREAN_TWO_COLUMN:
+        if (line.starts_with("#") ||
+            (ime_type_ == KOREAN_TWO_COLUMN && line.starts_with("!"))) {
+          continue;
+        }
+        [[fallthrough]];
       case MSIME:
       case ATOK:
       case MOZC:
       case GBOARD_V1:
         values = absl::StrSplit(line, '\t', absl::AllowEmpty());
+        if (IsKoreanTextFormat(ime_type_)) {
+          if (values.size() < 2 || values.size() > 4 ||
+              (ime_type_ == KOREAN_TWO_COLUMN && values.size() != 2)) {
+            entry->malformed = true;
+            return true;
+          }
+          entry->key = std::move(values[0]);
+          entry->value = std::move(values[1]);
+          entry->pos = values.size() < 3 || values[2].empty()
+                           ? "NNG"
+                           : std::move(values[2]);
+          if (!IsKoreanPos(entry->pos)) {
+            entry->pos.clear();
+          }
+          if (values.size() == 4) {
+            entry->comment = std::move(values[3]);
+          }
+          return true;
+        }
+        if (ime_type_ == MOZC && values.size() == 2 &&
+            !NormalizeKoreanReading(values[0]).empty()) {
+          entry->key = std::move(values[0]);
+          entry->value = std::move(values[1]);
+          entry->pos = "NNG";
+          return true;
+        }
         if (values.size() < 3) {
           continue;  // Ignore this line.
+        }
+        if (ime_type_ == MOZC && values.size() > 4 &&
+            !NormalizeKoreanReading(values[0]).empty()) {
+          entry->malformed = true;
+          return true;
         }
         entry->key = std::move(values[0]);
         entry->value = std::move(values[1]);
@@ -384,6 +584,9 @@ IMEType GuessIMEType(absl::string_view line) {
 }
 
 IMEType DetermineFinalIMEType(IMEType user_ime_type, IMEType guessed_ime_type) {
+  if (IsKoreanTextFormat(user_ime_type)) {
+    return user_ime_type;
+  }
   IMEType result_ime_type = NUM_IMES;
 
   if (user_ime_type == IME_AUTO_DETECT) {
@@ -425,6 +628,7 @@ EncodingType GuessEncodingType(absl::string_view str) {
   // TODO(taku): Improve the accuracy by making a DFA.
   size_t valid_utf8 = 0;
   size_t valid_script = 0;
+  bool has_hangul = false;
   for (const UnicodeChar ch : Utf8AsUnicodeChar(str)) {
     if (!ch.ok()) {
       break;
@@ -433,6 +637,8 @@ EncodingType GuessEncodingType(absl::string_view str) {
 
     // "\n\r\t " or Japanese code point
     const char32_t codepoint = ch.char32();
+    has_hangul |= (codepoint >= 0xac00 && codepoint <= 0xd7a3) ||
+                  (codepoint >= 0x1100 && codepoint <= 0x11ff);
     if (codepoint == 0x000A || codepoint == 0x000D || codepoint == 0x0020 ||
         codepoint == 0x0009 ||
         Util::GetScriptType(codepoint) != Util::UNKNOWN_SCRIPT) {
@@ -442,23 +648,112 @@ EncodingType GuessEncodingType(absl::string_view str) {
 
   // TODO(taku): No theoretical justification for these parameters.
   if (1.0 * valid_utf8 / str.size() >= 0.9 &&
-      1.0 * valid_script / str.size() >= 0.5) {
+      (has_hangul || 1.0 * valid_script / str.size() >= 0.5)) {
     return UTF8;
   }
 
   return SHIFT_JIS;
 }
 
-EncodingType GuessFileEncodingType(absl::string_view filename) {
-  absl::StatusOr<Mmap> mmap = Mmap::Map(filename, Mmap::READ_ONLY);
-  if (!mmap.ok()) {
-    LOG(ERROR) << "cannot open: " << filename << ": " << mmap.status();
-    return NUM_ENCODINGS;
+absl::StatusOr<DecodedDictionaryText> ReadDictionaryTextFile(
+    absl::string_view filename, IMEType ime_type, EncodingType encoding,
+    LegacyEncodingDefault legacy_default) {
+  InputFileStream input(filename, std::ios::binary | std::ios::ate);
+  if (!input) {
+    return absl::UnavailableError("Could not open the dictionary file.");
   }
-  constexpr size_t kMaxCheckSize = 1024;
-  const size_t size = std::min<size_t>(kMaxCheckSize, mmap->size());
-  const absl::string_view mapped_data(mmap->begin(), size);
-  return GuessEncodingType(mapped_data);
+  const std::streamoff size = input.tellg();
+  if (size < 0 || size > static_cast<std::streamoff>(kMaxDictionaryTextBytes)) {
+    return absl::ResourceExhaustedError("Dictionary import exceeds 8 MiB.");
+  }
+  std::string bytes(static_cast<size_t>(size), '\0');
+  input.seekg(0);
+  if (!input.read(bytes.data(), bytes.size()) || input.peek() != EOF ||
+      input.bad()) {
+    return absl::DataLossError("Could not read the complete dictionary file.");
+  }
+
+  std::string_view data(bytes);
+  EncodingType bom = NUM_ENCODINGS;
+  if (data.starts_with("\xef\xbb\xbf")) {
+    bom = UTF8;
+    data.remove_prefix(3);
+  } else if (data.starts_with("\xff\xfe")) {
+    bom = UTF16;
+    data.remove_prefix(2);
+  } else if (data.starts_with("\xfe\xff")) {
+    bom = UTF16_BE;
+    data.remove_prefix(2);
+  }
+  if (bom != NUM_ENCODINGS) {
+    if (encoding != ENCODING_AUTO_DETECT && encoding != bom &&
+        !(encoding == UTF16 && bom == UTF16_BE)) {
+      return absl::InvalidArgumentError("Encoding does not match the BOM.");
+    }
+    encoding = bom;
+  } else if (encoding == ENCODING_AUTO_DETECT) {
+    if (strings::IsValidUtf8(data)) {
+      encoding = UTF8;
+    } else {
+#ifdef _WIN32
+      const bool korean = IsKoreanTextFormat(ime_type) ||
+                          ((ime_type == IME_AUTO_DETECT || ime_type == MOZC) &&
+                           legacy_default == LegacyEncodingDefault::kKorean);
+      encoding = korean ? CP949 : SHIFT_JIS;
+#else
+      encoding = SHIFT_JIS;
+#endif
+    }
+  }
+
+  absl::StatusOr<std::string> text;
+  switch (encoding) {
+    case UTF8:
+      if (!strings::IsValidUtf8(data)) {
+        return absl::InvalidArgumentError("Invalid UTF-8 byte sequence.");
+      }
+      text = std::string(data);
+      break;
+    case UTF16:
+    case UTF16_BE:
+      text = DecodeUtf16(data, encoding == UTF16_BE);
+      break;
+    case CP949:
+      text = DecodeCp949(data);
+      break;
+    case SHIFT_JIS:
+      text = EncodingUtil::SjisToUtf8(data);
+      if (!data.empty() && text->empty()) {
+        return absl::InvalidArgumentError(
+            "Invalid Shift JIS byte sequence. Select CP949 for Korean text.");
+      }
+      break;
+    default:
+      return absl::InvalidArgumentError("Unknown dictionary encoding.");
+  }
+  if (!text.ok()) {
+    return text.status();
+  }
+  if (text->find('\0') != std::string::npos) {
+    return absl::InvalidArgumentError(
+        "Unexpected NUL. Select UTF-16LE or UTF-16BE for text without a BOM.");
+  }
+  size_t line = 1;
+  std::string_view remaining(*text);
+  while (!remaining.empty()) {
+    const size_t eol = remaining.find_first_of("\r\n");
+    if (std::min(eol, remaining.size()) > kMaxDictionaryLineBytes) {
+      return absl::ResourceExhaustedError(
+          absl::StrCat("Line ", line, " exceeds 32 KiB."));
+    }
+    if (eol == remaining.npos) {
+      break;
+    }
+    remaining.remove_prefix(
+        eol + (remaining.substr(eol).starts_with("\r\n") ? 2 : 1));
+    ++line;
+  }
+  return DecodedDictionaryText{std::move(*text), encoding};
 }
 
 }  // namespace user_dictionary
