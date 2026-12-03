@@ -2018,10 +2018,16 @@ void KoreanTsfTest::ReportHanjaKeyLatency(
     }
     if (check_window) {
       // The 38 Hangul syllables and separating space must reach the ranker
-      // through the 40 UTF-16 unit TSF window.
+      // through the 40 UTF-16 unit TSF window. TSF can split or coalesce
+      // text-store reads independently of the range requested by the TIP.
       EXPECT_EQ(start, 39);
-      EXPECT_NE(std::ranges::find(store_->text_reads, std::pair{0L, start}),
-                store_->text_reads.end());
+      std::ranges::sort(store_->text_reads);
+      LONG covered = 0;
+      for (const auto& [begin, end] : store_->text_reads) {
+        if (begin > covered) break;
+        covered = std::max(covered, end);
+      }
+      EXPECT_GE(covered, start) << testing::PrintToString(store_->text_reads);
     }
     State().CancelHanja();
     service_.Pump();
