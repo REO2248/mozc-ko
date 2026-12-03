@@ -396,6 +396,14 @@ bool ReadHanjaTarget(ITfRange* range, TfEditCookie cookie, std::wstring* text,
 
 bool ReadSpacingTarget(ITfRange* range, TfEditCookie cookie,
                        std::wstring* text) {
+  if (!range) return false;
+  if (const auto acp = ComQuery<ITfRangeACP>(range)) {
+    LONG start = 0;
+    LONG length = 0;
+    if (FAILED(acp->GetExtent(&start, &length)) || length > kMaxSpacingUnits) {
+      return false;
+    }
+  }
   return AllowsSpacingReconversionAt(range, cookie) &&
          ReadHanjaRange<kMaxSpacingUnits>(range, cookie, text) &&
          !text->empty() &&
@@ -489,7 +497,7 @@ wil::com_ptr_nothrow<ITfRange> HanjaReplacementRange(ITfRange* range,
 // Check the input scope before reading each adjacent unit.
 bool ExtendHanjaWord(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
                      size_t known_units, HanjaScopeCheck allows = AllowsHanjaAt,
-                     bool spacing = false) {
+                     bool spacing = false, size_t* out_units = nullptr) {
   const bool before = edge == TF_ANCHOR_START;
   const LONG direction = before ? -1 : 1;
   wil::com_ptr_nothrow<ITfRange> adjacent;
@@ -497,7 +505,10 @@ bool ExtendHanjaWord(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
       FAILED(adjacent->Collapse(cookie, edge))) {
     return false;
   }
-  for (size_t units = known_units;; ++units) {
+  const size_t limit = spacing ? kMaxSpacingUnits : kMaxHanjaUnits;
+  if (known_units > limit) return false;
+  size_t units = known_units;
+  for (;;) {
     LONG shifted = 0;
     const HRESULT move =
         before ? adjacent->ShiftStart(cookie, direction, &shifted, nullptr)
@@ -517,12 +528,13 @@ bool ExtendHanjaWord(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
                               ? IsHangulSyllable(character) || character == L' '
                               : IsHangulReadingUnit(character);
     if (!symbol && !accepted) break;
-    if (units == (spacing ? kMaxSpacingUnits : kMaxHanjaUnits) ||
-        FAILED(adjacent->Collapse(cookie, edge))) {
+    if (units == limit || FAILED(adjacent->Collapse(cookie, edge))) {
       return false;
     }
+    ++units;
     if (symbol) break;
   }
+  if (out_units) *out_units = units;
   return SUCCEEDED(
       before ? range->ShiftStartToRange(cookie, adjacent.get(), TF_ANCHOR_END)
              : range->ShiftEndToRange(cookie, adjacent.get(), TF_ANCHOR_START));
@@ -1335,9 +1347,12 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
         context, write_cookie, &selection_range, &active_sel_end);
     if (FAILED(result)) {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-      if (current && current->session.suggestion_model()) {
-        *update_ui |= current->session.HasSuggestions();
-        current->CancelSuggestions();
+      if (current) {
+        ++current->selection_revision;
+        if (current->session.suggestion_model()) {
+          *update_ui |= current->session.HasSuggestions();
+          current->CancelSuggestions();
+        }
       }
 #endif
       return result;
@@ -1403,7 +1418,13 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
       }
     }
     BOOL moved = FALSE;
-    if (SUCCEEDED(edit_record->GetSelectionStatus(&moved)) && moved) {
+    const HRESULT selection_status = edit_record->GetSelectionStatus(&moved);
+    if (FAILED(selection_status) || moved) {
+      // Queued spacing edits and selection-bound host candidates must use the
+      // selection they started with, even if this notification is unreadable.
+      ++state->selection_revision;
+    }
+    if (SUCCEEDED(selection_status) && moved) {
       wil::com_ptr_nothrow<ITfRange> selection;
       TfActiveSelEnd active_end = TF_AE_NONE;
       if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(
@@ -1735,9 +1756,72 @@ void TipEditSessionImpl::RefreshKoreanSuggestions(TipTextService* service,
 }
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+struct SpacingDiff {
+  LONG start;
+  LONG before;
+  LONG after;
+};
+
+HRESULT ReplaceSpacingDifferences(ITfRange* target, TfEditCookie cookie,
+                                  std::wstring_view original,
+                                  std::wstring_view replacement) {
+  std::vector<SpacingDiff> diffs;
+  size_t i = 0;
+  size_t j = 0;
+  while (i < original.size() || j < replacement.size()) {
+    if (i < original.size() && j < replacement.size() &&
+        original[i] == replacement[j]) {
+      ++i;
+      ++j;
+    } else if (j < replacement.size() && replacement[j] == L' ') {
+      const size_t end = std::min(replacement.find_first_not_of(L' ', j),
+                                  replacement.size());
+      diffs.push_back(
+          {static_cast<LONG>(i), 0, static_cast<LONG>(end - j)});
+      j = end;
+    } else if (i < original.size() && original[i] == L' ') {
+      const size_t end =
+          std::min(original.find_first_not_of(L' ', i), original.size());
+      diffs.push_back(
+          {static_cast<LONG>(i), static_cast<LONG>(end - i), 0});
+      i = end;
+    } else {
+      return E_INVALIDARG;
+    }
+  }
+  if (diffs.empty()) return S_OK;
+  const auto apply = [&](LONG start, LONG length, LONG spaces) -> HRESULT {
+    wil::com_ptr_nothrow<ITfRange> range;
+    LONG shifted = 0;
+    if (FAILED(target->Clone(&range)) ||
+        FAILED(range->Collapse(cookie, TF_ANCHOR_START)) ||
+        FAILED(range->ShiftEnd(cookie, start + length, &shifted, nullptr)) ||
+        shifted != start + length ||
+        FAILED(range->ShiftStart(cookie, start, &shifted, nullptr)) ||
+        shifted != start) {
+      return E_FAIL;
+    }
+    const std::wstring text(spaces, L' ');
+    return range->SetText(cookie, TF_ST_CORRECTION, text.data(), text.size());
+  };
+  // Apply from back to front so earlier UTF-16 offsets stay invariant.
+  for (auto it = diffs.rbegin(); it != diffs.rend(); ++it) {
+    const HRESULT hr = apply(it->start, it->before, it->after);
+    if (FAILED(hr)) {
+      // Restore earlier changes in the same edit session, in offset order.
+      for (auto undo = it.base(); undo != diffs.end(); ++undo) {
+        if (FAILED(apply(undo->start, undo->after, undo->before))) break;
+      }
+      return hr;
+    }
+  }
+  return S_OK;
+}
+
 HRESULT TipEditSessionImpl::ReconvertKorean(
     TipTextService* service, ITfContext* context, TfEditCookie cookie,
-    ITfRange* input, KoreanReconversion* result, bool spacing_key) {
+    ITfRange* input, KoreanReconversion* result, bool spacing_key,
+    const KoreanReconversionTarget* query) {
   auto state = GetKoreanState(service, context);
   if (!input || !state ||
       !CanReconvertKorean(service, context, cookie, *state, spacing_key)) {
@@ -1746,6 +1830,7 @@ HRESULT TipEditSessionImpl::ReconvertKorean(
   const int32_t focus = service->GetThreadContext()->GetFocusRevision();
   const uint64_t revision = state->revision;
   const uint64_t input_revision = state->input_revision;
+  const uint64_t selection_revision = state->selection_revision;
   wil::com_ptr_nothrow<ITfRange> target;
   std::wstring original;
   BOOL empty = FALSE;
@@ -1755,12 +1840,14 @@ HRESULT TipEditSessionImpl::ReconvertKorean(
 
   KoreanSession next = state->session;
   bool spacing = false;
+  size_t spacing_units = 0;
   if ((spacing_key || next.NoSpaceMode()) && SUCCEEDED(input->Clone(&target)) &&
       (!empty ||
        (AllowsSpacingReconversionAt(target.get(), cookie) &&
         ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_START, 0,
-                        AllowsSpacingReconversionAt, /*spacing=*/true) &&
-        ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_END, 0,
+                        AllowsSpacingReconversionAt, /*spacing=*/true,
+                        &spacing_units) &&
+        ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_END, spacing_units,
                         AllowsSpacingReconversionAt, /*spacing=*/true))) &&
       ReadSpacingTarget(target.get(), cookie, &original)) {
     spacing = next.StartSpacingReconversion(WideToUtf8(original));
@@ -1794,32 +1881,50 @@ HRESULT TipEditSessionImpl::ReconvertKorean(
 
   wil::com_ptr_nothrow<ITfRange> selection;
   TfActiveSelEnd end = TF_AE_NONE;
-  if (!result &&
-      (FAILED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
-                                                &end)) ||
+  const HRESULT selection_hr =
+      TipRangeUtil::GetDefaultSelection(context, cookie, &selection, &end);
+  if (FAILED(selection_hr) ||
+      (spacing_key && !SameRange(input, selection.get(), cookie)) ||
+      (!spacing_key && !result &&
        !(spacing ? AllowsSpacingReconversionAt(selection.get(), cookie)
                  : AllowsHanjaAt(selection.get(), cookie)))) {
     return S_FALSE;
   }
-  if ((spacing && !AllowsSpacingReconversionAt(target.get(), cookie)) ||
-      !CanReconvertKorean(service, context, cookie, *state, spacing_key) ||
+  const bool matches_query =
+      query && query->selection &&
+      (query->range.get() == input ||
+       SameRange(query->range.get(), input, cookie));
+  if (matches_query &&
+      (!query->valid || query->selection_revision != selection_revision ||
+       !SameRange(query->selection.get(), selection.get(), cookie))) {
+    return S_FALSE;
+  }
+  if (!CanReconvertKorean(service, context, cookie, *state, spacing_key) ||
       GetKoreanState(service, context) != state ||
       state->revision != revision || state->input_revision != input_revision ||
+      state->selection_revision != selection_revision ||
       service->GetThreadContext()->GetFocusRevision() != focus) {
     return S_FALSE;
   }
 
   if (result) {
+    wil::com_ptr_nothrow<ITfRange> bound_selection;
+    if (matches_query || SameRange(input, selection.get(), cookie)) {
+      bound_selection = std::move(selection);
+    }
     const auto span = next.HanjaCandidateSpan();
     *result = {
         .target = std::make_shared<KoreanReconversionTarget>(
-            KoreanReconversionTarget{std::move(target)}),
+            KoreanReconversionTarget{std::move(target),
+                                     std::move(bound_selection),
+                                     selection_revision}),
         .original = std::move(original),
         .prefix_units = static_cast<LONG>(
             Utf8ToWide(std::string_view(reading).substr(0, span.begin)).size()),
         .suffix_units = static_cast<LONG>(
             Utf8ToWide(std::string_view(reading).substr(span.end)).size()),
         .spacing = spacing,
+        .expanded_caret = empty != FALSE,
         .focus_revision = focus,
         .state = state};
     for (const auto& row : *next.candidates()) {
@@ -1848,11 +1953,21 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
   const auto is_current = [&] {
     return result.target->valid && GetKoreanState(service, context) == state &&
            service->GetThreadContext()->GetFocusRevision() ==
-               result.focus_revision;
+               result.focus_revision &&
+           (!result.target->selection ||
+            state->selection_revision == result.target->selection_revision);
+  };
+  const auto selection_is_current = [&] {
+    if (!result.target->selection) return true;
+    wil::com_ptr_nothrow<ITfRange> selection;
+    return SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie,
+                                                       &selection, nullptr)) &&
+           SameRange(selection.get(), result.target->selection.get(), cookie);
   };
   std::wstring original;
   if (!state || !is_current() ||
       !CanReconvertKorean(service, context, cookie, *state) ||
+      !selection_is_current() ||
       !(result.spacing
             ? ReadSpacingTarget(result.target->range.get(), cookie, &original)
             : ReadHanjaTarget(result.target->range.get(), cookie, &original,
@@ -1871,8 +1986,12 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
                                : HanjaReplacementRange(
                                      result.target->range.get(), cookie,
                                      result.prefix_units, result.suffix_units);
-  if (!target || !is_current()) return S_FALSE;
-  return target->SetText(cookie, 0, replacement.data(), replacement.size());
+  if (!target || !selection_is_current() || !is_current()) return S_FALSE;
+  return result.spacing
+             ? ReplaceSpacingDifferences(target.get(), cookie, original,
+                                         replacement)
+             : target->SetText(cookie, 0, replacement.data(),
+                               replacement.size());
 }
 #endif
 
@@ -1984,6 +2103,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (key.kind == Kind::kRespace || committed_spacing_edit) {
       const auto still_focused = [&] {
         return is_current() && work.input_revision == state->input_revision &&
+               work.selection_revision == state->selection_revision &&
                work.focus_revision ==
                    service->GetThreadContext()->GetFocusRevision();
       };
@@ -2384,8 +2504,19 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               !can_edit_hanja() || !is_current() || !policy_current()) {
             return Result::kInvalidated;
           }
+          TF_STATUS status{};
+          if (commit.spacing &&
+              (FAILED(context->GetStatus(&status)) ||
+               (status.dwDynamicFlags & TF_SD_READONLY))) {
+            return Result::kInvalidated;
+          }
           if (changes_text &&
-              FAILED(target->SetText(cookie, 0, text.data(), text.size()))) {
+              FAILED(commit.spacing
+                         ? ReplaceSpacingDifferences(target.get(), cookie,
+                                                     state->hanja_original,
+                                                     text)
+                         : target->SetText(cookie, 0, text.data(),
+                                           text.size()))) {
             return Result::kRetry;
           }
           *eaten = TRUE;

@@ -415,7 +415,7 @@ message KoreanConfig {
     NO_SPACE_NAVIGATION_KEYS = 1;
     NO_SPACE_KEYS_DISABLED = 2;
   }
-  optional NoSpaceKeys no_space_keys = 17 [default = NO_SPACE_FUNCTION_KEYS];
+  optional NoSpaceKeys no_space_keys = 17 [default = NO_SPACE_NAVIGATION_KEYS];
   enum NoSpaceToggle {
     NO_SPACE_TOGGLE_DISABLED = 0;
     NO_SPACE_TOGGLE_F6 = 1;

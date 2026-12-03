@@ -334,6 +334,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   if (test) {
     if (is_key_down) {
       korean->tested_key = {wparam, lparam, visible_token, focus_revision,
+                            korean->selection_revision,
                             consume_enter, forward_composition_enter};
     }
     *eaten = TRUE;
@@ -346,6 +347,11 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       .lparam = lparam,
       .focus_revision = focus_revision,
       .input_revision = korean->input_revision,
+      .selection_revision =
+          committed_spacing
+              ? std::optional(already_tested ? tested_key->selection_revision
+                                             : korean->selection_revision)
+              : std::nullopt,
       .suggestion_generation = korean->suggestion_generation,
       .visible_suggestion_token = visible_token,
       .open = open,

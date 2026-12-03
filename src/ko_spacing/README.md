@@ -58,20 +58,47 @@ candidate, **Enter** to apply the highlighted candidate, or **Esc** to
 close the list. With no-space mode enabled, the application's TSF
 reconversion command also offers spacing candidates when applicable.
 
-With a collapsed selection, **Ctrl+Alt+Shift+F10** inserts one space
-between two Hangul syllables and **Ctrl+Alt+Shift+F12** removes one space
-next to the caret between two syllables. With navigation bindings, use
-**Ctrl+Alt+Shift+Page Up / Page Down** instead. These keys continue to
-edit the focused segment when a no-space composition is active.
+With a collapsed selection, **Ctrl+Alt+Shift+Page Up** inserts one space
+between two Hangul syllables and **Ctrl+Alt+Shift+Page Down** removes one
+space next to the caret between two syllables by default. In Korean
+settings, these editing chords can be switched to **F7 / F8 / F10 / F12**
+or disabled so host shortcuts such as Visual Studio's **Ctrl+Alt+Shift+F12**
+pass through. These keys continue to edit the focused segment when a
+no-space composition is active.
 
-The model accepts up to 128 modern Hangul syllables plus whitespace and
-common sentence punctuation. It reconsiders only gaps between consecutive
-Hangul syllables and preserves multiple spaces, punctuation, and line
+Windows caps the selected or caret-expanded range at 256 UTF-16 code
+units, including spaces and punctuation. The model accepts up to 128
+modern Hangul syllables and reconsiders only gaps between consecutive
+Hangul syllables. It preserves multiple spaces, punctuation, and line
 breaks. The UI requires a writable text field with an eligible input
-scope and no active composition.
+scope and no active composition. Applying a candidate edits only the
+changed spaces.
 
 TSF uses `ITfFnReconversion` for host-initiated candidate queries and
 finalization. [Microsoft TSF documentation](https://learn.microsoft.com/en-us/windows/win32/api/ctffunc/nn-ctffunc-itffnreconversion)
+
+Run `KoreanTsfTest.ReportsSpacingReconversionLatencyAndEnforcesLengthLimit`
+in a fresh `korean_tsf_test` process to measure F11 from key dispatch
+through candidate paint. The test records the first completed
+128-syllable request, then p95 and p99 over 100 completed requests per
+warm case. It reports interruptions that prevented a paint. It
+exercises both scope enumeration and the ACP fallback at 64 and 128
+syllables, and grants the queued lock as soon as the test host
+observes it in the synchronous-refusal case.
+
+On a Core Ultra 7 265KF with a Windows Bazel `fastbuild`, the TSF
+test host measured the following warm latencies with all 500 requests
+painted. In a fresh test process, the first 128-syllable request took
+282.8 ms. The same process reported 24 interruptions over 524 warm
+attempts before collecting 500 paints.
+
+| Hangul syllables | Scope check | Lock path | p95 (ms) | p99 (ms) |
+| ---: | --- | --- | ---: | ---: |
+| 64 | Enumeration | Synchronous | 62.0 | 63.2 |
+| 64 | ACP fallback | Synchronous | 61.6 | 62.5 |
+| 128 | Enumeration | Synchronous | 65.9 | 67.6 |
+| 128 | ACP fallback | Synchronous | 64.9 | 69.7 |
+| 128 | ACP fallback | Synchronous refusal, then queued grant | 68.3 | 73.5 |
 
 For Fcitx5, the frontend would need surrounding text with a valid cursor
 and selection anchor. Before replacing text, it would need to revalidate
@@ -133,14 +160,21 @@ because the expression contains digits. Scores use the reference
 spelling in the TSVs, including where another spacing is permissible.
 
 To measure reconversion, replay the same held-out no-space input and
-press Enter in the session benchmark. The evaluator counts exact
-reference matches at each rank among runs whose committed spacing was
-wrong. Run from `src` with the worktree's Windows Bazel startup settings.
+press Enter in the session benchmark. Among runs whose committed
+spacing was wrong, the evaluator counts matching sets of spacing
+boundaries at each rank. The combined count includes each repaired run
+once. Build `//session:korean_no_space_benchmark` with the worktree's
+Windows Bazel startup settings, then run the evaluator from `src`.
 
 ```powershell
 bazelisk --bazelrc=D:/bz/respace/user.bazelrc build --jobs=4 //session:korean_no_space_benchmark
 python ko_spacing/evaluate.py bazel-bin/session/korean_no_space_benchmark.exe --session --respace
 ```
+
+Among 985 Hangul runs from 836 held-out sentences, 390 had a spacing
+error after Enter. The first candidate matched all reference boundaries
+in 159 runs (40.77%). The second candidate matched in 63 runs (16.15%).
+At least one candidate matched in 222 runs (56.92%).
 
 | Evaluation set | Runs | Gaps | Model P / R / F1 | Baseline P / R / F1 |
 | --- | ---: | ---: | --- | --- |
@@ -176,16 +210,16 @@ setting defaults to off. You can assign **Ctrl+Alt+Shift+F6** or
 default. Proposed spaces appear between Mozc preedit
 segments, with the focused segment highlighted. Older gaps use preview-mode
 inference once five finalized syllables follow them. Recent gaps are provisional.
-Use left Alt and left Ctrl for the shortcuts. The editing chords can be
-disabled or switched to **Home / End / Page Up / Page Down** with the same
-modifiers.
+Use left Alt and left Ctrl for the shortcuts. The editing chords default
+to **Home / End / Page Up / Page Down** and can be switched to **F7 / F8 /
+F10 / F12** or disabled with the same modifiers.
 
 | Key | Action |
 | --- | --- |
 | Left / Right | Focus the previous or next segment. |
 | Shift+Left / Shift+Right | Shrink or extend the focused segment by one syllable. |
-| Ctrl+Alt+Shift+F7 / F8 | Move the split caret left or right inside the focused segment. |
-| Ctrl+Alt+Shift+F10 / F12 | Split at the caret or join with the next segment. |
+| Ctrl+Alt+Shift+Home / End | Move the split caret left or right inside the focused segment. |
+| Ctrl+Alt+Shift+Page Up / Page Down | Split at the caret or join with the next segment. |
 | Space | Apply the proposed spaces and commit. |
 | Enter | Commit the displayed text. |
 | Esc | Remove the displayed spaces and keep the original Hangul in preedit. |
