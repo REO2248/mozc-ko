@@ -94,22 +94,30 @@ try {
         $linuxRoot = ((& $wsl --distribution $CacheDistro --cd / --exec wslpath -u $storage) -join '').Trim()
         if ($LASTEXITCODE -ne 0 -or $linuxRoot -notmatch '^/[a-zA-Z0-9/_.-]+$') { throw "Cannot map $storage into $CacheDistro." }
         $distributionArg = if ($CacheDistro -match '\s') { '"{0}"' -f $CacheDistro } else { $CacheDistro }
-        $arguments = @('--distribution', $distributionArg, '--cd', '/', '--exec', "$linuxRoot/$asset",
-            '--dir', "$linuxRoot/cas", '--max_size', $targetGiB, '--max_size_hard_limit', $hardLimitGiB,
-            '--http_address', '127.0.0.1:17691', '--grpc_address', 'none', '--access_log_level', 'none')
-        $runtime = Start-Process -FilePath $wsl -ArgumentList $arguments -WindowStyle Hidden -PassThru `
-            -RedirectStandardOutput "$storage/cache.log" -RedirectStandardError "$storage/cache-errors.log"
-        $state = @{ Id = $runtime.Id; StartTicks = [string]$runtime.StartTime.ToUniversalTime().Ticks; Distro = $CacheDistro }
-        [IO.File]::WriteAllText("$processFile.tmp", ($state | ConvertTo-Json -Compress))
-        [IO.File]::Move("$processFile.tmp", $processFile, $true)
+        $shellCommand = "exec '$linuxRoot/$asset' --dir '$linuxRoot/cas' --max_size $targetGiB --max_size_hard_limit $hardLimitGiB --http_address 127.0.0.1:17691 --grpc_address none --access_log_level none >'$linuxRoot/cache.log' 2>'$linuxRoot/cache-errors.log'"
+        # Launch via WMI so wsl.exe runs outside the caller's job object and survives shell exit.
+        $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+        $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+            CommandLine = "`"$wsl`" --distribution $distributionArg --cd / --exec /bin/sh -c `"$shellCommand`""
+            ProcessStartupInformation = $startup
+        }
+        if ($created.ReturnValue -ne 0) {
+            throw "Failed to start bazel-remote in $CacheDistro (Win32_Process.Create returned $($created.ReturnValue))."
+        }
+        $runtime = Get-Process -Id $created.ProcessId -ErrorAction SilentlyContinue
+        if ($runtime) {
+            $state = @{ Id = $runtime.Id; StartTicks = [string]$runtime.StartTime.ToUniversalTime().Ticks; Distro = $CacheDistro }
+            [IO.File]::WriteAllText("$processFile.tmp", ($state | ConvertTo-Json -Compress))
+            [IO.File]::Move("$processFile.tmp", $processFile, $true)
+        }
     }
 
-    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $deadline = [DateTime]::UtcNow.AddSeconds(180)
     do {
         $status = Get-CacheStatus
         if ($status) { break }
-        $runtime.Refresh()
-        if ($runtime.HasExited -or [DateTime]::UtcNow -ge $deadline) {
+        if ($runtime) { $runtime.Refresh() }
+        if (-not $runtime -or $runtime.HasExited -or [DateTime]::UtcNow -ge $deadline) {
             throw "bazel-remote did not become available at $endpoint. Check localhost forwarding and $storage/cache-errors.log."
         }
         Start-Sleep -Milliseconds 500

@@ -167,6 +167,10 @@ if ($InstallSlotWrapper -or !(Test-Path -LiteralPath $slotWrapper -PathType Leaf
     }
 }
 $rc = & (Join-Path $PSScriptRoot 'setup_bazel_cache.ps1') -CacheDistro $CacheDistro
+$cacheLocation = Join-Path $env:LOCALAPPDATA 'mozc-ko/cache-v2.location'
+$cacheRoot = if (Test-Path -LiteralPath $cacheLocation) { (Get-Content -LiteralPath $cacheLocation -Raw).Trim() } else { '(unknown)' }
 
 Write-Host "Shared dependencies: $dependencies"
+Write-Host "Shared Bazel cache: $cacheRoot/cas (bazel-remote 11 GiB soft, 12 GiB hard), repository: $cacheRoot/repository"
+Write-Host "Runtime configuration: $rc"
 Write-Host "From src: & $slotWrapper bazelisk `"--bazelrc=$rc`" build //:package --config release_build"

@@ -14,7 +14,11 @@ $commandArgs = @(
         }
     }
 )
-$slotCount = 3
+$slotCount = if ($env:MOZC_BAZEL_MAX_SLOTS -match '^\d+$') {
+    [Math]::Min([Math]::Max([int]$env:MOZC_BAZEL_MAX_SLOTS, 1), 4)
+} else {
+    3
+}
 $slots = Join-Path $PSScriptRoot 'slots'
 $legacyQueue = Join-Path $PSScriptRoot 'queue'
 
@@ -22,15 +26,42 @@ $legacyQueue = Join-Path $PSScriptRoot 'queue'
 # on another volume, which must also have headroom.
 $sharedLocation = Join-Path $env:LOCALAPPDATA 'mozc-ko/cache-v2.location'
 $remoteRc = Join-Path $env:LOCALAPPDATA 'mozc-ko/remote.bazelrc'
+$usesRemoteRc = $false
 $storagePaths = @($env:MOZC_BAZEL_STORAGE)
 $hasOutputOverride = [bool]$env:MOZC_BAZEL_STORAGE
 foreach ($argument in $commandArgs) {
     if ($argument -match '^--(output_user_root|output_base|repository_cache|disk_cache)=(.+)$') {
         $storagePaths += $Matches[2].Trim('"')
         if ($Matches[1] -in 'output_user_root', 'output_base') { $hasOutputOverride = $true }
-    } elseif ($argument -match '^--bazelrc=(.+)$' -and $Matches[1].Trim('"').Replace('/', '\') -ieq $remoteRc -and (Test-Path -LiteralPath $sharedLocation)) {
-        $storagePaths += (Get-Content -LiteralPath $sharedLocation -Raw).Trim()
-        $hasOutputOverride = $true
+    } elseif ($argument -match '^--bazelrc=(.+)$' -and $Matches[1].Trim('"').Replace('/', '\') -ieq $remoteRc) {
+        $usesRemoteRc = $true
+        if (Test-Path -LiteralPath $sharedLocation) {
+            $storagePaths += (Get-Content -LiteralPath $sharedLocation -Raw).Trim()
+            $hasOutputOverride = $true
+        }
+    }
+}
+if ($usesRemoteRc) {
+    $cacheReady = $false
+    try {
+        $null = Invoke-RestMethod 'http://127.0.0.1:17691/status' -NoProxy -TimeoutSec 2 -ErrorAction Stop
+        $cacheReady = $true
+    } catch {
+        $cacheSetup = @('tools/ko/setup_bazel_cache.ps1', '../tools/ko/setup_bazel_cache.ps1') |
+            ForEach-Object { Join-Path $PWD $_ } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+        if ($cacheSetup) {
+            try {
+                $null = & $cacheSetup
+                $cacheReady = $true
+            } catch {
+                [Console]::Error.WriteLine("WARNING: Failed to restart shared bazel-remote cache: $_")
+            }
+        }
+        if (-not $cacheReady) {
+            [Console]::Error.WriteLine('WARNING: Shared bazel-remote cache at http://127.0.0.1:17691 is not reachable. Run tools/ko/setup_worktree.ps1.')
+        }
     }
 }
 if (!$hasOutputOverride -and [IO.Path]::GetFileNameWithoutExtension($command) -in 'bazel', 'bazelisk') {
@@ -97,7 +128,12 @@ try {
                     }
                     $active = $slotCount - @($available).Count
                     $freeRam = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB
-                    $ramNeeded = 8GB + $active * 4GB
+                    # Free RAM already excludes running builds. One new build uses
+                    # at most --local_resources=memory=4096, so 8 GiB leaves room
+                    # for the next build plus the rest of the desktop.
+                    $ramNeeded = 8GB
+                    # A cold build can peak around 8 GiB in its output base before
+                    # trimming; keep one 20 GiB floor and 3 GiB per active build.
                     $diskNeeded = 20GB + $active * 3GB
                     $lowDisk = @($volumes | Where-Object { $_.AvailableFreeSpace -lt $diskNeeded })
                     if ($freeRam -ge $ramNeeded -and !$lowDisk) {
