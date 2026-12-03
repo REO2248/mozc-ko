@@ -1387,6 +1387,43 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
   EXPECT_EQ(store_->text, L"있습니다");
 }
 
+TEST_F(KoreanTsfTest, CompletionReachesRendererWhenOnlyViewIsLaidOut) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->no_layout = true;
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_EQ(store_->text, L"있습니");
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(service_.pending_render);
+  const auto& command = *service_.pending_render;
+  ASSERT_TRUE(command.visible());
+  ASSERT_EQ(command.output().candidate_window().category(),
+            commands::SUGGESTION);
+  ASSERT_GT(command.output().candidate_window().candidate_size(), 0);
+  EXPECT_EQ(command.output().candidate_window().candidate(0).value(),
+            "있습니다");
+  const auto& position = command.application_info().composition_target();
+  EXPECT_GT(position.line_height(), 0);
+  EXPECT_EQ(position.top_left().x(), position.document_area().left());
+  EXPECT_EQ(position.top_left().y(), position.document_area().top());
+  renderer_->UpdateLayout(command);
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  service_.defer_render = false;
+  store_->no_layout = false;
+  service_.PostUIUpdateMessage();
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  RECT bounds{};
+  ASSERT_TRUE(::GetWindowRect(State().suggestion_window, &bounds));
+  EXPECT_GE(bounds.top, 50);
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
 TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   wchar_t path[MAX_PATH];
   const DWORD length = ::GetEnvironmentVariableW(

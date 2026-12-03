@@ -289,12 +289,18 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
                                target_range.get(), &text_rect, &clipped);
   bool use_view_anchor = false;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  // Some text stores expose the edit view before laying out the range
-  // requested by explicit Hanja reconversion. Keep the candidate list
-  // visible and let the renderer confirm it using the view as the anchor.
-  use_view_anchor =
-      korean->session.HasHanja() && !::IsRectEmpty(&document_rect) &&
-      (hr == TF_E_NOLAYOUT || (SUCCEEDED(hr) && ::IsRectEmpty(&text_rect)));
+  // Chromium can update the composition in TSF before the new character
+  // bounds arrive from the page. Use the visible edit view while the caret
+  // has no geometry. A later layout notification restores the caret anchor.
+  // A zero-width caret with a valid height still provides a usable anchor.
+  const bool missing_bounds =
+      SUCCEEDED(hr) && text_rect.left == text_rect.right &&
+      text_rect.top == text_rect.bottom;
+  const bool missing_hanja_bounds =
+      korean->session.HasHanja() && SUCCEEDED(hr) && ::IsRectEmpty(&text_rect);
+  use_view_anchor = !::IsRectEmpty(&document_rect) &&
+                    (hr == TF_E_NOLAYOUT || missing_bounds ||
+                     missing_hanja_bounds);
   if (use_view_anchor) {
     text_rect = {document_rect.left, document_rect.top, document_rect.left + 1,
                  document_rect.top + 1};
