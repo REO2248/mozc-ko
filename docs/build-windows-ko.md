@@ -109,6 +109,7 @@ RAM 4 GiB とディスク 3 GiB を基準に加える。古いスロットスク
 ```powershell
 .\tools\ko\clean_bazel_outputs.ps1         # 削除候補とサイズを表示
 .\tools\ko\clean_bazel_outputs.ps1 -Delete # 記録されたワークスペースが消えた output base を削除
+.\tools\ko\clean_bazel_outputs.ps1 -OutputUserRoot "$env:MOZC_BAZEL_STORAGE/out"
 ```
 
 サイズは通常ファイルの合計。スクリプトは Bazel の `DO_NOT_BUILD_HERE` を使い、

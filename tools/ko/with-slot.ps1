@@ -23,12 +23,18 @@ $legacyQueue = Join-Path $PSScriptRoot 'queue'
 $sharedLocation = Join-Path $env:LOCALAPPDATA 'mozc-ko/cache-v2.location'
 $remoteRc = Join-Path $env:LOCALAPPDATA 'mozc-ko/remote.bazelrc'
 $storagePaths = @($env:MOZC_BAZEL_STORAGE)
+$hasOutputOverride = [bool]$env:MOZC_BAZEL_STORAGE
 foreach ($argument in $commandArgs) {
-    if ($argument -match '^--(?:output_user_root|output_base|repository_cache|disk_cache)=(.+)$') {
-        $storagePaths += $Matches[1].Trim('"')
+    if ($argument -match '^--(output_user_root|output_base|repository_cache|disk_cache)=(.+)$') {
+        $storagePaths += $Matches[2].Trim('"')
+        if ($Matches[1] -in 'output_user_root', 'output_base') { $hasOutputOverride = $true }
     } elseif ($argument -match '^--bazelrc=(.+)$' -and $Matches[1].Trim('"').Replace('/', '\') -ieq $remoteRc -and (Test-Path -LiteralPath $sharedLocation)) {
         $storagePaths += (Get-Content -LiteralPath $sharedLocation -Raw).Trim()
+        $hasOutputOverride = $true
     }
+}
+if (!$hasOutputOverride -and [IO.Path]::GetFileNameWithoutExtension($command) -in 'bazel', 'bazelisk') {
+    $storagePaths += if ($env:TEST_TMPDIR) { $env:TEST_TMPDIR } elseif ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
 }
 if (!($storagePaths | Where-Object { $_ })) {
     $storagePaths = @($PWD.ProviderPath)
