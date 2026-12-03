@@ -87,6 +87,40 @@ mozc_embed_file(
     var_name = "kSymbolTable",
 )
 
+cc_binary(
+    name = "mozc-ko-server",
+    srcs = ["korean_server_main.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_server",
+        "//base:init_mozc",
+        "//base:run_level",
+        "@com_google_absl//absl/log",
+    ],
+)
+
+genrule(
+    name = "runtime_licenses",
+    srcs = [
+        "@com_google_absl//:LICENSE",
+        "@com_google_protobuf//:LICENSE",
+        "@com_google_protobuf//third_party/utf8_range:LICENSE",
+    ],
+    outs = ["third-party-licenses.txt"],
+    cmd = """
+      {
+        printf 'Abseil (Apache-2.0)\\n\\n'
+        cat $(location @com_google_absl//:LICENSE)
+        printf '\\nProtocol Buffers (BSD-3-Clause)\\n\\n'
+        cat $(location @com_google_protobuf//:LICENSE)
+        printf '\\nutf8_range (MIT)\\n\\n'
+        cat $(location @com_google_protobuf//third_party/utf8_range:LICENSE)
+      } > "$@"
+    """,
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
 cc_library(
     name = "korean_server",
     srcs = [

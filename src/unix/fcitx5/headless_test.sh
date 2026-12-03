@@ -3,11 +3,18 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 set -euo pipefail
+if (( $# > 1 )); then
+  echo 'Usage: headless_test.sh [EXTRACTED_INSTALL_ROOT]' >&2
+  exit 2
+fi
+stage=
+if [[ $# == 1 ]]; then
+  stage=$(realpath -e -- "$1")
+fi
 cd "$(dirname "$0")/../.."
-server=$(realpath bazel-bin/server/mozc_server)
-addon=$(realpath bazel-bin/unix/fcitx5/fcitx5-mozc-ko.so)
-fcitx_libdir=$(pkg-config --variable=libdir Fcitx5Core)/fcitx5
-fcitx_datadir=$(pkg-config --variable=prefix Fcitx5Core)/share/fcitx5
+fcitx_libdir="$(pkg-config --variable=libdir Fcitx5Core)/fcitx5"
+prefix=$(pkg-config --variable=prefix Fcitx5Core)
+fcitx_datadir="$prefix/share/fcitx5"
 fcitx_version=$(pkg-config --modversion Fcitx5Core)
 temp=$(mktemp -d)
 server_pid=
@@ -25,11 +32,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$temp"/{runtime,config/fcitx5,lib,share/addon,share/inputmethod}
+mkdir -p "$temp"/{runtime,config/fcitx5,share/addon}
 chmod 700 "$temp/runtime"
-cp "$addon" "$temp/lib/"
-cp unix/fcitx5/mozc-ko-addon.conf "$temp/share/addon/mozc-ko.conf"
-cp unix/fcitx5/mozc-ko.conf "$temp/share/inputmethod/"
+if [[ -n "$stage" ]]; then
+  server="$stage$prefix/bin/mozc-ko-server"
+  addon_dir="$stage$fcitx_libdir"
+  data_dir="$stage$fcitx_datadir"
+else
+  server=$(realpath -e "${BAZEL_BIN:-bazel-bin}/unix/fcitx5/mozc-ko-server")
+  addon_dir=$(realpath -e "${BAZEL_BIN:-bazel-bin}/unix/fcitx5")
+  data_dir="$temp/share"
+  mkdir -p "$data_dir/inputmethod"
+  cp unix/fcitx5/mozc-ko-addon.conf "$data_dir/addon/mozc-ko.conf"
+  cp unix/fcitx5/mozc-ko.conf "$data_dir/inputmethod/"
+fi
+test -r "$addon_dir/fcitx5-mozc-ko.so"
+test -r "$data_dir/addon/mozc-ko.conf"
+test -r "$data_dir/inputmethod/mozc-ko.conf"
 sed "s/@PROJECT_VERSION@/$fcitx_version/g" \
   "$fcitx_datadir/testing/addon/testfrontend.conf" > "$temp/share/addon/testfrontend.conf"
 cat > "$temp/share/addon/mozc-ko-test-ui.conf" <<'EOF'
@@ -57,10 +76,10 @@ export MOZC_KO_PROFILE_DIR="$temp/new/profile/mozc"
 export XDG_CONFIG_HOME="$temp/config"
 export XDG_DATA_HOME="$temp/share"
 export XDG_RUNTIME_DIR="$temp/runtime"
-export FCITX_DATA_DIRS="$temp/share:$fcitx_datadir"
-export FCITX_ADDON_DIRS="$temp/lib:$fcitx_libdir"
+export FCITX_DATA_DIRS="$temp/share${stage:+:$data_dir}:$fcitx_datadir"
+export FCITX_ADDON_DIRS="$addon_dir:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-"$server" --fcitx5_korean --log_dir="$temp" > "$temp/server.log" 2>&1 &
+"$server" --log_dir="$temp" > "$temp/server.log" 2>&1 &
 server_pid=$!
 for ((attempt = 0; attempt < 100; ++attempt)); do
   kill -0 "$server_pid"
@@ -75,7 +94,7 @@ if ! grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" ||
   exit 1
 fi
 echo 'PASS server starts with a fresh profile and missing parents'
-echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+printf 'layout: DUBEOLSIK\nhanja_learning: false\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
 if timeout 20 "$temp/headless_test" -D --disable all \
   --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1; then

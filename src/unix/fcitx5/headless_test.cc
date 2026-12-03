@@ -144,6 +144,14 @@ void Run(fcitx::Instance& instance, bool& draw) {
 
   ga();
   expect_commit("가");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "first Enter did not commit the preedit without a newline");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "second Enter should reach the application");
+  std::cout << "PASS composing Enter commits and the next Enter passes through\n";
+
+  ga();
+  expect_commit("가");
   ic->focusOut();
   ic->focusIn();
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
@@ -161,6 +169,17 @@ void Run(fcitx::Instance& instance, bool& draw) {
   Require(preedit().empty() && !ic->inputPanel().candidateList(),
           "mouse selection did not complete Hanja conversion");
   std::cout << "PASS preedit-only Hanja and mouse selection\n";
+
+  ga();
+  Require(send(FcitxKey_Hangul_Hanja) && candidate(0) == first_hanja,
+          "Hanja candidate was not displayed before Enter");
+  expect_commit(first_hanja);
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty() &&
+              !ic->inputPanel().candidateList(),
+          "Enter did not commit the displayed Hanja candidate");
+  Require(!send(FcitxKey_Return, KEY_ENTER),
+          "Enter after Hanja commit should reach the application");
+  std::cout << "PASS Hanja Enter selects the candidate and the next Enter passes through\n";
 
   for (const auto cursor : {1u, 2u}) {
     surrounding("🙂가끝", cursor, 3u - cursor);
