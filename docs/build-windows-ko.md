@@ -123,6 +123,63 @@ bazel-remote が停止していればラッパーが `tools/ko/setup_bazel_cache
 サイズは通常ファイルの合計。スクリプトは Bazel の `DO_NOT_BUILD_HERE` を使い、
 削除の直前にもワークスペースの存在を確認する。
 
+## キャッシュあり/なしの比較
+
+共有キャッシュの効果は、同じ worktree・同じターゲットを空の output base で 2 回
+実行して比べる。1 回目は共有 bazel-remote、2 回目は remote / disk の action cache を
+無効にする。リポジトリキャッシュは両方で共有し、外部アーカイブの取得時間を揃える。
+PowerShell は `-NoProfile` で起動し、N: は使わない。
+
+```powershell
+$storage = (Get-Content "$env:LOCALAPPDATA\mozc-ko\cache-v2.location" -Raw).Trim()
+$cacheRc = Join-Path $env:TEMP 'mozc-cache.bazelrc'
+$noCacheRc = Join-Path $env:TEMP 'mozc-nocache.bazelrc'
+@(
+  "common --repository_cache=$storage/repository"
+  'common --experimental_repository_cache_hardlinks'
+  'build --disk_cache='
+  'build --remote_cache=http://127.0.0.1:17691'
+  'build --remote_download_toplevel'
+  'build --jobs=4'
+  'build --local_resources=memory=4096'
+) | Set-Content -LiteralPath $cacheRc
+@(
+  "common --repository_cache=$storage/repository"
+  'common --experimental_repository_cache_hardlinks'
+  'build --disk_cache='
+  'build --jobs=4'
+  'build --local_resources=memory=4096'
+) | Set-Content -LiteralPath $noCacheRc
+
+$targets = '//hangul:all', '//hanja:dictionary_test', '//ko_predict:predictor_test'
+
+# あり: 共有キャッシュ (warm)
+pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk --nohome_rc `
+  "--bazelrc=$cacheRc" "--output_base=D:/bz/ab/warm" test `
+  --config=release_build --build_tests_only --nocache_test_results @targets
+
+# なし: action cache を持たない一時 bazelrc と空の output base
+pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk --nohome_rc `
+  "--bazelrc=$noCacheRc" "--output_base=D:/bz/ab/cold" test `
+  --config=release_build --build_tests_only --nocache_test_results @targets
+```
+
+比較する値は Bazel の `INFO: Elapsed time`、`INFO: N processes:` の
+remote cache hit / local、終了後の output base のサイズ、プロセスツリーの
+ピーク RAM。output base のサイズは reparse point を除いて数える。
+
+```powershell
+$base = 'D:/bz/ab/cold'
+$bytes = (Get-ChildItem $base -Recurse -File -Force -ErrorAction SilentlyContinue |
+  Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+  Measure-Object Length -Sum).Sum
+'{0:N2} GiB' -f ($bytes / 1GB)
+```
+
+空き容量が 20 GiB を下回るドライブでは `with-slot.ps1` がビルドを待機させる。
+output base を D: に置く場合も、共有 bazelrc は C: のキャッシュを確認するため、
+比較測定では上のようにキャッシュ設定を複製した一時 bazelrc を使う。
+
 ## Anaconda と Qt
 
 `PATH` に `anaconda3\Library\bin` があると、Qt の CMake が Anaconda の zstd を見つけ、
