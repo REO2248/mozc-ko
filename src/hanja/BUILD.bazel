@@ -16,7 +16,7 @@ exports_files(
 )
 
 exports_files(
-    ["context_expansion.tsv", "nikl_frequency.tsv", "cc0_frequency.tsv"],
+    ["context_expansion.tsv", "context_topics.txt", "nikl_frequency.tsv", "cc0_frequency.tsv"],
     visibility = ["//session:__pkg__"],
 )
 

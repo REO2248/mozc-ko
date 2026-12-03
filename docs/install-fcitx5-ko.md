@@ -31,6 +31,7 @@ sudo install -Dm644 unix/fcitx5/mozc-ko.conf /usr/share/fcitx5/inputmethod/mozc-
 sudo install -Dm755 bazel-bin/server/mozc_server /usr/local/lib/mozc-ko/mozc_server
 sudo install -Dm644 ../LICENSE /usr/local/share/doc/mozc-ko/LICENSE
 sudo install -Dm644 data/libhangul/NOTICE /usr/local/share/doc/mozc-ko/libhangul-NOTICE
+sudo install -Dm644 hanja/context_NOTICE /usr/local/share/doc/mozc-ko/hanja-context-NOTICE
 sudo install -Dm644 ko_predict/data/NOTICE /usr/local/share/doc/mozc-ko/ko-predict-NOTICE
 sudo install -Dm644 ko_typo/LICENSE /usr/local/share/doc/mozc-ko/ko-typo-LICENSE
 sudo install -Dm644 ko_rewriter/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/LICENSE.unicode

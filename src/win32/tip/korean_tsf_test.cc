@@ -1995,9 +1995,12 @@ TEST_F(KoreanTsfTest, ReportsHanjaKeyLatencyWithSurroundingText) {
   std::vector<double> without_context;
   std::vector<double> added;
   const auto sample = [&](bool surrounding) {
-    store_->SetDocument(surrounding ? L"이것이 진짜 사기라면 혐의를 확인하자"
-                                   : L" 사기라면 ");
-    store_->Select(surrounding ? 7 : 1, surrounding ? 11 : 5);
+    const std::wstring document =
+        surrounding ? L"지금 이것이 진짜 사기라면 혐의를 먼저 확인하자"
+                    : L" 사기라면 ";
+    const auto start = static_cast<LONG>(document.find(L"사기라면"));
+    store_->SetDocument(document);
+    store_->Select(start, start + 4);
     const auto begin = Clock::now();
     Key(VK_HANJA, 0, false);
     FinishQueuedKeys();

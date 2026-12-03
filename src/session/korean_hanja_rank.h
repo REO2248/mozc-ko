@@ -28,9 +28,11 @@ const ko_morph::Segmenter* GetHanjaSegmenter();
 std::vector<HanjaContextWord> HanjaContextWords(std::string_view left,
                                                 std::string_view right);
 
-// The old adjacent surface feature, used to stratify the fixed evaluation.
-bool HasLegacyHanjaCue(std::string_view reading,
-                      const std::vector<HanjaContextWord>& words);
+// Surface coverage for the evaluation. The original ranker used only the
+// original cue list and adjacent eojeol.
+bool HasHanjaSurfaceCue(std::string_view reading,
+                        const std::vector<HanjaContextWord>& words,
+                        bool legacy_only);
 
 // Promote one system spelling behind user dictionary rows. Keep incoming order
 // on unresolved evidence. An explicit history preference beats frequency.

@@ -88,6 +88,13 @@ mozc_embed_file(
 )
 
 mozc_embed_file(
+    name = "korean_hanja_topics",
+    srcs = ["//hanja:context_topics.txt"],
+    out = "korean_hanja_topics.inc",
+    var_name = "kHanjaTopics",
+)
+
+mozc_embed_file(
     name = "korean_hanja_cc0_frequency",
     srcs = ["//hanja:cc0_frequency.tsv"],
     out = "korean_hanja_cc0_frequency.inc",
@@ -109,6 +116,7 @@ mozc_cc_library(
         ":korean_hanja_examples",
         ":korean_hanja_expansion",
         ":korean_hanja_frequency",
+        ":korean_hanja_topics",
         ":korean_hanja_cc0_frequency",
     ],
     hdrs = [

@@ -4,6 +4,7 @@
 
 import argparse
 from collections import defaultdict
+import math
 from pathlib import Path
 import random
 
@@ -18,7 +19,21 @@ def interval(pairs, seed=20261203, repetitions=10000):
         chosen = rng.choices(pairs, k=len(pairs))
         samples.append(100 * sum(d for d, _ in chosen) / sum(n for _, n in chosen))
     samples.sort()
-    return f"[{samples[249]:+.2f}, {samples[9749]:+.2f}] pp"
+    low = math.ceil(repetitions * 0.025) - 1
+    high = math.ceil(repetitions * 0.975) - 1
+    return f"[{samples[low]:+.2f}, {samples[high]:+.2f}] pp"
+
+
+def wilson(hits, total):
+    if not total:
+        return "n/a"
+    z = 1.96
+    p = hits / total
+    denominator = 1 + z * z / total
+    center = (p + z * z / (2 * total)) / denominator
+    margin = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total**2))
+    margin /= denominator
+    return f"[{100 * (center - margin):.1f}, {100 * (center + margin):.1f}]%"
 
 
 def report(rows):
@@ -30,7 +45,8 @@ def report(rows):
         return
     for idx, label in enumerate(("dictionary", "frequency", "context"), 1):
         hits = sum(flags[idx] for _, flags in rows)
-        print(f"{label} top-1: {hits}/{len(rows)} ({100 * hits / len(rows):.1f}%)")
+        print(f"{label} top-1: {hits}/{len(rows)} ({100 * hits / len(rows):.1f}%), "
+              f"Wilson {wilson(hits, len(rows))}")
     for base, changed, label in ((1, 4, "dictionary"), (2, 5, "frequency")):
         promoted = sum(f[changed] for _, f in rows)
         wrong = sum(f[changed] and not f[3] for _, f in rows)
@@ -41,12 +57,13 @@ def report(rows):
             for flags in docs.values()
         ]
         print(f"vs {label}: {won} won, {lost} lost, {wrong}/{promoted} wrong "
-              f"promotions, {100 * (won - lost) / len(rows):+.2f} pp "
+              f"promotions (Wilson {wilson(wrong, promoted)}), "
+              f"{100 * (won - lost) / len(rows):+.2f} pp "
               f"{interval(differences)}")
-    print("top-3 dictionary/context: "
-          f"{sum(f[6] for _,f in rows)}/{sum(f[7] for _,f in rows)}")
-    print("first Hanja key resolved/correct: "
-          f"{sum(f[8] for _,f in rows)}/{sum(f[9] for _,f in rows)}")
+    print(f"top-3 dictionary: {sum(f[6] for _, f in rows)}/{len(rows)}, "
+          f"context: {sum(f[7] for _, f in rows)}/{len(rows)}")
+    print(f"first Hanja key resolved: {sum(f[8] for _, f in rows)}/{len(rows)}, "
+          f"correct: {sum(f[9] for _, f in rows)}/{len(rows)}")
 
 
 def main():
@@ -62,8 +79,10 @@ def main():
         parser.error("no hanja_eval rows in test output")
     for label, group in (
         ("Overall", rows),
-        ("Known legacy cue", [row for row in rows if row[1][0]]),
-        ("Unknown legacy cue", [row for row in rows if not row[1][0]]),
+        ("Known surface cue", [row for row in rows if row[1][0]]),
+        ("Unknown surface cue", [row for row in rows if not row[1][0]]),
+        ("Known legacy cue", [row for row in rows if row[1][-1]]),
+        ("Unknown legacy cue", [row for row in rows if not row[1][-1]]),
     ):
         print(label)
         report(group)

@@ -41,7 +41,7 @@ def main():
         output.write("# NIKL 현대 국어 사용 빈도 조사 (2002), KOGL Type 1. See context_NOTICE.\n")
         output.write("# reading\tspelling\tnoun count\n")
         for reading, senses in sorted(counts.items()):
-            if len(senses) < 2:
+            if len(senses) == 1 and max(senses.values()) < 50:
                 continue
             for spelling, count in sorted(senses.items()):
                 output.write(f"{reading}\t{spelling}\t{count}\n")
