@@ -14,6 +14,19 @@
 
 namespace mozc::config {
 
+namespace {
+
+std::optional<KoreanConfig::Layout> KoreanRegistryLayout(
+    KoreanRegistryReader read) {
+  const auto layout = read(L"KoreanLayout");
+  if (!layout || *layout > KoreanConfig::SEBEOLSIK_FINAL) {
+    return std::nullopt;
+  }
+  return static_cast<KoreanConfig::Layout>(*layout);
+}
+
+}  // namespace
+
 Config::HistoryLearningLevel KoreanHanjaHistoryLevel(const Config& config) {
   return config.incognito_mode() || !config.korean_config().hanja_learning()
              ? Config::NO_HISTORY
@@ -82,9 +95,8 @@ KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
                                         KoreanRegistryReader read) {
   KoreanConfig result = config;
   if (!result.has_layout()) {
-    if (const auto layout = read(L"KoreanLayout");
-        layout && *layout <= KoreanConfig::SEBEOLSIK_FINAL) {
-      result.set_layout(static_cast<KoreanConfig::Layout>(*layout));
+    if (const auto layout = KoreanRegistryLayout(read)) {
+      result.set_layout(*layout);
     }
   }
 
@@ -131,6 +143,11 @@ std::optional<uint32_t> ReadKoreanRegistryDword(const wchar_t* name) {
     return std::nullopt;
   }
   return value;
+}
+
+KoreanConfig::Layout ReadKoreanLayout(const KoreanConfig& config) {
+  if (config.has_layout()) return config.layout();
+  return KoreanRegistryLayout(ReadKoreanRegistryDword).value_or(config.layout());
 }
 
 KoreanConfig ReadKoreanConfig(const Config& config) {

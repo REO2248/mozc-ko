@@ -155,6 +155,7 @@ class TipPrivateContext::InternalState {
   VKBackBasedDeleter deleter_;
   std::shared_ptr<KoreanContextState> korean_state_;
   std::optional<config::KoreanConfig> korean_settings_;
+  KoreanLayout applied_korean_layout_ = KoreanLayout::kDubeolsik;
   bool korean_input_settings_pending_ = false;
   bool korean_suggestion_settings_pending_ = false;
   bool right_alt_toggles_ = true;
@@ -182,8 +183,9 @@ void TipPrivateContext::EnsureInitialized() {
   if (!state_->korean_state_) {
     const auto settings =
         config::ReadKoreanConfig(*config::ConfigHandler::GetSharedConfig());
+    state_->applied_korean_layout_ = ToKoreanLayout(settings.layout());
     state_->korean_state_ =
-        std::make_shared<KoreanContextState>(ToKoreanLayout(settings.layout()));
+        std::make_shared<KoreanContextState>(state_->applied_korean_layout_);
     RefreshKoreanConfig(settings);
     ApplyKoreanInputSettings();
     ClearKoreanHistoryIfRequested();
@@ -219,8 +221,7 @@ bool TipPrivateContext::RefreshKoreanConfig(
     return false;
   }
   state_->korean_input_settings_pending_ |=
-      !old || old->layout() != settings.layout() ||
-      old->right_alt_toggles() != settings.right_alt_toggles() ||
+      !old || old->right_alt_toggles() != settings.right_alt_toggles() ||
       old->right_ctrl_converts() != settings.right_ctrl_converts() ||
       old->no_space_keys() != settings.no_space_keys() ||
       old->no_space_toggle() != settings.no_space_toggle() ||
@@ -257,19 +258,30 @@ void TipPrivateContext::ApplyKoreanSuggestionSettings() {
 void TipPrivateContext::ApplyKoreanInputSettings() {
   ApplyKoreanSuggestionSettings();
   auto& context = *state_->korean_state_;
-  if (!state_->korean_input_settings_pending_) return;
   const auto& settings = *state_->korean_settings_;
-  state_->right_alt_toggles_ = settings.right_alt_toggles();
-  state_->right_ctrl_converts_ = settings.right_ctrl_converts();
+  if (state_->korean_input_settings_pending_) {
+    state_->right_alt_toggles_ = settings.right_alt_toggles();
+    state_->right_ctrl_converts_ = settings.right_ctrl_converts();
+  }
   if (context.session.IsComposing() ||
       context.session.HasHanja() || context.composition || context.editing ||
       context.edit || context.close.pending || !context.keys.empty() ||
       context.replay_pending) {
     return;
   }
+  // Registry writes do not wake the configuration file watcher. Resolve the
+  // layout before starting a new composition, using the same precedence as
+  // the settings page.
+  const auto shared_config = config::ConfigHandler::GetSharedConfig();
+  const KoreanLayout layout =
+      ToKoreanLayout(config::ReadKoreanLayout(shared_config->korean_config()));
+  if (layout == state_->applied_korean_layout_ &&
+      !state_->korean_input_settings_pending_) {
+    return;
+  }
   if (context.session.HasSuggestions()) context.CancelSuggestions();
-  context.session.SetInputMethod(ToKoreanLayout(settings.layout()),
-                                 settings.engine_options());
+  context.session.SetInputMethod(layout, settings.engine_options());
+  state_->applied_korean_layout_ = layout;
   state_->no_space_keys_ = settings.no_space_keys();
   state_->no_space_toggle_ = settings.no_space_toggle();
   context.session.SetNoSpaceToggleEnabled(
