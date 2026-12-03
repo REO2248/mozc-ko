@@ -2711,6 +2711,22 @@ TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   EXPECT_EQ(store_->text, L"이전 學校");
 }
 
+TEST_F(KoreanTsfTest, RendererMouseSelectsHanjaCandidate) {
+  Type("gkrry");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_TRUE(State().session.HasHanja());
+
+  EXPECT_TRUE(TipEditSession::OnRendererCallbackAsync(
+      &service_, context_.get(), commands::SessionCommand::SELECT_CANDIDATE,
+      0));
+  FinishQueuedKeys();
+  service_.Pump();
+
+  EXPECT_EQ(store_->text, L"學校");
+  EXPECT_FALSE(State().session.HasHanja());
+}
+
 TEST_F(KoreanTsfTest, HostReconversionIsExposedByFunctionProvider) {
   auto text_service = TipTextServiceFactory::Create();
   wil::com_ptr_nothrow<ITfFunctionProvider> provider;

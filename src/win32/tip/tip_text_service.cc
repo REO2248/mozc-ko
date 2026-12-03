@@ -1801,6 +1801,14 @@ class TipTextServiceImpl
     return message;
   }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  static UINT RendererMouseMessage() {
+    static const UINT message =
+        ::RegisterWindowMessageW(kMessageReceiverMessageName);
+    return message;
+  }
+#endif
+
   HRESULT InitRendererCallbackWindow() {
     if (::IsWindow(renderer_callback_window_handle_)) {
       return S_FALSE;
@@ -1819,6 +1827,14 @@ class TipTextServiceImpl
       renderer_callback_window_handle_ = nullptr;
       return E_FAIL;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                         RendererMouseMessage())) {
+      ::DestroyWindow(renderer_callback_window_handle_);
+      renderer_callback_window_handle_ = nullptr;
+      return E_FAIL;
+    }
+#endif
     return S_OK;
   }
 
@@ -1844,9 +1860,30 @@ class TipTextServiceImpl
         self->OnRendererCallback(wparam, lparam);
         return 0;
       }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (message == RendererMouseMessage()) {
+        self->OnRendererMouseCallback(wparam, lparam);
+        return 0;
+      }
+#endif
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  void OnRendererMouseCallback(WPARAM wparam, LPARAM lparam) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    if (FAILED(thread_mgr_->GetFocus(&document_manager)) || !document_manager) {
+      return;
+    }
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (FAILED(document_manager->GetTop(&context)) || !context) {
+      return;
+    }
+    TipEditSession::OnRendererCallbackAsync(this, context.get(), wparam,
+                                            lparam);
+  }
+#endif
 
   void OnRendererCallback(WPARAM wparam, LPARAM lparam) {
     wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
