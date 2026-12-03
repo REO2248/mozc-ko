@@ -30,10 +30,15 @@ chmod 700 "$temp/runtime"
 cp "$addon" "$temp/lib/"
 cp unix/fcitx5/mozc-ko-addon.conf "$temp/share/addon/mozc-ko.conf"
 cp unix/fcitx5/mozc-ko.conf "$temp/share/inputmethod/"
-for addon_name in testfrontend testui; do
-  sed "s/@PROJECT_VERSION@/$fcitx_version/g" \
-    "$fcitx_datadir/testing/addon/$addon_name.conf" > "$temp/share/addon/$addon_name.conf"
-done
+sed "s/@PROJECT_VERSION@/$fcitx_version/g" \
+  "$fcitx_datadir/testing/addon/testfrontend.conf" > "$temp/share/addon/testfrontend.conf"
+cat > "$temp/share/addon/mozc-ko-test-ui.conf" <<'EOF'
+[Addon]
+Name=Mozc Korean test display
+Type=StaticLibrary
+Library=mozc-ko-test-ui
+Category=UI
+EOF
 cat > "$temp/config/fcitx5/profile" <<'EOF'
 [Groups/0]
 Name=Default
@@ -44,7 +49,7 @@ Name=mozc-ko
 [GroupOrder]
 0=Default
 EOF
-printf '[Behavior]\nAllowInputMethodForPassword=True\n' > "$temp/config/fcitx5/config"
+printf '[Behavior]\nAllowInputMethodForPassword=False\n' > "$temp/config/fcitx5/config"
 
 "${CXX:-c++}" -std=c++20 unix/fcitx5/headless_test.cc -o "$temp/headless_test" \
   $(pkg-config --cflags --libs Fcitx5Core Fcitx5Module)
@@ -73,7 +78,7 @@ echo 'PASS server starts with a fresh profile and missing parents'
 echo 'hanja_learning: false' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
 if timeout 20 "$temp/headless_test" -D --disable all \
-  --enable mozc-ko,testfrontend,testui -u testui > "$temp/headless.log" 2>&1; then
+  --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1; then
   mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
   if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then
     cat "$temp/headless.log" >&2

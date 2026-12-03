@@ -1,6 +1,7 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -34,11 +35,41 @@ namespace {
 
 using Capability = fcitx::CapabilityFlag;
 
+class PresentedCandidateList final : public fcitx::CommonCandidateList {
+ public:
+  void BeginPresentation() { presenting_ = true; }
+  void EndPresentation() { presenting_ = false; }
+
+  bool Presented(int row) const {
+    return row >= 0 && row < kPageSize && presented_.test(row);
+  }
+
+  const fcitx::CandidateWord& candidate(int row) const override {
+    RecordRow(row);
+    return fcitx::CommonCandidateList::candidate(row);
+  }
+
+  const fcitx::CandidateWord& candidateFromAll(int row) const override {
+    RecordRow(row);
+    return fcitx::CommonCandidateList::candidateFromAll(row);
+  }
+
+ private:
+  void RecordRow(int row) const {
+    if (presenting_ && row >= 0 && row < kPageSize) {
+      presented_.set(row);
+    }
+  }
+
+  bool presenting_ = false;
+  mutable std::bitset<kPageSize> presented_;
+};
+
 struct Offer {
   Response response;
   std::optional<Document> target;
   std::optional<Document> waiting_from;
-  std::weak_ptr<fcitx::CandidateList> visible;
+  std::weak_ptr<PresentedCandidateList> list;
   std::string ui;
   bool delivered = false;
 };
@@ -144,14 +175,20 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     auto& ic = *event.inputContext();
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
+    // Fcitx can deactivate the old IM before the capability watcher runs.
+    // The old flags in that callback do not describe the new field.
     const bool switching =
         event.type() == fcitx::EventType::InputContextSwitchInputMethod &&
+        static_cast<fcitx::InputContextSwitchInputMethodEvent&>(event)
+                .reason() !=
+            fcitx::InputMethodSwitchedReason::CapabilityChanged &&
         ic.hasFocus();
     // Fcitx commits client preedit at focus-out. Panel-only preedit is ours.
     const bool owns_focus_out_commit =
         event.type() == fcitx::EventType::InputContextFocusOut &&
         !flags.test(Capability::Preedit);
-    if ((switching || owns_focus_out_commit) && !state.preedit.empty()) {
+    if ((switching || owns_focus_out_commit) && !DirectInput(ic) &&
+        !state.preedit.empty()) {
       ic.commitString(state.preedit);
     }
     reset(entry, event);
@@ -167,7 +204,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     const auto& state = GetState(ic);
     if (!state.offer || state.id != session_id ||
         state.offer->response.revision() != revision ||
-        !Visible(ic, *state.offer)) {
+        !Visible(ic, *state.offer, index)) {
       return;
     }
     Key key;
@@ -190,7 +227,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     if (!state.offer) {
       return;
     }
-    const auto list = state.offer->visible.lock();
+    const auto list = state.offer->list.lock();
     state.offer_invalidated = stale && state.offer->delivered;
     state.offer.reset();
     if (list && list == ic.inputPanel().candidateList()) {
@@ -216,11 +253,20 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     UpdatePanel(ic);
   }
 
-  bool Visible(fcitx::InputContext& ic, const Offer& offer) const {
-    const auto list = offer.visible.lock();
-    return ic.hasFocus() && !DirectInput(ic) && list &&
+  void FinishComposition(fcitx::InputContext& ic, State& state) {
+    if (ic.hasFocus() && !DirectInput(ic) && !state.preedit.empty()) {
+      ic.commitString(std::exchange(state.preedit, {}));
+    }
+    Close(ic, state);
+  }
+
+  bool Visible(fcitx::InputContext& ic, const Offer& offer,
+               std::optional<int> row = std::nullopt) const {
+    const auto list = offer.list.lock();
+    return offer.delivered && ic.hasFocus() && !DirectInput(ic) && list &&
            list == ic.inputPanel().candidateList() &&
-           offer.ui == instance_.userInterfaceManager().currentUI();
+           offer.ui == instance_.userInterfaceManager().currentUI() &&
+           list->Presented(row.value_or(offer.response.cursor()));
   }
 
   void ConfirmLearning(State& state, const std::optional<Document>& document) {
@@ -275,7 +321,12 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
     const auto document = ReadDocument(ic);
     ConfirmLearning(state, document);
-    const bool visible = state.offer && Visible(ic, *state.offer) &&
+    std::optional<int> number;
+    if (state.offer && key.action() == Key::SELECT_NUMBER &&
+        key.candidate_number() < state.offer->response.candidates_size()) {
+      number = key.candidate_number();
+    }
+    const bool visible = state.offer && Visible(ic, *state.offer, number) &&
                          document == state.offer->target;
     const bool stale = state.offer_invalidated ||
                        (state.offer && state.offer->delivered && !visible);
@@ -284,9 +335,12 @@ class Addon final : public fcitx::InputMethodEngineV2 {
       key.set_candidate_revision(state.offer->response.revision());
     } else {
       DropOffer(ic, state, false);
-      if (key.clicked() || key.action() == Key::TAB ||
-          (stale && (key.action() != Key::NONE || key.kind() == Key::ENTER ||
-                     key.kind() == Key::SPACE))) {
+      if (key.action() == Key::TAB) {
+        FinishComposition(ic, state);
+        return false;
+      }
+      if (key.clicked() ||
+          (stale && (key.action() != Key::NONE || key.kind() == Key::ENTER))) {
         return false;
       }
     }
@@ -332,9 +386,14 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
-      // The server might have changed its state after the deadline. Abandon
-      // that session and let the application handle this event exactly once.
-      Close(ic, state);
+      // The server might have changed its state after the deadline. Commit
+      // only the preedit we already own before forwarding a focus/boundary key.
+      if (request.key().kind() == Key::SPACE ||
+          request.key().action() == Key::TAB) {
+        FinishComposition(ic, state);
+      } else {
+        Close(ic, state);
+      }
       return false;
     }
 
@@ -345,7 +404,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
                                 response.original() ==
                                     presented->response.candidate_original() &&
                                 ReadDocument(ic) == document &&
-                                Visible(ic, *presented)
+                                Visible(ic, *presented, number)
                             ? Replacement(response.original(), state.preedit,
                                           document, presented->response.hanja())
                             : std::nullopt;
@@ -445,7 +504,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
       DropOffer(ic, state, true);
       return;
     }
-    auto list = std::make_unique<fcitx::CommonCandidateList>();
+    auto list = std::make_unique<PresentedCandidateList>();
     list->setPageSize(kPageSize);
     list->setLabels({"1", "2", "3", "4", "5", "6", "7", "8", "9"});
     for (int i = 0; i < offer.response.candidates_size(); ++i) {
@@ -459,14 +518,20 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
     list->setGlobalCursorIndex(offer.response.cursor());
     ic.inputPanel().setCandidateList(std::move(list));
-    const auto installed = ic.inputPanel().candidateList();
+    const auto installed = std::static_pointer_cast<PresentedCandidateList>(
+        ic.inputPanel().candidateList());
     const auto revision = offer.response.revision();
+    offer.list = installed;
+    // A successful dispatch can mean the UI has no window for this context.
+    // Count row reads only during this generation's synchronous UI update.
+    installed->BeginPresentation();
     UpdatePanel(ic);
+    installed->EndPresentation();
     if (state.offer && state.offer->response.revision() == revision &&
         ic.inputPanel().candidateList() == installed &&
         state.offer->ui == instance_.userInterfaceManager().currentUI()) {
-      state.offer->visible = installed;
-      state.offer->delivered = true;
+      state.offer->delivered =
+          installed->Presented(state.offer->response.cursor());
     }
   }
 

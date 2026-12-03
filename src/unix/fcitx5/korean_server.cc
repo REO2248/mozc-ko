@@ -122,6 +122,9 @@ struct Context {
         active(active) {
     session.SetInputMethod(ToLayout(settings.layout()),
                            settings.engine_options());
+    // Fcitx5 has no no-space segment editing or caret handoff.
+    session.SetNoSpaceMode(false);
+    session.SetNoSpaceToggleEnabled(false);
     session.EnableSuggestions({
         .completion = settings.completion(),
         .next_word = settings.next_word(),
@@ -288,12 +291,15 @@ class KoreanServer {
         !session.SuggestionArmed()) {
       session.SendKey(
           {.kind = Kind::kBoundary, .candidate_action = Action::kNext},
-          context.active, nullptr, allow_suggestions);
+          context.active, nullptr, allow_suggestions, {},
+          /*defer_suggestions=*/false, /*allow_no_space=*/false);
       session.MarkHanjaPresented();
     }
     auto output = session.SendKey(key, context.active,
                                   hanja_request ? &*hanja_request : nullptr,
-                                  allow_suggestions, document);
+                                  allow_suggestions, document,
+                                  /*defer_suggestions=*/false,
+                                  /*allow_no_space=*/false);
     if (allow_suggestions && context.active && !output.consumed &&
         output.commit.empty() && output.preedit.empty() &&
         !input.number_token().empty() &&

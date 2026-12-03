@@ -17,6 +17,7 @@
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
+#include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/addonmanager.h"
 #include "fcitx/candidatelist.h"
@@ -25,6 +26,7 @@
 #include "fcitx/inputpanel.h"
 #include "fcitx/instance.h"
 #include "fcitx/surroundingtext.h"
+#include "fcitx/userinterface.h"
 
 namespace {
 
@@ -47,7 +49,43 @@ void SetSettings(std::string_view text) {
   Require(file.good(), "could not write test settings");
 }
 
-void Run(fcitx::Instance& instance) {
+// A display addon can accept an update while having no window for the
+// context. Exercise both that path and the path that reads the displayed rows.
+class TestUi final : public fcitx::UserInterface {
+ public:
+  explicit TestUi(const bool& draw) : draw_(draw) {}
+
+  void update(fcitx::UserInterfaceComponent component,
+              fcitx::InputContext* ic) override {
+    if (!draw_ || !ic ||
+        component != fcitx::UserInterfaceComponent::InputPanel) {
+      return;
+    }
+    if (const auto list = ic->inputPanel().candidateList()) {
+      for (int row = 0; row < list->size(); ++row) {
+        list->candidate(row).text().toString();
+      }
+    }
+  }
+
+  bool available() override { return true; }
+  void suspend() override {}
+  void resume() override {}
+
+ private:
+  const bool& draw_;
+};
+
+class TestUiFactory final : public fcitx::AddonFactory {
+ public:
+  fcitx::AddonInstance* create(fcitx::AddonManager*) override {
+    return new TestUi(draw);
+  }
+
+  bool draw = true;
+};
+
+void Run(fcitx::Instance& instance, bool& draw) {
   auto* frontend = instance.addonManager().addon("testfrontend", true);
   Require(frontend, "Fcitx testfrontend could not be loaded");
   const auto uuid = frontend->call<TestFrontend::createInputContext>("test");
@@ -155,6 +193,38 @@ void Run(fcitx::Instance& instance) {
           "Tab did not accept Korean completion");
   std::cout << "PASS Korean completion via IPC\n";
 
+  surrounding("", 0, 0);
+  han();
+  Require(ic->inputPanel().candidateList() != nullptr,
+          "missing Space test offer");
+  surrounding("", 0, 0);
+  Require(!ic->inputPanel().candidateList(), "old generation remained visible");
+  expect_commit("한 ");
+  Require(send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
+          "stale offer stole the regular Space commit");
+  std::cout
+      << "PASS re-notified surrounding text preserves plain Space commit\n";
+
+  surrounding("", 0, 0);
+  draw = false;
+  han();
+  Require(candidate(0) != "한", "unread UI offer was not installed");
+  // This test-side row access is outside UI dispatch and gives no receipt.
+  expect_commit("한");
+  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit().empty(),
+          "UI that never read the generation accepted Tab");
+  draw = true;
+  std::cout << "PASS undrawn generation cannot accept Tab\n";
+
+  ic->setCapabilityFlags(capabilities | Capability::NoSpellCheck);
+  ga();
+  Require(!ic->inputPanel().candidateList(), "plain Tab had a candidate");
+  expect_commit("가");
+  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit().empty(),
+          "plain Tab did not commit before focus navigation");
+  ic->setCapabilityFlags(capabilities);
+  std::cout << "PASS plain Tab commits before passing through\n";
+
   surrounding("2026-12-0", 9, 9);
   Require(!send(FcitxKey_3, KEY_3) && !ic->inputPanel().candidateList(),
           "date candidates appeared before the raw digit reached the app");
@@ -212,8 +282,10 @@ void Run(fcitx::Instance& instance) {
     Require(frontend->call<TestFrontend::sendKeyEvent>(uuid, key, false),
             "multi-syllable completion source");
   }
-  Require(preedit() == "니" && !ic->inputPanel().candidateList() &&
-              !send(FcitxKey_Tab, KEY_TAB) && preedit() == "니",
+  Require(preedit() == "니" && !ic->inputPanel().candidateList(),
+          "unreplaceable completion was shown");
+  expect_commit("니");
+  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit().empty(),
           "completion without surrounding text stole Tab");
   ic->reset();
   ga();
@@ -247,7 +319,8 @@ void Run(fcitx::Instance& instance) {
   han();
   Require(ic->inputPanel().candidateList() != nullptr, "missing visible offer");
   ic->inputPanel().setCandidateList(nullptr);
-  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit() == "한",
+  expect_commit("한");
+  Require(!send(FcitxKey_Tab, KEY_TAB) && preedit().empty(),
           "invisible candidate stole Tab");
   ic->reset();
   han();
@@ -268,6 +341,19 @@ void Run(fcitx::Instance& instance) {
   ic->setCapabilityFlags(capabilities);
   std::cout
       << "PASS hidden and protected candidates lose selection immediately\n";
+
+  for (const auto flag : {Capability::Password, Capability::Disable}) {
+    surrounding("", 0, 0);
+    han();
+    Require(ic->inputPanel().candidateList() != nullptr,
+            "missing offer before capability-triggered deactivation");
+    // The test frontend aborts if deactivation commits unannounced text.
+    ic->setCapabilityFlags(capabilities | flag);
+    Require(preedit().empty() && !ic->inputPanel().candidateList(),
+            "protected deactivation did not discard preedit and candidates");
+    ic->setCapabilityFlags(capabilities);
+  }
+  std::cout << "PASS Password and Disable discard preedit on deactivation\n";
 
   SetSettings("hanja_learning: true\n");
   ic->reset();
@@ -334,21 +420,38 @@ void Run(fcitx::Instance& instance) {
   SetSettings("completion: false\n");
   std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
 
+  SetSettings("completion: false\nno_space_mode: true\n");
+  ic->reset();
+  ga();
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
+          "no-space setting changed syllable composition");
+  expect_commit("가");
+  Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
+          "Linux retained a no-space segment");
+  expect_commit("가 ");
+  Require(send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
+          "Linux did not use the standard Space path");
+  std::cout
+      << "PASS Linux keeps ordinary composition with no-space configured\n";
+
+  ga();
+  expect_commit("가");
   const char* server_env = std::getenv("MOZC_KO_TEST_SERVER_PID");
   Require(server_env, "missing isolated server process ID");
   const pid_t server = std::stoi(server_env);
   Require(!kill(server, SIGSTOP), "could not pause isolated server");
   const auto paused = Clock::now();
-  const bool consumed = send(FcitxKey_r, KEY_R);
+  const bool consumed = send(FcitxKey_space, KEY_SPACE);
   const auto wait = Clock::now() - paused;
   const int resume_result = kill(server, SIGCONT);
-  Require(resume_result == 0 && !consumed && preedit().empty() &&
-              wait < std::chrono::milliseconds(40),
-          "unresponsive IPC failed to pass the original key within budget");
+  Require(
+      resume_result == 0 && !consumed && preedit().empty() &&
+          wait < std::chrono::milliseconds(40),
+      "unresponsive IPC failed to commit preedit and pass Space within budget");
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   ga();
   ic->reset();
-  std::cout << "PASS stalled IPC passes through and recovers ("
+  std::cout << "PASS stalled IPC commits preedit, forwards Space and recovers ("
             << std::chrono::duration<double, std::milli>(wait).count()
             << " ms)\n";
 
@@ -380,11 +483,13 @@ void Run(fcitx::Instance& instance) {
 
 int main(int argc, char** argv) {
   std::cout << std::unitbuf;
+  TestUiFactory ui;
+  fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui}};
   fcitx::Instance instance(argc, argv);
-  instance.addonManager().registerDefaultLoader(nullptr);
+  instance.addonManager().registerDefaultLoader(&registry);
   instance.eventDispatcher().schedule([&] {
     try {
-      Run(instance);
+      Run(instance, ui.draw);
       instance.exit(0);
     } catch (const std::exception& error) {
       std::cerr << "FAIL " << error.what() << '\n';

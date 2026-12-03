@@ -14,6 +14,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
+env:
+  CC: clang
+
 jobs:
   build:
     # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
@@ -30,7 +33,7 @@ jobs:
       - name: Setup
         run: |
           sudo apt-get update
-          sudo apt-get install -y libibus-1.0-dev qt6-base-dev
+          sudo apt-get install -y clang libibus-1.0-dev qt6-base-dev
           #
           # Unset the Android NDK setting to skip the unnecessary configuration.
           echo "ANDROID_NDK_HOME=" >> $GITHUB_ENV
@@ -63,7 +66,8 @@ jobs:
       - name: Setup
         run: |
           sudo apt-get update
-          sudo apt-get install -y libibus-1.0-dev qt6-base-dev
+          sudo apt-get install -y clang libibus-1.0-dev qt6-base-dev \
+            fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev pkgconf
           #
           # Unset the Android NDK setting to skip the unnecessary configuration.
           echo "ANDROID_NDK_HOME=" >> $GITHUB_ENV
@@ -72,6 +76,10 @@ jobs:
         working-directory: ./src
         run: |
           bazelisk test ... -c dbg --build_tests_only --test_output=errors --build_event_json_file=bep.jsonl
+
+      - name: Build and test Fcitx5
+        working-directory: ./src
+        run: bash unix/fcitx5/test_linux.sh
 
       - name: Collect failing test logs
         if: failure() && github.event_name == 'push'
