@@ -29,6 +29,16 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
           hangul::LoadBuiltinLayout("sebeolsik-final").value();
       return compiled;
     }
+    case KoreanLayout::kDubeolsikOld: {
+      static const auto compiled =
+          hangul::LoadBuiltinLayout("dubeolsik-old").value();
+      return compiled;
+    }
+    case KoreanLayout::kSebeolsikOld: {
+      static const auto compiled =
+          hangul::LoadBuiltinLayout("sebeolsik-old").value();
+      return compiled;
+    }
     default: {
       static const auto compiled =
           hangul::LoadBuiltinLayout("dubeolsik").value();
@@ -116,7 +126,7 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
   }
   hangul::Engine snapshot = engine_;
   return snapshot
-      .ProcessKey({hangul::CodeFromWindowsScanCode(key.scan_code, key.extended),
+      .ProcessKey({key.PhysicalCode(),
                    static_cast<uint8_t>(key.shift ? hangul::kShift : 0),
                    key.repeat})
       .consumed;
@@ -165,8 +175,9 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
     const bool shown = !repair_word.empty() &&
                        ShowSuggestions(KoreanSuggestionModel::Query::kRepair,
                                        repair_word, true);
-    return {{.preedit = Preedit(), .consumed = shown},
-            .suggestion_ui_only = true};
+    Output output{{.preedit = Preedit(), .consumed = shown}};
+    output.suggestion_ui_only = true;
+    return output;
   }
   if (suggestions_ && active != SuggestionIsRepair()) {
     if (auto output = HandleSuggestionKey(key)) {
@@ -216,15 +227,15 @@ KoreanSession::Output KoreanSession::SendCompositionKey(
       return {result};
     }
     case Kind::kEnter: {
+      const bool was_composing = engine_.IsComposing();
       auto result = engine_.Flush();
-      result.consumed = !result.commit.empty();
+      result.consumed = was_composing;
       return {result};
     }
     case Kind::kBackspace:
       return {engine_.Backspace()};
     case Kind::kPhysical: {
-      const std::string_view code =
-          hangul::CodeFromWindowsScanCode(key.scan_code, key.extended);
+      const std::string_view code = key.PhysicalCode();
       return {engine_.ProcessKey(
           {code, static_cast<uint8_t>(key.shift ? hangul::kShift : 0),
            key.repeat})};
@@ -298,7 +309,9 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
       suggestions.armed = true;
       suggestions.presented = false;
     }
-    return Output{{.preedit = Preedit()}, .suggestion_ui_only = true};
+    Output output{{.preedit = Preedit()}};
+    output.suggestion_ui_only = true;
+    return output;
   }
   size_t index = suggestions.focused;
   if (action == Action::kSelectNumber && suggestions.armed &&
@@ -309,8 +322,8 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
     return std::nullopt;
   }
   const auto& row = (*suggestions.rows)[index];
-  Output output{{.commit = row.text},
-                .suggestion_original = suggestions.original};
+  Output output{{.commit = row.text}};
+  output.suggestion_original = suggestions.original;
   if (model_->options().learning && !suggestions.host &&
       !row.from_user_dictionary && !previous_user_word_) {
     output.suggestion_learning = KoreanSuggestionModel::Learning{
@@ -381,7 +394,7 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     truncated_strokes_ = true;
   } else if (!truncated_strokes_) {
     strokes_.push_back(
-        {hangul::CodeFromWindowsScanCode(key.scan_code, key.extended),
+        {key.PhysicalCode(),
          static_cast<uint8_t>(key.shift ? hangul::kShift : 0), key.repeat});
   }
   const std::string word = word_prefix_ + output.preedit;

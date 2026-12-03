@@ -231,6 +231,20 @@ pkg_config_repository(
     ],
 )
 
+# Fcitx5 is a system library used by the Korean Linux addon.
+pkg_config_repository(
+    name = "fcitx5_core",
+    exec_os = ["linux"],
+    packages = ["Fcitx5Core"],
+)
+
+# Unicode grapheme boundaries for the Fcitx5 document adapter.
+pkg_config_repository(
+    name = "icu_linux",
+    exec_os = ["linux"],
+    packages = ["icu-i18n"],
+)
+
 # Qt for Linux
 pkg_config_repository(
     name = "qt_linux",

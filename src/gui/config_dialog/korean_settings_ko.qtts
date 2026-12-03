@@ -61,6 +61,14 @@
         <translation>세벌식 최종</translation>
     </message>
     <message>
+        <source>두벌식 옛한글</source>
+        <translation>두벌식 옛한글</translation>
+    </message>
+    <message>
+        <source>세벌식 최종 옛한글</source>
+        <translation>세벌식 최종 옛한글</translation>
+    </message>
+    <message>
         <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
         <translation>한/영 키로 한글과 영문을 전환하고, 한자 키로 한자를 변환합니다.</translation>
     </message>

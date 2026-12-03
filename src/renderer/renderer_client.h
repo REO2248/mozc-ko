@@ -91,7 +91,8 @@ class RendererClient final : public RendererInterface {
       absl::string_view name,
       IPCClientFactoryInterface* absl_nullable ipc_client_factory_for_testing,
       RendererLauncherInterface* absl_nullable renderer_launcher_for_testing,
-      RendererPathCheckMode renderer_path_check_mode);
+      RendererPathCheckMode renderer_path_check_mode,
+      absl::string_view renderer_path_for_testing = {});
 
   ~RendererClient() override;
 
@@ -117,11 +118,13 @@ class RendererClient final : public RendererInterface {
       absl::string_view name,
       IPCClientFactoryInterface* absl_nullable ipc_client_factory_for_testing,
       RendererLauncherInterface* absl_nullable renderer_launcher_for_testing,
-      bool disable_renderer_path_check_for_testing);
+      bool disable_renderer_path_check_for_testing,
+      absl::string_view renderer_path_for_testing = {});
 
   IPCClientFactoryInterface* absl_nonnull GetIPCClientFactory() const;
   RendererLauncherInterface* absl_nonnull GetRendererLauncher() const;
 
+  std::string GetRendererPath() const;
   std::unique_ptr<IPCClientInterface> CreateIPCClient() const;
 
   bool is_window_visible_;
@@ -134,6 +137,7 @@ class RendererClient final : public RendererInterface {
       absl_nullable ipc_client_factory_for_testing_;
   RendererLauncherInterface* const absl_nullable renderer_launcher_for_testing_;
   const bool disable_renderer_path_check_for_testing_;
+  const std::string renderer_path_for_testing_;
 };
 
 }  // namespace renderer

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "hangul/engine.h"
+#include "hangul/keycode.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
@@ -22,7 +23,13 @@
 
 namespace mozc {
 
-enum class KoreanLayout { kDubeolsik, kSebeolsik390, kSebeolsikFinal };
+enum class KoreanLayout {
+  kDubeolsik,
+  kSebeolsik390,
+  kSebeolsikFinal,
+  kDubeolsikOld,
+  kSebeolsikOld,
+};
 
 // Physical keys reach the layout only after the host classifies IME commands,
 // shortcuts and navigation. The host owns the activated state.
@@ -63,6 +70,13 @@ class KoreanSession {
     bool horizontal_arrow = false;
     CandidateAction candidate_action = CandidateAction::kNone;
     uint8_t candidate_number = 0;
+    // Stable KeyboardEvent.code from hosts with native physical key mapping.
+    std::string_view physical_code;
+    std::string_view PhysicalCode() const {
+      return physical_code.empty()
+                 ? hangul::CodeFromWindowsScanCode(scan_code, extended)
+                 : physical_code;
+    }
     enum class SpacingEdit { kNone, kCaretLeft, kCaretRight, kSplit, kJoin };
     SpacingEdit spacing_edit = SpacingEdit::kNone;
   };
@@ -128,6 +142,11 @@ class KoreanSession {
   const std::vector<Candidate>* candidates() const;
   size_t candidate_index() const;
   std::string_view candidate_reading() const;
+  std::string_view candidate_original() const {
+    if (conversion_) return conversion_->original;
+    return suggestions_ ? std::string_view(suggestions_->original)
+                        : std::string_view();
+  }
   void MarkHanjaPresented();
   bool DiscardStaleHanja();
   bool HanjaHistoryIsCurrent(bool allowed) const;

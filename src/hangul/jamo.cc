@@ -49,6 +49,19 @@ constexpr std::u32string_view kTCompat =
     U"ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
 constexpr char32_t kCompatVBase = 0x314F;
 
+// Archaic shared keys have two role-specific Unicode forms. Keep these
+// aliases in the key notation so standalone output remains conjoining jamo.
+constexpr struct {
+  std::string_view letter;
+  char32_t initial;
+  char32_t final;
+} kOldSharedConsonants[] = {
+    {"ㅿ", 0x1140, 0x11EB},
+    {"ㆁ", 0x114C, 0x11F0},
+    {"ㆆ", 0x1159, 0x11F9},
+    {"ㅸ", 0x112B, 0x11E6},
+};
+
 bool InRange(char32_t c, char32_t lo, char32_t hi) {
   return c >= lo && c <= hi;
 }
@@ -151,6 +164,13 @@ absl::StatusOr<JamoSpec> ParseJamoSpec(std::string_view text) {
     case 'T': spec.role = Role::kT; break;
     case 'C': {
       spec.either = true;
+      for (const auto& consonant : kOldSharedConsonants) {
+        if (rest == consonant.letter) {
+          spec.initial = consonant.initial;
+          spec.final = consonant.final;
+          return spec;
+        }
+      }
       const absl::StatusOr<char32_t> l = ParseJamoOfRole(rest, Role::kL);
       const absl::StatusOr<char32_t> t = ParseJamoOfRole(rest, Role::kT);
       spec.initial = l.ok() ? *l : 0;

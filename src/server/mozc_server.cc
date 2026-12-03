@@ -45,11 +45,19 @@
 #include "base/vlog.h"
 #include "session/session_server.h"
 
+#ifdef MOZC_ENABLE_FCITX5_KOREAN
+#include "unix/fcitx5/korean_ipc.h"
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
 #endif  // _WIN32
 
 ABSL_DECLARE_FLAG(bool, restricted);  // in SessionHandler
+
+#ifdef MOZC_ENABLE_FCITX5_KOREAN
+ABSL_FLAG(bool, fcitx5_korean, false, "Serve the Korean Fcitx5 addon");
+#endif
 
 namespace {
 mozc::SessionServer *g_session_server = nullptr;
@@ -93,6 +101,11 @@ void InitMozcAndMozcServer(const char *arg0, int *argc, char ***argv,
 }
 
 int MozcServer::Run() {
+#ifdef MOZC_ENABLE_FCITX5_KOREAN
+  if (absl::GetFlag(FLAGS_fcitx5_korean)) {
+    return fcitx5ko::RunKoreanServer();
+  }
+#endif
   std::string mutex_name = "server";
   mozc::ProcessMutex mutex(mutex_name);
   if (!mutex.Lock()) {

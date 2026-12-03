@@ -192,9 +192,8 @@ class RendererLauncher : public RendererLauncherInterface {
     // ignore NOOP|SHUTDOWN
     if (command.type() == commands::RendererCommand::UPDATE) {
       absl::MutexLock l(mu_);
-      if (!pending_command_.has_value()) {
-        pending_command_ = command;
-      }
+      // A newer update supersedes the earlier window and presentation token.
+      pending_command_ = command;
     }
   }
 
@@ -343,7 +342,8 @@ RendererClient::RendererClient(
     absl::string_view name,
     IPCClientFactoryInterface* absl_nullable ipc_client_factory_for_testing,
     RendererLauncherInterface* absl_nullable renderer_launcher_for_testing,
-    bool disable_renderer_path_check_for_testing)
+    bool disable_renderer_path_check_for_testing,
+    absl::string_view renderer_path_for_testing)
     : is_window_visible_(false),
       version_mismatch_nums_(0),
       name_(name),
@@ -351,7 +351,8 @@ RendererClient::RendererClient(
       ipc_client_factory_for_testing_(ipc_client_factory_for_testing),
       renderer_launcher_for_testing_(renderer_launcher_for_testing),
       disable_renderer_path_check_for_testing_(
-          disable_renderer_path_check_for_testing) {}
+          disable_renderer_path_check_for_testing),
+      renderer_path_for_testing_(renderer_path_for_testing) {}
 
 RendererClient::~RendererClient() {
   if (!IsAvailable() || !is_window_visible_) {
@@ -451,7 +452,7 @@ bool RendererClient::ExecCommand(const commands::RendererCommand& command) {
     }
     LOG(WARNING) << "cannot connect to renderer. restarting";
     renderer_launcher->SetPendingCommand(command);
-    renderer_launcher->StartRenderer(name_, SystemUtil::GetRendererPath(),
+    renderer_launcher->StartRenderer(name_, GetRendererPath(),
                                      disable_renderer_path_check_for_testing_,
                                      GetIPCClientFactory());
     return true;
@@ -509,11 +510,14 @@ RendererLauncherInterface* absl_nonnull RendererClient::GetRendererLauncher()
   return default_renderer_launcher_.get();
 }
 
+std::string RendererClient::GetRendererPath() const {
+  return renderer_path_for_testing_.empty() ? SystemUtil::GetRendererPath()
+                                           : renderer_path_for_testing_;
+}
+
 std::unique_ptr<IPCClientInterface> RendererClient::CreateIPCClient() const {
   return GetIPCClientFactory()->NewClient(
-      name_, disable_renderer_path_check_for_testing_
-                 ? ""
-                 : SystemUtil::GetRendererPath());
+      name_, disable_renderer_path_check_for_testing_ ? "" : GetRendererPath());
 }
 
 std::unique_ptr<RendererClient> RendererClient::Create() {
@@ -530,12 +534,13 @@ std::unique_ptr<RendererClient> RendererClient::CreateForTesting(
     absl::string_view name,
     IPCClientFactoryInterface* absl_nullable ipc_client_factory_for_testing,
     RendererLauncherInterface* absl_nullable renderer_launcher_for_testing,
-    RendererPathCheckMode renderer_path_check_mode) {
+    RendererPathCheckMode renderer_path_check_mode,
+    absl::string_view renderer_path_for_testing) {
   const bool disable_renderer_path_check_for_testing =
       (renderer_path_check_mode == RendererPathCheckMode::DISABLED);
   return std::unique_ptr<RendererClient>(new RendererClient(
       name, ipc_client_factory_for_testing, renderer_launcher_for_testing,
-      disable_renderer_path_check_for_testing));
+      disable_renderer_path_check_for_testing, renderer_path_for_testing));
 }
 
 }  // namespace renderer
