@@ -392,7 +392,7 @@ std::vector<std::string> Respace(std::string_view text) {
   for (size_t i = 0; i < decoded->size(); ++i) {
     const char32_t c = (*decoded)[i];
     if (!IsHangul(c) && c != U' ' && c != U'\t' && c != U'\r' && c != U'\n' &&
-        !kPunctuation.contains(c)) {
+        kPunctuation.find(c) == kPunctuation.npos) {
       return {};
     }
     const bool editable_space = c == U' ' && i > 0 && i + 1 < decoded->size() &&
