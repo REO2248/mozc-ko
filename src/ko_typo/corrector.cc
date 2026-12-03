@@ -84,6 +84,7 @@ struct Corrector::Impl {
   hangul::Options options;
   std::optional<internal::KeyboardEdits> edits;
   double original_margin_bits;
+  bool use_touch_typing_costs;
 };
 
 Corrector::Corrector(std::shared_ptr<const hangul::CompiledLayout> layout,
@@ -104,6 +105,9 @@ Corrector::Corrector(std::shared_ptr<const hangul::CompiledLayout> layout,
       std::isfinite(margin) && margin >= 0
           ? margin
           : CorrectorOptions::kDefaultOriginalMarginBits;
+  impl->use_touch_typing_costs = correction.use_touch_typing_costs &&
+                               correction.keyboard == KeyboardGeometry::kAnsi &&
+                               impl->layout->id == "dubeolsik";
   impl_ = std::move(impl);
 }
 
@@ -187,9 +191,19 @@ SearchResult Corrector::SearchWithClock(
         if (!word || *word == *original) return true;
         const uint32_t count = impl_->vocabulary->Frequency(*word);
         if (count == 0) return true;
-        const int cost = internal::Cost(edit);
-        const double score = std::log2(count) - cost / 4.0;
-        if (modern && score < required_score) return true;
+        const double log_frequency = std::log2(count);
+        int cost = internal::Cost(edit);
+        // Keep the margin calibrated to the flat costs. The typing prior
+        // can change the order of eligible candidates, not their eligibility.
+        if (modern && log_frequency - cost / 4.0 < required_score) return true;
+        if (impl_->use_touch_typing_costs &&
+            (edit == internal::Edit::kSubstitute ||
+             edit == internal::Edit::kTranspose ||
+             edit == internal::Edit::kShift)) {
+          cost = internal::TouchTypingCost(edit, keys[changed_index],
+                                           edited[changed_index]);
+        }
+        const double score = log_frequency - cost / 4.0;
         Candidate candidate{std::move(*word), score, count, cost};
         const auto same =
             std::ranges::find(candidates, candidate.word, &Candidate::word);

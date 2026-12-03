@@ -1,16 +1,20 @@
 import bz2
 from collections import Counter, defaultdict
+from contextlib import redirect_stderr
 from hashlib import sha256
 import io
+import json
 from pathlib import Path
 import struct
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import build_candidate
 from build_candidate import (
-    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows,
-    decode_model, make_notice, pruned_counts,
+    HERE, TATOEBA, audit_model, authored_rows, build_model, bundle_model, cc0_rows,
+    check_rows, decode_model, make_notice, pruned_counts,
 )
 from check_corpus import Checker, Deduplicator, audit, check_spacing_cases, normalize
 from diversity import diversity, diversity_failures
@@ -62,6 +66,110 @@ class CheckerTest(unittest.TestCase):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_candidate_rejects_training_line_extended_in_evaluation(self):
+        training = "어제 작업실에서 새로 만든 작은 종이 상자를 선반에 올려 두고 사진도 한 장 찍었어요."
+        evaluation = "오늘 꼭 " + training
+        # The longer prefix gives Jaccard similarity below 80%, but the
+        # training line's full pair set is still contained in the evaluation.
+        contained = "공사가 끝난 다음 날 잠깐 들렀어요. " + training
+        external = "그건 " + training.replace("찍었어요.", "남겼어요.")
+        self.assertEqual(len(training.split()), 14)
+        seen = Deduplicator()
+        self.assertTrue(seen.add(training))
+        self.assertTrue(seen.add(evaluation))
+        self.assertTrue(seen.add(contained))
+        self.assertTrue(seen.add(external))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cc0 = root / "cc0"
+            authored = cc0 / "authored"
+            for directory, line in (
+                ("domains", training),
+                ("domains-round2", "젖은 수건은 창문 가까이 펼쳐 놓아요."),
+            ):
+                path = authored / directory / f"{directory}.txt"
+                path.parent.mkdir(parents=True)
+                path.write_text(line + "\n", encoding="utf-8")
+            (authored / "spacing.tsv").touch()
+            (cc0 / "evaluation.txt").write_text("옆문을 돌면 낮은 계단이 보여요.\n", encoding="utf-8")
+            (cc0 / "nextword-evaluation.txt").write_text(
+                f"{evaluation}\n{contained}\n", encoding="utf-8"
+            )
+            out = root / "candidate"
+            held_out = {"text": external, "source": "tatoeba", "split": "evaluation"}
+            with (patch.object(build_candidate, "HERE", root),
+                  patch.object(build_candidate, "diversity_failures", return_value=[]),
+                  patch.object(build_candidate, "load_external", return_value=[held_out]),
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error):
+                build_candidate.main(["--output", str(out)])
+            self.assertEqual(error.exception.code, 1)
+            report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                report["auxiliary"][1]["hits"],
+                [{"line": 1, "categories": ["near_duplicate"]},
+                 {"line": 2, "categories": ["near_duplicate"]}],
+            )
+            self.assertEqual(
+                report["sources"]["tatoeba"]["hits"],
+                [{"input_line": 1, "categories": ["near_duplicate"]}],
+            )
+            self.assertFalse((out / "korean_prediction_candidate.bin").exists())
+
+    def test_candidate_requires_round2_for_default_and_custom_roots(self):
+        for empty_file in (False, True):
+            with self.subTest(empty_file=empty_file), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                authored = root / "cc0" / "authored"
+                first = authored / "domains" / "first.txt"
+                first.parent.mkdir(parents=True)
+                first.write_text("작은 종이 상자를 접어요.\n", encoding="utf-8")
+                if empty_file:
+                    round2 = authored / "domains-round2" / "empty.txt"
+                    round2.parent.mkdir()
+                    round2.touch()
+                out = root / "candidate"
+                for source_args in ([], ["--authored-cc0", str(authored)]):
+                    stderr = io.StringIO()
+                    with (patch.object(build_candidate, "HERE", root), redirect_stderr(stderr),
+                          self.assertRaises(SystemExit) as error):
+                        build_candidate.main(["--output", str(out), *source_args])
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn("Required authored CC0 batch round2 is missing or empty", stderr.getvalue())
+                    self.assertFalse(out.exists())
+
+    def test_authored_batches_keep_domain_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for directory, name in (("domains", "01-example"), ("domains-round2", "35-example")):
+                domain = root / directory / f"{name}.txt"
+                domain.parent.mkdir()
+                domain.write_text("한 줄을 써요.\n", encoding="utf-8")
+            rows = list(authored_rows(root))
+        self.assertEqual(
+            [(row["batch"], row["group"], row["id"]) for row in rows],
+            [("first_edition", "01-example", "01-example/1"), ("round2", "35-example", "35-example/1")],
+        )
+        _, sources = check_rows(rows, Checker())
+        self.assertEqual(sources["cc0"]["categories"], {"duplicate": 1})
+
+    def test_batch_lexical_thresholds_keep_global_reuse_gates(self):
+        first = {"eojeol_tokens": 54_000, "eojeol_types": 18_000, "type_token_ratio": 1 / 3}
+        second = {"eojeol_tokens": 60_000, "eojeol_types": 15_600, "type_token_ratio": 0.26}
+        combined = {
+            "eojeol_tokens": 114_000, "eojeol_types": 27_360, "type_token_ratio": 0.24,
+            "max_clause_reuse": 2, "near_duplicate_rate": 0,
+        }
+        batches = {"first_edition": first, "round2": second}
+        self.assertEqual(diversity_failures(combined, 50, 1000), ["type_token_ratio"])
+        self.assertEqual(diversity_failures(combined, 50, 1000, batches=batches), [])
+
+        batches["round2"] = {**second, "eojeol_types": 14_400, "type_token_ratio": 0.24}
+        combined.update(max_clause_reuse=3, near_duplicate_rate=0.02)
+        self.assertEqual(
+            diversity_failures(combined, 50, 1000, batches=batches),
+            ["round2.eojeol_types", "round2.type_token_ratio", "max_clause_reuse", "near_duplicate_rate"],
+        )
+
     def test_corpus_diversity_detects_reused_clauses_and_near_duplicates(self):
         rows = [
             "수레 아래에 있던 종이가 바람에 세게 날려서, 장갑을 주웠어요.",

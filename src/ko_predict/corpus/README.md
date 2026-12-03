@@ -2,7 +2,7 @@
 
 The corpus builds a candidate for the `src/ko_predict` predictor. The reviewed build with CC0, Tatoeba and KOGL Type 1 is bundled by `//ko_predict:data`. The bundle uses the KOP1 model format and embeds the redistribution NOTICE in the KPB1 envelope.
 
-The candidate build reads the [individually written CC0 batches](cc0/authored/README.md). The earlier combinatorial corpus can be measured with `--audit-legacy-cc0`.
+The candidate build reads the [individually written CC0 batches](cc0/authored/README.md). The first edition and round 2 must both be present and nonempty, including when selecting a source root with `--authored-cc0`. The earlier combinatorial corpus can be measured with `--audit-legacy-cc0`.
 
 ## Build and check
 
@@ -17,7 +17,11 @@ python src/ko_predict/corpus/build_candidate.py --cc0-only --output corpus-candi
 
 The outputs include source-specific UTF-8 text, corresponding per-line `*.provenance.jsonl`, held-out Tatoeba rows, a `NOTICE`, `report.json` and `korean_prediction_candidate.bin`. Recognized Hangul words contribute to the model. Punctuation and numeric or other non-Hangul tokens break bigram adjacency. The candidate requires at least five occurrences across at least three domain, author or work groups for each word or pair. A group can contribute its observations to one split.
 
-To refresh the bundled model after reviewing a successful `--with-kogl` build, copy `korean_prediction_candidate.bin` to `src/ko_predict/korean_prediction_bundle.bin` and `NOTICE` to `src/ko_predict/data/NOTICE`. The report compares the candidate with the original seed and records the bundle's SHA-256.
+The candidate applies the lexical thresholds independently to the first edition and round 2. Distinct words accumulate more slowly than total words as a corpus grows, so pooling the editions lowers the type/token ratio even when both contain diverse text. The report shows each edition's lexical checks in `cc0_batch_diversity` and the pooled figures in `cc0_diversity`. The pooled corpus must still pass PII, near-duplicate, and clause-reuse checks before all of its eligible text is used for training.
+
+To refresh the bundled model after reviewing a successful `--with-kogl` build, copy `korean_prediction_candidate.bin` to `src/ko_predict/korean_prediction_bundle.bin` and `NOTICE` to `src/ko_predict/data/NOTICE`. The report compares the candidate with the original seed and records the bundle's SHA-256. For authored builds, `cc0_nextword_evaluation` reports accuracy on a separate 72-line CC0 evaluation set of chat, correspondence and work requests. The scorer counts explicit model transitions across adjacent Hangul words and completions with the last syllable hidden.
+
+The checker rejects evaluation lines with at least 80% adjacent-eojeol-pair Jaccard similarity to a training line or where one line's pair set contains the other's. Both checks require at least six distinct pairs in each line. Reports identify flagged lines by number and reason.
 
 The build fails on any flagged corpus or model entry. The checker looks for listed names and Korean name shapes next to titles or honorifics, school and grade combinations, email and account markers, phone and resident numbers, addresses, profanity, sensitive context in external text, suspicious whitespace, punctuation placement, unsupported characters, exact normalized duplicates and one-token edits in longer sentences. Detection uses raw and normalized views where appropriate. Raw reports include counts by reason and candidate reports also include affected line numbers. Review the retained external rows and generated candidate vocabulary alongside these heuristic checks. Name coverage is limited and the spacing checks cover selected patterns. The checker supports a configurable threshold for standalone audits.
 
