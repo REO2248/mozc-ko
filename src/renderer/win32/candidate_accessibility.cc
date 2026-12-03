@@ -23,6 +23,7 @@ namespace {
 
 using SafeArray = wil::unique_any<SAFEARRAY*, decltype(&::SafeArrayDestroy),
                                   ::SafeArrayDestroy>;
+constexpr UINT_PTR kAccessibilityTimer = 1;
 
 HRESULT SetString(VARIANT* value, std::wstring_view text) {
   value->bstrVal = ::SysAllocStringLen(text.data(), text.size());
@@ -44,6 +45,26 @@ std::wstring_view ListName() {
   }
 }
 
+std::wstring_view DismissedMessage(bool hidden) {
+  switch (PRIMARYLANGID(::GetUserDefaultUILanguage())) {
+    case LANG_KOREAN:
+      return hidden ? L"후보 창 닫힘" : L"선택된 후보 없음";
+    case LANG_JAPANESE:
+      return hidden ? L"候補を閉じました" : L"選択された候補なし";
+    default:
+      return hidden ? L"Candidates closed" : L"No candidate selected";
+  }
+}
+
+bool Announce(IRawElementProviderSimple* provider, std::wstring_view text) {
+  wil::unique_bstr message(::SysAllocStringLen(text.data(), text.size()));
+  wil::unique_bstr activity(::SysAllocString(L"MozcCandidateSelection"));
+  return message && activity &&
+         ::UiaRaiseNotificationEvent(provider, NotificationKind_Other,
+                                     NotificationProcessing_MostRecent,
+                                     message.get(), activity.get()) == S_OK;
+}
+
 }  // namespace
 
 // The renderer's STA owns the candidate model and services provider calls.
@@ -52,8 +73,8 @@ std::wstring_view ListName() {
 class CandidateProvider final : public IRawElementProviderSimple,
                                 public IRawElementProviderFragment,
                                 public IRawElementProviderFragmentRoot,
-                                public ISelectionProvider,
-                                public ISelectionItemProvider {
+                                public IWindowProvider,
+                                public IValueProvider {
  public:
   explicit CandidateProvider(CandidateWindow* window) : window_(window) {}
 
@@ -65,10 +86,10 @@ class CandidateProvider final : public IRawElementProviderSimple,
       *result = static_cast<IRawElementProviderFragment*>(this);
     } else if (IsRoot() && id == __uuidof(IRawElementProviderFragmentRoot)) {
       *result = static_cast<IRawElementProviderFragmentRoot*>(this);
-    } else if (IsRoot() && id == __uuidof(ISelectionProvider)) {
-      *result = static_cast<ISelectionProvider*>(this);
-    } else if (!IsRoot() && id == __uuidof(ISelectionItemProvider)) {
-      *result = static_cast<ISelectionItemProvider*>(this);
+    } else if (IsRoot() && id == __uuidof(IWindowProvider)) {
+      *result = static_cast<IWindowProvider*>(this);
+    } else if (IsRoot() && id == __uuidof(IValueProvider)) {
+      *result = static_cast<IValueProvider*>(this);
     } else {
       return E_NOINTERFACE;
     }
@@ -175,10 +196,10 @@ class CandidateProvider final : public IRawElementProviderSimple,
   STDMETHODIMP GetPatternProvider(PATTERNID pattern,
                                   IUnknown** result) override {
     *result = nullptr;
-    if (IsRoot() && pattern == UIA_SelectionPatternId) {
-      *result = static_cast<ISelectionProvider*>(this);
-    } else if (!IsRoot() && pattern == UIA_SelectionItemPatternId) {
-      *result = static_cast<ISelectionItemProvider*>(this);
+    if (IsRoot() && pattern == UIA_WindowPatternId) {
+      *result = static_cast<IWindowProvider*>(this);
+    } else if (IsRoot() && pattern == UIA_ValuePatternId) {
+      *result = static_cast<IValueProvider*>(this);
     }
     if (*result) {
       AddRef();
@@ -307,68 +328,76 @@ class CandidateProvider final : public IRawElementProviderSimple,
     return S_OK;  // The editing application keeps keyboard focus.
   }
 
-  STDMETHODIMP get_CanSelectMultiple(BOOL* result) override {
-    *result = FALSE;
-    return S_OK;
-  }
-
-  STDMETHODIMP get_IsSelectionRequired(BOOL* result) override {
-    *result = FALSE;  // Unarmed suggestions have no selected row.
-    return S_OK;
-  }
-
-  STDMETHODIMP GetSelection(SAFEARRAY** result) override {
+  // Selection belongs to the host editing context. Expose its current value
+  // without advertising an operation that can target the wrong context.
+  STDMETHODIMP get_Value(BSTR* result) override {
     *result = nullptr;
     if (!IsAvailable()) {
       return UIA_E_ELEMENTNOTAVAILABLE;
     }
-    wil::com_ptr_nothrow<IRawElementProviderFragment> selected;
-    const HRESULT hr = MakeRow(window_->FocusedRow(), selected.put());
-    if (FAILED(hr)) {
-      return hr;
-    }
-    SafeArray array(::SafeArrayCreateVector(VT_UNKNOWN, 0, selected ? 1 : 0));
-    if (!array) {
-      return E_OUTOFMEMORY;
-    }
-    if (selected) {
-      const auto provider = selected.try_query<IRawElementProviderSimple>();
-      LONG index = 0;
-      const HRESULT status =
-          ::SafeArrayPutElement(array.get(), &index, provider.get());
-      if (FAILED(status)) {
-        return status;
-      }
-    }
-    *result = array.release();
+    const int row = window_->FocusedRow();
+    const std::wstring text =
+        row == -1 ? std::wstring() : window_->AccessibleCandidateName(row);
+    *result = ::SysAllocStringLen(text.data(), text.size());
+    return *result ? S_OK : E_OUTOFMEMORY;
+  }
+
+  STDMETHODIMP get_IsReadOnly(BOOL* result) override {
+    *result = TRUE;
     return S_OK;
   }
 
-  STDMETHODIMP get_IsSelected(BOOL* result) override {
+  STDMETHODIMP SetValue(LPCWSTR) override { return UIA_E_INVALIDOPERATION; }
+
+  STDMETHODIMP get_CanMaximize(BOOL* result) override {
     *result = FALSE;
-    if (!IsAvailable()) {
-      return UIA_E_ELEMENTNOTAVAILABLE;
-    }
-    *result = Root()->window_->FocusedRow() == row_;
     return S_OK;
   }
 
-  STDMETHODIMP get_SelectionContainer(
-      IRawElementProviderSimple** result) override {
-    *result = nullptr;
-    if (!IsAvailable()) {
-      return UIA_E_ELEMENTNOTAVAILABLE;
-    }
-    Root()->AddRef();
-    *result = Root();
+  STDMETHODIMP get_CanMinimize(BOOL* result) override {
+    *result = FALSE;
     return S_OK;
   }
 
-  // The IME handles selection in the focused application. Synthetic commands
-  // from this popup cannot safely target an arbitrary input context.
-  STDMETHODIMP Select() override { return UIA_E_INVALIDOPERATION; }
-  STDMETHODIMP AddToSelection() override { return UIA_E_INVALIDOPERATION; }
-  STDMETHODIMP RemoveFromSelection() override { return UIA_E_INVALIDOPERATION; }
+  STDMETHODIMP get_IsModal(BOOL* result) override {
+    *result = FALSE;
+    return S_OK;
+  }
+
+  STDMETHODIMP get_IsTopmost(BOOL* result) override {
+    *result = TRUE;
+    return S_OK;
+  }
+
+  STDMETHODIMP get_WindowVisualState(WindowVisualState* result) override {
+    *result = WindowVisualState_Normal;
+    return S_OK;
+  }
+
+  STDMETHODIMP get_WindowInteractionState(
+      WindowInteractionState* result) override {
+    *result = IsAvailable() ? WindowInteractionState_ReadyForUserInteraction
+                            : WindowInteractionState_Closing;
+    return S_OK;
+  }
+
+  STDMETHODIMP SetVisualState(WindowVisualState state) override {
+    return state == WindowVisualState_Normal ? S_OK : UIA_E_INVALIDOPERATION;
+  }
+
+  STDMETHODIMP Close() override {
+    if (!IsAvailable()) {
+      return UIA_E_ELEMENTNOTAVAILABLE;
+    }
+    window_->ShowWindow(SW_HIDE);
+    return S_OK;
+  }
+
+  STDMETHODIMP WaitForInputIdle(int, BOOL* result) override {
+    // The call is already running on the message-pumping renderer STA.
+    *result = TRUE;
+    return S_OK;
+  }
 
   void Detach() { window_ = nullptr; }
 
@@ -424,18 +453,53 @@ LRESULT CandidateWindow::OnWindowPosChanged(UINT, WPARAM, LPARAM lparam,
                                             BOOL& handled) {
   const auto* position = reinterpret_cast<const WINDOWPOS*>(lparam);
   if (position->flags & SWP_HIDEWINDOW) {
+    // Some positioning callers suppress WM_WINDOWPOSCHANGING.
+    DismissAccessibility();
     ++accessibility_generation_;
     announced_row_ = -1;
     announced_generation_ = -1;
+    if (accessibility_open_) {
+      accessibility_open_ = false;
+      ::UiaRaiseAutomationEvent(accessibility_.get(),
+                                UIA_Window_WindowClosedEventId);
+    }
   }
   handled = FALSE;
   return 0;
 }
 
+LRESULT CandidateWindow::OnWindowPosChanging(UINT, WPARAM, LPARAM lparam,
+                                             BOOL& handled) {
+  const auto* position = reinterpret_cast<const WINDOWPOS*>(lparam);
+  if (position->flags & SWP_HIDEWINDOW) {
+    DismissAccessibility();
+  }
+  handled = FALSE;
+  return 0;
+}
+
+void CandidateWindow::DismissAccessibility() {
+  if (accessibility_pending_) {
+    ::KillTimer(m_hWnd, kAccessibilityTimer);
+    accessibility_pending_ = false;
+  }
+  // Replace already queued speech while the source is still visible. The
+  // identical activity and MostRecent processing let clients drop stale speech.
+  if (!announced_name_.empty() && ::UiaClientsAreListening()) {
+    Announce(accessibility_.get(), DismissedMessage(/*hidden=*/true));
+  }
+  announced_name_.clear();
+}
+
 void CandidateWindow::DisconnectAccessibility() {
+  DismissAccessibility();
   accessibility_disconnected_ = true;
   if (accessibility_) {
     auto provider = std::move(accessibility_);
+    if (accessibility_open_) {
+      accessibility_open_ = false;
+      ::UiaRaiseAutomationEvent(provider.get(), UIA_Window_WindowClosedEventId);
+    }
     static_cast<CandidateProvider*>(provider.get())->Detach();
     ::UiaDisconnectProvider(provider.get());
   }
@@ -443,6 +507,31 @@ void CandidateWindow::DisconnectAccessibility() {
 }
 
 void CandidateWindow::PublishAccessibility() {
+  if (accessibility_pending_ || !IsWindowVisible() ||
+      !::UiaClientsAreListening()) {
+    return;
+  }
+  // WM_TIMER runs after pending renderer updates and paint messages. One
+  // outstanding timer is enough because it reads the latest candidate model.
+  accessibility_pending_ =
+      ::SetTimer(m_hWnd, kAccessibilityTimer, USER_TIMER_MINIMUM, nullptr) != 0;
+}
+
+LRESULT CandidateWindow::OnAccessibilityTimer(UINT, WPARAM timer, LPARAM,
+                                              BOOL& handled) {
+  if (timer != kAccessibilityTimer) {
+    handled = FALSE;
+    return 0;
+  }
+  if (accessibility_pending_) {
+    ::KillTimer(m_hWnd, kAccessibilityTimer);
+    accessibility_pending_ = false;
+    FlushAccessibility();
+  }
+  return 0;
+}
+
+void CandidateWindow::FlushAccessibility() {
   if (!IsWindowVisible() || !::UiaClientsAreListening()) {
     return;
   }
@@ -457,35 +546,37 @@ void CandidateWindow::PublishAccessibility() {
       return;
     }
   }
-  announced_generation_ = accessibility_generation_;
-  announced_row_ = row;
+  if (!accessibility_open_) {
+    accessibility_open_ = true;
+    ::UiaRaiseAutomationEvent(accessibility_.get(),
+                              UIA_Window_WindowOpenedEventId);
+  }
   if (page_changed) {
     ::UiaRaiseStructureChangedEvent(accessibility_.get(),
                                     StructureChangeType_ChildrenInvalidated,
                                     nullptr, 0);
   }
-  wil::com_ptr_nothrow<IRawElementProviderFragment> selected;
-  static_cast<CandidateProvider*>(accessibility_.get())
-      ->MakeRow(row, selected.put());
-  if (!selected) {
-    ::UiaRaiseAutomationEvent(accessibility_.get(),
-                              UIA_Selection_InvalidatedEventId);
+  const std::wstring name =
+      row == -1 ? std::wstring() : AccessibleCandidateName(row);
+  if (name != announced_name_) {
+    wil::unique_variant old_value;
+    wil::unique_variant new_value;
+    if (SUCCEEDED(SetString(&old_value, announced_name_)) &&
+        SUCCEEDED(SetString(&new_value, name))) {
+      ::UiaRaiseAutomationPropertyChangedEvent(
+          accessibility_.get(), UIA_ValueValuePropertyId, old_value, new_value);
+    }
+  }
+  // Keep the previous announcement state on failure so a later update retries.
+  if ((row != -1 || !announced_name_.empty()) &&
+      !Announce(accessibility_.get(), row == -1
+                                          ? DismissedMessage(/*hidden=*/false)
+                                          : std::wstring_view(name))) {
     return;
   }
-  const auto provider = selected.try_query<IRawElementProviderSimple>();
-  ::UiaRaiseAutomationEvent(provider.get(),
-                            UIA_SelectionItem_ElementSelectedEventId);
-
-  // Selection lives in a non-activating popup, outside the focused edit
-  // control's UIA subtree. A notification lets Narrator speak it in place.
-  const std::wstring name = AccessibleCandidateName(row);
-  wil::unique_bstr message(::SysAllocStringLen(name.data(), name.size()));
-  wil::unique_bstr activity(::SysAllocString(L"MozcCandidateSelection"));
-  if (message && activity) {
-    ::UiaRaiseNotificationEvent(accessibility_.get(), NotificationKind_Other,
-                                NotificationProcessing_MostRecent,
-                                message.get(), activity.get());
-  }
+  announced_generation_ = accessibility_generation_;
+  announced_row_ = row;
+  announced_name_ = name;
 }
 
 }  // namespace mozc::renderer::win32

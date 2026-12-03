@@ -61,6 +61,7 @@
 #include "dictionary/user_pos.h"
 #include "gui/base/util.h"
 #include "gui/config_dialog/combobox_delegate.h"
+#include "gui/dictionary_tool/context_menu_selection.h"
 #include "gui/dictionary_tool/find_dialog.h"
 #include "gui/dictionary_tool/import_dialog.h"
 #include "protocol/user_dictionary_storage.pb.h"
@@ -1020,13 +1021,18 @@ void DictionaryTool::DeleteWord() {
 
   QString message;
   if (rows.size() == 1) {
-    message = tr("Do you want to delete this word?");
+    const auto* word = dic_content_->item(rows.front(), 1);
+    message = word && !word->text().isEmpty()
+                  ? tr("Do you want to delete \"%1\"?").arg(word->text())
+                  : tr("Do you want to delete this word?");
   } else {
     message = tr("Do you want to delete the selected words?");
   }
-  if (QMessageBox::question(this, window_title_, message,
-                            QMessageBox::Yes | QMessageBox::No,
-                            QMessageBox::No) != QMessageBox::Yes) {
+  QMessageBox confirmation(QMessageBox::Question, window_title_, message,
+                           QMessageBox::Yes | QMessageBox::No, this);
+  confirmation.setTextFormat(Qt::PlainText);
+  confirmation.setDefaultButton(QMessageBox::No);
+  if (confirmation.exec() != QMessageBox::Yes) {
     return;
   }
 
@@ -1219,6 +1225,8 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
   if (item == nullptr) {
     return;
   }
+  SelectContextMenuRow(*dic_content_->selectionModel(),
+                       dic_content_->indexFromItem(item));
 
   QMenu context_menu(this);
   QMenu* menu = &context_menu;
@@ -1307,6 +1315,8 @@ void DictionaryTool::OnContextMenuRequestedForList(const QPoint& pos) {
   if (item == nullptr) {
     return;
   }
+  SelectContextMenuRow(*dic_list_->selectionModel(),
+                       dic_list_->indexFromItem(item));
 
   QMenu context_menu(this);
   QMenu* menu = &context_menu;

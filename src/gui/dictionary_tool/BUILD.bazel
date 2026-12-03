@@ -29,6 +29,7 @@
 
 load(
     "//:build_defs.bzl",
+    "mozc_cc_test",
     "mozc_infoplist_strings",
     "mozc_select",
 )
@@ -43,6 +44,21 @@ load(
 )
 
 package(default_visibility = ["//gui:__subpackages__"])
+
+mozc_cc_qt_library(
+    name = "context_menu_selection",
+    hdrs = ["context_menu_selection.h"],
+)
+
+mozc_cc_test(
+    name = "context_menu_selection_test",
+    srcs = ["context_menu_selection_test.cc"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":context_menu_selection",
+        "//testing:gunit_main",
+    ],
+)
 
 mozc_qt_moc(
     name = "moc_dictionary_content_table_widget",
@@ -148,6 +164,7 @@ mozc_cc_qt_library(
         ":uic_import_dialog",
     ],
     deps = [
+        ":context_menu_selection",
         "//base:file_util",
         "//base:port",
         "//base:process",

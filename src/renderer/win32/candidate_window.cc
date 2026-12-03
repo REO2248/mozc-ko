@@ -278,6 +278,7 @@ void CandidateWindow::UpdateDpiDependentResources() {
 
 LRESULT CandidateWindow::OnCreate(LPCREATESTRUCT create_struct) {
   EnableOrDisableWindowForWorkaround();
+  RefreshContrast();
   return 0;
 }
 
@@ -422,12 +423,6 @@ void CandidateWindow::DoPaint(HDC dc) {
 
   ::SetBkMode(dc, TRANSPARENT);
 
-  HIGHCONTRAST contrast{};
-  contrast.cbSize = sizeof(contrast);
-  high_contrast_ = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(contrast),
-                                          &contrast, 0) &&
-                   (contrast.dwFlags & HCF_HIGHCONTRASTON);
-
   DrawBackground(dc);
   DrawShortcutBackground(dc);
   DrawSelectedRect(dc);
@@ -439,6 +434,10 @@ void CandidateWindow::DoPaint(HDC dc) {
 }
 
 void CandidateWindow::OnSettingChange(UINT uFlags, LPCTSTR /*lpszSection*/) {
+  if (uFlags == 0 || uFlags == SPI_SETHIGHCONTRAST) {
+    RefreshContrast();
+    Invalidate();
+  }
   // Since TextRenderer uses dialog font to render,
   // we monitor font-related parameters to know when the font style is changed.
   switch (uFlags) {
@@ -449,9 +448,6 @@ void CandidateWindow::OnSettingChange(UINT uFlags, LPCTSTR /*lpszSection*/) {
     case SPI_SETFONTSMOOTHINGTYPE:
     case SPI_SETNONCLIENTMETRICS:
       metrics_changed_ = true;
-      break;
-    case SPI_SETHIGHCONTRAST:
-      Invalidate();
       break;
     case SPI_SETACTIVEWINDOWTRACKING:
       EnableOrDisableWindowForWorkaround();
@@ -464,16 +460,32 @@ void CandidateWindow::OnSettingChange(UINT uFlags, LPCTSTR /*lpszSection*/) {
 
 LRESULT CandidateWindow::OnSystemColorChange(UINT, WPARAM, LPARAM,
                                              BOOL& handled) {
+  RefreshContrast();
   Invalidate();
   handled = FALSE;
   return 0;
+}
+
+void CandidateWindow::RefreshContrast() {
+  HIGHCONTRAST contrast{};
+  contrast.cbSize = sizeof(contrast);
+  high_contrast_ = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(contrast),
+                                          &contrast, 0) &&
+                   (contrast.dwFlags & HCF_HIGHCONTRASTON);
 }
 
 void CandidateWindow::UpdateLayout(
     const commands::CandidateWindow& candidates) {
   if (accessibility_) {
     const auto same_candidate = [](const auto& old_row, const auto& new_row) {
-      return old_row.SerializeAsString() == new_row.SerializeAsString();
+      const auto& old_annotation = old_row.annotation();
+      const auto& new_annotation = new_row.annotation();
+      return old_row.index() == new_row.index() &&
+             old_row.value() == new_row.value() &&
+             old_annotation.prefix() == new_annotation.prefix() &&
+             old_annotation.suffix() == new_annotation.suffix() &&
+             old_annotation.description() == new_annotation.description() &&
+             old_annotation.shortcut() == new_annotation.shortcut();
     };
     if (candidate_window_->size() != candidates.size() ||
         !std::equal(candidate_window_->candidate().begin(),

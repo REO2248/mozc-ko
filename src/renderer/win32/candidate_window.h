@@ -87,9 +87,12 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)
   MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
   MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnSystemColorChange)
+  MESSAGE_HANDLER(WM_THEMECHANGED, OnSystemColorChange)
   MESSAGE_HANDLER(WM_PAINT, OnPaint)
   MESSAGE_HANDLER(WM_PRINTCLIENT, OnPrintClient)
   MESSAGE_HANDLER(WM_WINDOWPOSCHANGED, OnWindowPosChanged)
+  MESSAGE_HANDLER(WM_WINDOWPOSCHANGING, OnWindowPosChanging)
+  MESSAGE_HANDLER(WM_TIMER, OnAccessibilityTimer)
   END_MSG_MAP()
 
   // Does not take ownership of |text_renderer|, which must outlive this window.
@@ -130,8 +133,13 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   friend class CandidateProvider;
   LRESULT OnGetObject(UINT, WPARAM, LPARAM, BOOL&);
   LRESULT OnWindowPosChanged(UINT, WPARAM, LPARAM, BOOL&);
+  LRESULT OnWindowPosChanging(UINT, WPARAM, LPARAM, BOOL&);
+  LRESULT OnAccessibilityTimer(UINT, WPARAM, LPARAM, BOOL&);
   LRESULT OnSystemColorChange(UINT, WPARAM, LPARAM, BOOL&);
   void DisconnectAccessibility();
+  void FlushAccessibility();
+  void DismissAccessibility();
+  void RefreshContrast();
   std::wstring AccessibleCandidateName(int row) const;
   int FocusedRow() const;
 
@@ -232,6 +240,9 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   int accessibility_generation_ = 0;
   int announced_generation_ = -1;
   int announced_row_ = -1;
+  bool accessibility_pending_ = false;
+  bool accessibility_open_ = false;
+  std::wstring announced_name_;
 };
 
 }  // namespace win32

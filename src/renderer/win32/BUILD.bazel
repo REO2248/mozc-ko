@@ -162,7 +162,7 @@ mozc_cc_test(
         "//bazel/win32:oleaut32",
         "//bazel/win32:uiautomationcore",
         "//protocol:candidate_window_cc_proto",
-        "//testing:gunit_main",
+        "//testing:gunit",
         "@com_microsoft_wil//:wil",
     ],
 )
