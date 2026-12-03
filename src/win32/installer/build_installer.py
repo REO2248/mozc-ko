@@ -193,7 +193,7 @@ def run_wix4(args) -> None:
         if value.startswith('/'):
           commands[index + 1] = f'{key}={windows_path(value)}'
     commands = [
-        'wine', args.wine_dotnet, windows_path(wix_path), *commands[1:], '-sval'
+        'wine', args.wine_dotnet, windows_path(wix_path), *commands[1:]
     ]
   exec_command(commands, cwd=os.getcwd())
 
