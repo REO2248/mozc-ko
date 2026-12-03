@@ -16,6 +16,7 @@ message Request {
     KEY = 2;
     ACKNOWLEDGE = 3;
     CLEAR_HISTORY = 5;
+    PING = 6;
   }
   Operation operation = 1;
   uint64 session_id = 2;
@@ -90,4 +91,5 @@ message Response {
   optional bool history_cleared = 13;
   // Exact commit text for local recovery when subsequent IPC is unavailable.
   string commit_preedit = 14;
+  bool server_ready = 15;
 }

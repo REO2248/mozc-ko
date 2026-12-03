@@ -376,19 +376,17 @@ int RunKoreanServer() {
   const bool relaxed_test_timing = UseRelaxedTestTiming();
   KoreanServer server(relaxed_test_timing);
   // Compile every supported layout and warm shared suggestion, typo, and Hanja
-  // models before accepting connections. Keep the typo correctors alive so
-  // new sessions reuse them without rebuilding on a keystroke.
-  std::vector<Context> warmed_contexts;
-  for (const auto layout :
-       {config::KoreanConfig::DUBEOLSIK, config::KoreanConfig::SEBEOLSIK_390,
-        config::KoreanConfig::SEBEOLSIK_FINAL,
-        config::KoreanConfig::DUBEOLSIK_OLD,
-        config::KoreanConfig::SEBEOLSIK_OLD}) {
+  // models before accepting connections. Use the same layout enum as settings.
+  for (int value = config::KoreanConfig::Layout_MIN;
+       value <= config::KoreanConfig::Layout_MAX; ++value) {
+    if (!config::KoreanConfig::Layout_IsValid(value)) {
+      continue;
+    }
     config::Config settings;
-    settings.mutable_korean_config()->set_layout(layout);
+    settings.mutable_korean_config()->set_layout(
+        static_cast<config::KoreanConfig::Layout>(value));
     settings.mutable_korean_config()->set_typo(true);
-    warmed_contexts.emplace_back(/*active=*/true)
-        .ApplySettings(settings, relaxed_test_timing);
+    Context(/*active=*/true).ApplySettings(settings, relaxed_test_timing);
   }
   KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {

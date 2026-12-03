@@ -24,6 +24,10 @@
 namespace mozc::fcitx5ko {
 namespace {
 
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+constexpr auto kTestWait = 2s;
+
 class TestServer {
  public:
   explicit TestServer(
@@ -39,14 +43,24 @@ class TestServer {
     EXPECT_TRUE(endpoint_.has_value());
     stop_fd_ = eventfd(0, EFD_CLOEXEC);
     EXPECT_GE(stop_fd_, 0);
-    std::promise<void> ready;
+    std::promise<bool> ready;
     auto ready_future = ready.get_future();
     thread_ = std::thread([this, dispatch = std::move(dispatch),
                            ready = std::move(ready)]() mutable {
-      testing::ServeUntil(*endpoint_, dispatch, stop_fd_,
-                          [&ready] { ready.set_value(); });
+      bool listening = false;
+      testing::ServeUntil(*endpoint_, dispatch, stop_fd_, [&] {
+        listening = true;
+        ready.set_value(true);
+      });
+      if (!listening) {
+        ready.set_value(false);
+      }
     });
-    ready_future.wait();
+    if (ready_future.wait_for(kTestWait) == std::future_status::ready) {
+      EXPECT_TRUE(ready_future.get());
+    } else {
+      ADD_FAILURE() << "IPC test server did not start";
+    }
   }
 
   ~TestServer() {
@@ -84,21 +98,25 @@ Request MakeKeyRequest(uint64_t session_id = 0) {
 }
 
 TEST(KoreanIpcTest, AppliesQueuedReplyWhenClientReceiveStartsAfterDeadline) {
+  auto now = Clock::now();
   std::promise<void> reply_queued;
   auto reply_queued_future = reply_queued.get_future();
   bool reply_sent = false;
 
+  testing::IpcHooks hooks;
   TestServer server([](const Request&, Response& response) {
     response.set_session_id(42);
     response.set_consumed(true);
     response.set_preedit("가");
   });
 
-  testing::IpcHooks hooks{
+  hooks = testing::IpcHooks{
+      .client_now = [&] { return now; },
       .before_client_receive =
           [&] {
-            reply_queued_future.wait();
-            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            EXPECT_EQ(reply_queued_future.wait_for(kTestWait),
+                      std::future_status::ready);
+            now += 1s;
           },
       .after_server_send =
           [&](bool sent, int) {
@@ -117,25 +135,42 @@ TEST(KoreanIpcTest, AppliesQueuedReplyWhenClientReceiveStartsAfterDeadline) {
 }
 
 TEST(KoreanIpcTest, AppliesQueuedReplyWhenPollTimesOutAtDeadline) {
+  auto now = Clock::now();
+  std::promise<void> dispatched;
+  auto dispatched_future = dispatched.get_future();
   std::promise<void> poll_timed_out;
   auto poll_timed_out_future = poll_timed_out.get_future();
   std::promise<void> reply_queued;
   auto reply_queued_future = reply_queued.get_future();
   bool reply_sent = false;
 
+  testing::IpcHooks hooks;
   TestServer server([](const Request&, Response& response) {
     response.set_session_id(77);
     response.set_consumed(true);
     response.set_preedit("있");
   });
 
-  testing::IpcHooks hooks{
+  hooks = testing::IpcHooks{
+      .client_now = [&] { return now; },
+      .before_client_receive =
+          [&] {
+            EXPECT_EQ(dispatched_future.wait_for(kTestWait),
+                      std::future_status::ready);
+            now += 1s;
+          },
       .on_client_poll_timeout =
           [&] {
             poll_timed_out.set_value();
-            reply_queued_future.wait();
+            EXPECT_EQ(reply_queued_future.wait_for(kTestWait),
+                      std::future_status::ready);
           },
-      .before_server_send = [&] { poll_timed_out_future.wait(); },
+      .before_server_send =
+          [&] {
+            dispatched.set_value();
+            EXPECT_EQ(poll_timed_out_future.wait_for(kTestWait),
+                      std::future_status::ready);
+          },
       .after_server_send =
           [&](bool sent, int) {
             reply_sent = sent;
@@ -153,6 +188,8 @@ TEST(KoreanIpcTest, AppliesQueuedReplyWhenPollTimesOutAtDeadline) {
 }
 
 TEST(KoreanIpcTest, DropsLateReplyAfterDispatchAndIsolatesNextExchange) {
+  auto now = Clock::now();
+  bool first_exchange = true;
   std::atomic<int> dispatch_count{0};
   std::promise<void> dispatched;
   auto dispatched_future = dispatched.get_future();
@@ -160,7 +197,10 @@ TEST(KoreanIpcTest, DropsLateReplyAfterDispatchAndIsolatesNextExchange) {
   auto client_done_future = client_done.get_future();
   std::promise<std::pair<bool, int>> server_send_result;
   auto server_send_future = server_send_result.get_future();
+  std::promise<void> second_reply;
+  auto second_reply_future = second_reply.get_future();
 
+  testing::IpcHooks hooks;
   TestServer server([&](const Request&, Response& response) {
     const int n = ++dispatch_count;
     response.set_session_id(100 + n);
@@ -168,30 +208,50 @@ TEST(KoreanIpcTest, DropsLateReplyAfterDispatchAndIsolatesNextExchange) {
     response.set_preedit(n == 1 ? "ㄱ" : "ㅏ");
   });
 
-  testing::IpcHooks hooks{
+  hooks = testing::IpcHooks{
+      .client_now = [&] { return now; },
+      .before_client_receive =
+          [&] {
+            if (first_exchange) {
+              EXPECT_EQ(dispatched_future.wait_for(kTestWait),
+                        std::future_status::ready);
+              now += 1s;
+            } else {
+              EXPECT_EQ(second_reply_future.wait_for(kTestWait),
+                        std::future_status::ready);
+            }
+          },
       .before_server_send =
           [&] {
-            dispatched.set_value();
-            client_done_future.wait();
+            if (dispatch_count == 1) {
+              dispatched.set_value();
+              EXPECT_EQ(client_done_future.wait_for(kTestWait),
+                        std::future_status::ready);
+            }
           },
       .after_server_send =
           [&](bool sent, int send_errno) {
-            server_send_result.set_value({sent, send_errno});
+            if (dispatch_count == 1) {
+              server_send_result.set_value({sent, send_errno});
+            } else {
+              second_reply.set_value();
+            }
           },
   };
   testing::SetIpcHooks(&hooks);
+  absl::Cleanup clear_hooks = [] { testing::SetIpcHooks(nullptr); };
 
   Response first;
   EXPECT_FALSE(server.endpoint().Exchange(MakeKeyRequest(), &first));
-  dispatched_future.wait();
   EXPECT_EQ(dispatch_count.load(), 1);
   client_done.set_value();
 
+  ASSERT_EQ(server_send_future.wait_for(kTestWait), std::future_status::ready);
   const auto [sent, send_errno] = server_send_future.get();
   EXPECT_FALSE(sent);
   EXPECT_EQ(send_errno, EPIPE);
 
-  testing::SetIpcHooks(nullptr);
+  first_exchange = false;
   Response second;
   EXPECT_TRUE(server.endpoint().Exchange(MakeKeyRequest(), &second));
   EXPECT_EQ(dispatch_count.load(), 2);
@@ -199,24 +259,38 @@ TEST(KoreanIpcTest, DropsLateReplyAfterDispatchAndIsolatesNextExchange) {
   EXPECT_EQ(second.preedit(), "ㅏ");
 }
 
-TEST(KoreanIpcTest, ProductionBudgetAccommodatesTenMillisecondReplySpike) {
-  TestServer server([](const Request&, Response& response) {
-    response.set_session_id(91);
-    response.set_consumed(true);
-    response.set_preedit("있");
+TEST(KoreanIpcTest, HealthProbeRequiresServerReplyWithoutDispatchingAKey) {
+  std::promise<void> allow_reply;
+  auto allow_reply_future = allow_reply.get_future();
+  std::promise<void> reply_sent;
+  auto reply_sent_future = reply_sent.get_future();
+  testing::IpcHooks hooks;
+  TestServer server([](const Request&, Response&) {
+    ADD_FAILURE() << "Health probe dispatched a request";
   });
 
-  testing::IpcHooks hooks{
+  hooks = testing::IpcHooks{
       .before_server_send =
-          [] { std::this_thread::sleep_for(std::chrono::milliseconds(10)); },
+          [&] {
+            EXPECT_EQ(allow_reply_future.wait_for(kTestWait),
+                      std::future_status::ready);
+          },
+      .after_server_send =
+          [&](bool sent, int) {
+            EXPECT_TRUE(sent);
+            reply_sent.set_value();
+          },
   };
   testing::SetIpcHooks(&hooks);
   absl::Cleanup clear_hooks = [] { testing::SetIpcHooks(nullptr); };
 
-  Response response;
-  EXPECT_TRUE(server.endpoint().Exchange(MakeKeyRequest(), &response));
-  EXPECT_EQ(response.session_id(), 91);
-  EXPECT_EQ(response.preedit(), "있");
+  const int fd = server.endpoint().StartHealthProbe();
+  ASSERT_GE(fd, 0);
+  absl::Cleanup close_probe = [fd] { close(fd); };
+  EXPECT_EQ(Endpoint::PollHealthProbe(fd), std::nullopt);
+  allow_reply.set_value();
+  ASSERT_EQ(reply_sent_future.wait_for(kTestWait), std::future_status::ready);
+  EXPECT_EQ(Endpoint::PollHealthProbe(fd), true);
 }
 
 }  // namespace

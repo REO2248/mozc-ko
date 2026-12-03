@@ -12,15 +12,16 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <ctime>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/log/log.h"
 #include "base/file_util.h"
@@ -35,6 +36,11 @@ constexpr int kMaxRequest = 4096;
 constexpr int kMaxResponse = 16384;
 std::atomic<const testing::IpcHooks*> g_hooks{nullptr};
 
+Clock::time_point ClientNow() {
+  const auto* hooks = g_hooks.load(std::memory_order_acquire);
+  return hooks && hooks->client_now ? hooks->client_now() : Clock::now();
+}
+
 class Socket {
  public:
   explicit Socket(int fd) : fd_(fd) {}
@@ -46,6 +52,7 @@ class Socket {
   Socket(const Socket&) = delete;
   Socket& operator=(const Socket&) = delete;
   int get() const { return fd_; }
+  int release() { return std::exchange(fd_, -1); }
 
  private:
   int fd_;
@@ -68,8 +75,8 @@ bool Receive(int fd, Clock::time_point deadline, Message& message,
              bool invoke_client_hooks = false) {
   std::array<char, kSize> buffer;
   for (;;) {
-    const auto remaining =
-        std::max(deadline - Clock::now(), Clock::duration::zero());
+    const auto now = invoke_client_hooks ? ClientNow() : Clock::now();
+    const auto remaining = std::max(deadline - now, Clock::duration::zero());
     pollfd ready{fd, POLLIN, 0};
     const auto ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
@@ -155,12 +162,9 @@ std::optional<Endpoint> Endpoint::ForProfile() {
   return endpoint;
 }
 
-bool Endpoint::Exchange(const Request& request, Response* response) const {
-  const bool clearing = request.operation() == Request::CLEAR_HISTORY;
-  // History writes are explicitly requested from the config dialog.
-  const auto timeout = clearing ? std::chrono::milliseconds(500) : key_timeout_;
-  const auto deadline = Clock::now() + timeout;
-  const Socket socket_fd(
+int Endpoint::SendRequest(const Request& request,
+                         Clock::time_point deadline) const {
+  Socket socket_fd(
       socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
   const int fd = socket_fd.get();
   std::string bytes;
@@ -168,7 +172,20 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
       bytes.size() > kMaxRequest ||
       connect(fd, reinterpret_cast<const sockaddr*>(&address_),
               address_size_) != 0 ||
-      !SameUser(fd) || Clock::now() >= deadline || !Send(fd, bytes)) {
+      !SameUser(fd) || ClientNow() >= deadline || !Send(fd, bytes)) {
+    return -1;
+  }
+  return socket_fd.release();
+}
+
+bool Endpoint::Exchange(const Request& request, Response* response) const {
+  const bool clearing = request.operation() == Request::CLEAR_HISTORY;
+  // History writes are explicitly requested from the config dialog.
+  const auto timeout = clearing ? std::chrono::milliseconds(500) : key_timeout_;
+  const auto deadline = ClientNow() + timeout;
+  const Socket socket_fd(SendRequest(request, deadline));
+  const int fd = socket_fd.get();
+  if (fd < 0) {
     return false;
   }
   if (!response) {
@@ -186,6 +203,25 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
                   : response->session_id() != 0 &&
                         (request.session_id() == 0 ||
                          request.session_id() == response->session_id());
+}
+
+int Endpoint::StartHealthProbe() const {
+  Request request;
+  request.set_operation(Request::PING);
+  return SendRequest(request, Clock::time_point::max());
+}
+
+std::optional<bool> Endpoint::PollHealthProbe(int fd) {
+  std::array<char, kMaxResponse> buffer;
+  const ssize_t length =
+      recv(fd, buffer.data(), buffer.size(), MSG_TRUNC | MSG_DONTWAIT);
+  if (length < 0 && (errno == EAGAIN || errno == EINTR)) {
+    return std::nullopt;
+  }
+  Response response;
+  return length > 0 && length <= buffer.size() &&
+         response.ParseFromArray(buffer.data(), static_cast<int>(length)) &&
+         response.server_ready();
 }
 
 int ServeUntilForTest(
@@ -245,7 +281,8 @@ int ServeUntilForTest(
                               Clock::now() + endpoint.key_timeout_, request)) {
       continue;
     }
-    const bool reply = request.operation() == Request::KEY ||
+    const bool ping = request.operation() == Request::PING;
+    const bool reply = ping || request.operation() == Request::KEY ||
                        request.operation() == Request::CLEAR_HISTORY;
     if (reply) {
       pollfd peer{client.get(), 0, 0};
@@ -254,7 +291,11 @@ int ServeUntilForTest(
       }
     }
     Response response;
-    dispatch(request, response);
+    if (ping) {
+      response.set_server_ready(true);
+    } else {
+      dispatch(request, response);
+    }
     if (reply) {
       if (const auto* hooks = g_hooks.load(std::memory_order_acquire);
           hooks && hooks->before_server_send) {

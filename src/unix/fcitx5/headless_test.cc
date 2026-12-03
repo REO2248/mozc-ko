@@ -64,6 +64,23 @@ void Require(bool condition, std::string_view description) {
   }
 }
 
+void PauseServer(pid_t pid) {
+  Require(kill(pid, SIGSTOP) == 0, "could not pause isolated server");
+  const auto deadline = Clock::now() + std::chrono::seconds(1);
+  const std::string status = "/proc/" + std::to_string(pid) + "/status";
+  do {
+    std::ifstream input(status);
+    std::string line;
+    while (std::getline(input, line)) {
+      if (line.starts_with("State:\tT")) {
+        return;
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  } while (Clock::now() < deadline);
+  Require(false, "server did not stop");
+}
+
 // A display addon can accept an update while having no window for the
 // context. Exercise both that path and the path that reads the displayed rows.
 class TestUi final : public fcitx::UserInterface {
@@ -209,16 +226,17 @@ class IpcRaceProxy {
     next_action_ = Action{.delay = delay};
   }
 
-  std::shared_ptr<HeldReply> HoldNextReply() {
+  std::shared_ptr<HeldReply> HoldNextReply(bool health_probe = false) {
     auto held = std::make_shared<HeldReply>();
     auto applied = std::make_shared<std::promise<void>>();
     auto send_epipe = std::make_shared<std::promise<bool>>();
     held->reply_applied_on_server = applied->get_future();
     held->send_epipe = send_epipe->get_future();
     std::lock_guard lock(mutex_);
-    next_action_ = Action{.held = held,
-                          .applied = std::move(applied),
-                          .send_epipe = std::move(send_epipe)};
+    auto& slot = health_probe ? next_probe_action_ : next_action_;
+    slot = Action{.held = held,
+                  .applied = std::move(applied),
+                  .send_epipe = std::move(send_epipe)};
     return held;
   }
 
@@ -265,18 +283,12 @@ class IpcRaceProxy {
         }
         return;
       }
-      std::optional<Action> action;
       std::lock_guard lock(mutex_);
-      if (next_action_) {
-        action = std::move(*next_action_);
-        next_action_.reset();
-      }
-      workers_.emplace_back(&IpcRaceProxy::ForwardConnection, this, client,
-                            std::move(action));
+      workers_.emplace_back(&IpcRaceProxy::ForwardConnection, this, client);
     }
   }
 
-  void ForwardConnection(int client, std::optional<Action> action) {
+  void ForwardConnection(int client) {
     struct FdGuard {
       int fd;
       ~FdGuard() {
@@ -287,6 +299,15 @@ class IpcRaceProxy {
     const ssize_t req_len = recv(client, buffer.data(), buffer.size(), 0);
     if (req_len <= 0) {
       return;
+    }
+    std::optional<Action> action;
+    // Operation is field 1 (varint) and serialized first. Arm injections
+    // for KEY (2) or PING (6) only; CLOSE and ACK can arrive between keys.
+    if (req_len >= 2 && buffer[0] == 0x08 &&
+        (buffer[1] == 2 || buffer[1] == 6)) {
+      std::lock_guard lock(mutex_);
+      auto& slot = buffer[1] == 6 ? next_probe_action_ : next_action_;
+      action = std::exchange(slot, std::nullopt);
     }
     const int upstream = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     FdGuard upstream_guard{upstream};
@@ -303,7 +324,7 @@ class IpcRaceProxy {
     }
     if (action && action->held) {
       action->applied->set_value();
-      action->held->release.get_future().wait();
+      action->held->release.get_future().wait_for(std::chrono::seconds(2));
       const ssize_t sent = send(client, buffer.data(),
                                 static_cast<size_t>(resp_len), MSG_NOSIGNAL);
       action->send_epipe->set_value(sent < 0 && errno == EPIPE);
@@ -325,6 +346,7 @@ class IpcRaceProxy {
   std::thread accept_thread_;
   std::mutex mutex_;
   std::optional<Action> next_action_;
+  std::optional<Action> next_probe_action_;
   std::vector<std::thread> workers_;
 };
 
@@ -408,9 +430,9 @@ void Run(fcitx::Instance& instance, bool& draw,
     const auto started = Clock::now();
     const bool accepted = send(FcitxKey_r, KEY_R);
     const auto wait = Clock::now() - started;
-    Require(!accepted && wait >= std::chrono::milliseconds(20) &&
+    Require(!accepted && wait >= std::chrono::milliseconds(13) &&
                 wait < std::chrono::milliseconds(60),
-            "unresponsive IPC did not pass the key through near the 25 ms deadline");
+            "unresponsive IPC did not pass the key through near the 15 ms deadline");
     std::cout << "PASS unresponsive server honors the default key IPC deadline\n";
     frontend->call<TestFrontend::destroyInputContext>(uuid);
     instance.exit(0);
@@ -432,6 +454,14 @@ void Run(fcitx::Instance& instance, bool& draw,
             "composition did not use the physical R position");
     Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
             "Hangul syllable did not compose");
+  };
+  const auto recover = [&] {
+    const auto deadline = Clock::now() + std::chrono::seconds(1);
+    while (!send(FcitxKey_r, KEY_R)) {
+      Require(Clock::now() < deadline, "IPC health probe did not recover");
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    Require(preedit() == "ㄱ", "server recovery did not start a fresh session");
   };
   if (proxy) {
     ic->setCapabilityFlags(fcitx::CapabilityFlags(Capability::Preedit));
@@ -459,6 +489,7 @@ void Run(fcitx::Instance& instance, bool& draw,
     for (const std::string_view mode : {"direct", "focus", "reset"}) {
       ga();
       auto held = proxy->HoldNextReply();
+      auto probe = proxy->HoldNextReply(/*health_probe=*/true);
       expect_commit("가");
       const bool accepted = send(FcitxKey_r, KEY_R);
       Require(!accepted && preedit().empty(),
@@ -467,15 +498,27 @@ void Run(fcitx::Instance& instance, bool& draw,
                   std::future_status::ready,
               "server did not apply R before reply hold");
       held->release.set_value();
-      Require(held->send_epipe.get(),
+      Require(held->send_epipe.wait_for(std::chrono::seconds(1)) ==
+                      std::future_status::ready &&
+                  held->send_epipe.get(),
               "late reply did not fail with EPIPE on closed socket");
+      Require(probe->reply_applied_on_server.wait_for(std::chrono::seconds(1)) ==
+                  std::future_status::ready,
+              "server did not answer the health probe");
       if (mode == "focus") {
         ic->focusOut();
         ic->focusIn();
       } else if (mode == "reset") {
         ic->reset();
       }
-      ga();
+      for (int i = 0; i < 7; ++i) {
+        Require(!send(FcitxKey_r, KEY_R) && preedit().empty(),
+                "key touched the server while the health reply was held");
+      }
+      probe->release.set_value();
+      recover();
+      Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
+              "late reply contaminated the recovered composition");
       ic->reset();
     }
     std::cout << "PASS late reply after server dispatch hits EPIPE and isolates next key, focus, and reset\n";
@@ -801,7 +844,7 @@ void Run(fcitx::Instance& instance, bool& draw,
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
   ic->reset();
-  set_settings({{"Layout", "신세벌식 P2"}});
+  set_settings({{"Layout", "신세벌식 P2"}, {"Typo", "True"}});
   Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_t, KEY_T) &&
               send(FcitxKey_e, KEY_E) && preedit() == "엽",
           "Shin Sebeolsik P2 layout setting ignored");
@@ -818,7 +861,8 @@ void Run(fcitx::Instance& instance, bool& draw,
           "Sebeolsik 3-2014 or FILL layout setting ignored");
   ic->reset();
   std::cout << "PASS all three alternating layouts activate through INI settings\n";
-  set_settings({{"Layout", "두벌식 옛한글"}, {"Order", "Layout default"}});
+  set_settings({{"Layout", "두벌식 옛한글"},
+                {"Order", "Layout default"}, {"Typo", "False"}});
   Require(send(FcitxKey_K, KEY_K, fcitx::KeyState::Shift) && preedit() == "ᅟᆞ",
           "old-Hangul Dubeolsik did not produce araea");
   ic->reset();
@@ -1003,7 +1047,7 @@ void Run(fcitx::Instance& instance, bool& draw,
   set_settings({{"CommitIsolatedJamo", "Conjoining jamo (with fillers)"}});
   Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
           "missing compatibility preedit before interrupted layout change");
-  Require(!kill(server, SIGSTOP), "could not pause isolated server");
+  PauseServer(server);
   expect_commit("ᄀᅠ");
   set_settings({{"Layout", "세벌식 390"}});
   Require(preedit().empty() && !kill(server, SIGCONT),
@@ -1015,29 +1059,37 @@ void Run(fcitx::Instance& instance, bool& draw,
 
   ga();
   expect_commit("가");
-  Require(!kill(server, SIGSTOP), "could not pause isolated server");
+  PauseServer(server);
   const auto paused = Clock::now();
   const bool consumed = send(FcitxKey_space, KEY_SPACE);
   const auto wait = Clock::now() - paused;
+  const auto burst = Clock::now();
+  for (int i = 0; i < 7; ++i) {
+    Require(!send(FcitxKey_r, KEY_R) && preedit().empty(),
+            "stalled IPC swallowed a subsequent key or restored preedit");
+  }
+  const auto burst_wait = Clock::now() - burst;
   const int resume_result = kill(server, SIGCONT);
   Require(
       resume_result == 0 && !consumed && preedit().empty() &&
-          wait < std::chrono::milliseconds(150),
+          wait < std::chrono::milliseconds(60) &&
+          burst_wait < std::chrono::milliseconds(50),
       "unresponsive IPC failed to commit preedit and pass Space within budget");
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  ga();
+  recover();
   ic->reset();
   std::cout << "PASS stalled IPC commits preedit, forwards Space and recovers ("
             << std::chrono::duration<double, std::milli>(wait).count()
-            << " ms)\n";
+            << " ms first key, "
+            << std::chrono::duration<double, std::micro>(burst_wait).count()
+            << " us for seven following keys)\n";
 
   ga();
   expect_commit("가");
-  Require(!kill(server, SIGSTOP), "could not pause IPC for physical key");
+  PauseServer(server);
   const bool accepted_physical = send(FcitxKey_r, KEY_R);
   Require(!kill(server, SIGCONT) && !accepted_physical && preedit().empty(),
           "unresponsive IPC lost preedit or swallowed the physical key");
-  ga();
+  recover();
   ic->reset();
   std::cout << "PASS stalled IPC preserves preedit and forwards a physical key\n";
 
@@ -1052,16 +1104,20 @@ void Run(fcitx::Instance& instance, bool& draw,
             target->focusOut();
           }
         });
-    Require(!kill(server, SIGSTOP),
-            "could not pause IPC for focus-out re-entrancy test");
+    PauseServer(server);
     const bool accepted_reentrant = send(FcitxKey_r, KEY_R);
     Require(!kill(server, SIGCONT) && !accepted_reentrant && !ic->hasFocus() &&
                 preedit().empty() && filter_commits == 1,
             "synchronous focus-out during deadline commit duplicated preedit");
   }
   ic->focusIn();
-  ga();
+  recover();
+  Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
+          "could not compose after focus-out fallback");
   expect_commit("가");
+  expect_commit("기");
+  Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
+          "could not form 각 before split commit");
   {
     auto commit_conn = instance.connect<fcitx::Instance::CommitFilter>(
         [&](fcitx::InputContext* target, std::string&) {
@@ -1069,13 +1125,13 @@ void Run(fcitx::Instance& instance, bool& draw,
             target->focusOut();
           }
         });
-    Require(send(FcitxKey_Return, KEY_ENTER) && !ic->hasFocus() &&
+    Require(send(FcitxKey_l, KEY_L) && !ic->hasFocus() &&
                 preedit().empty(),
-            "synchronous focus-out during Enter commit duplicated preedit");
+            "focus-out during split commit did not clear preedit");
   }
   ic->focusIn();
   ic->reset();
-  std::cout << "PASS synchronous focus-out during commit does not duplicate text\n";
+  std::cout << "PASS focus-out during split commit delivers 가 before 기\n";
 
   constexpr int kPairs = 100;
   std::vector<double> samples;
@@ -1140,7 +1196,7 @@ void Run(fcitx::Instance& instance, bool& draw,
       ic->reset();
       std::cout << "PASS confirmed history clear removes learned ranking and offers\n";
 
-      Require(!kill(server, SIGSTOP), "could not pause server for clear");
+      PauseServer(server);
       const auto started = Clock::now();
       addon->setSubConfig("clear-history", clear);
       Require(Clock::now() - started < std::chrono::milliseconds(200),
