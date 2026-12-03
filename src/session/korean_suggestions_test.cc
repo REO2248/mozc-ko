@@ -6,12 +6,18 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
+#include "client/user_dictionary/user_dictionary_storage.h"
 #include "session/korean_session.h"
+#include "session/korean_user_dictionary.h"
+#include "testing/gmock.h"
 #include "testing/gunit.h"
+#include "testing/mozctest.h"
 
 namespace mozc {
 namespace {
@@ -57,6 +63,131 @@ bool HasAnnotation(const KoreanSession& session, std::string_view annotation) {
 
 // Functional tests exercise candidate contents independently of build speed.
 auto FrozenSuggestionTime() { return std::chrono::steady_clock::time_point{}; }
+
+class KoreanUserSuggestionTest : public testing::TestWithTempUserProfile {};
+
+TEST_F(KoreanUserSuggestionTest, UserEntriesDriveCompletionAndNextWord) {
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, storage.CreateDictionary("개인"));
+  auto* dictionary = storage.GetUserDictionary(id);
+  auto* entry = dictionary->add_entries();
+  entry->set_key("학교");
+  entry->set_value("學校");
+  entry->set_korean_pos("NNG");
+  entry->set_comment("사전 항목");
+  entry = dictionary->add_entries();
+  entry->set_key("학교 축제");
+  entry->set_value("학교 祝祭");
+  entry->set_korean_pos("NNG");
+  ASSERT_OK(storage.Save());
+
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({
+      .typo = false,
+      .learning = true,
+      .now = FrozenSuggestionTime,
+      .user_dictionary = std::make_shared<KoreanUserDictionary>(
+          std::string(storage.filename())),
+  });
+  Type(session, "gkr");
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "學校");
+  EXPECT_EQ(session.candidates()->front().annotation, "사전 항목");
+  session.MarkHanjaPresented();
+  const auto accepted = session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
+      nullptr, true);
+  EXPECT_EQ(accepted.commit, "學校");
+  EXPECT_FALSE(accepted.suggestion_learning);
+
+  Type(session, "gkrry");
+  session.SendKey({Kind::kSpace}, true, nullptr, true);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "祝祭");
+  EXPECT_EQ(session.candidate_reading(), "");
+  session.MarkHanjaPresented();
+  const auto next = session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
+      nullptr, true);
+  EXPECT_EQ(next.commit, "祝祭");
+  EXPECT_FALSE(next.suggestion_learning);
+}
+
+TEST_F(KoreanUserSuggestionTest, UserHanjaCanCommitWithoutLearning) {
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, storage.CreateDictionary("개인"));
+  auto* entry = storage.GetUserDictionary(id)->add_entries();
+  entry->set_key("학교");
+  entry->set_value("나만의 이름");
+  entry->set_korean_pos("NNP");
+  ASSERT_OK(storage.Save());
+
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({
+      .completion = false,
+      .next_word = false,
+      .typo = false,
+      .number = false,
+      .date = false,
+      .emoji = false,
+      .repair = false,
+      .spacing = false,
+      .user_dictionary = std::make_shared<KoreanUserDictionary>(
+          std::string(storage.filename())),
+  });
+  KoreanSession::HanjaRequest request{.reading = "학교", .learn = true};
+  ASSERT_TRUE(session.SendKey({Kind::kHanja}, true, &request).hanja_ui_only);
+  ASSERT_NE(session.candidates(), nullptr);
+  EXPECT_EQ(session.candidates()->front().text, "나만의 이름");
+  const auto selected = session.SendKey({Kind::kEnter}, true);
+  EXPECT_EQ(selected.commit, "나만의 이름");
+  ASSERT_TRUE(selected.hanja_commit);
+  EXPECT_TRUE(selected.hanja_commit->choices.empty());
+}
+
+TEST_F(KoreanUserSuggestionTest, ReloadsSavedEditsAndMeasuresLookup) {
+  using Clock = std::chrono::steady_clock;
+  using Micros = std::chrono::duration<double, std::micro>;
+  using Match = KoreanUserDictionary::Match;
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, storage.CreateDictionary("개인"));
+  auto* dictionary = storage.GetUserDictionary(id);
+  for (int i = 0; i < 1000; ++i) {
+    auto* entry = dictionary->add_entries();
+    entry->set_key(i % 2 == 0 ? "학교" : "학원");
+    entry->set_value("후보" + std::to_string(i));
+    entry->set_korean_pos("NNG");
+  }
+  ASSERT_OK(storage.Save());
+  KoreanUserDictionary lookup(std::string(storage.filename()));
+  const auto start = Clock::now();
+  auto first = lookup.Lookup(Match::kPrefix, "학", 9);
+  const auto initial = Clock::now() - start;
+  ASSERT_EQ(first.size(), 9);
+  EXPECT_EQ(first.front().text, "후보0");
+
+  std::vector<double> durations;
+  durations.reserve(2000);
+  for (int sample = 0; sample < 2000; ++sample) {
+    const auto before = Clock::now();
+    const auto rows = lookup.Lookup(Match::kPrefix, "학", 9);
+    durations.push_back(Micros(Clock::now() - before).count());
+    ASSERT_EQ(rows.size(), 9);
+  }
+  std::ranges::sort(durations);
+  std::cout << "Korean user dictionary lookup us, entries=1000 n=2000 cold="
+            << Micros(initial).count() << " p95=" << durations[1900] << '\n';
+
+  dictionary->mutable_entries(0)->set_value("새 후보");
+  ASSERT_OK(storage.Save());
+  std::this_thread::sleep_until(start + std::chrono::milliseconds(1050));
+  auto updated = lookup.Lookup(Match::kExact, "학교", 1);
+  ASSERT_EQ(updated.size(), 1);
+  EXPECT_EQ(updated.front().text, "새 후보");
+}
 
 TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
   KoreanSession session(KoreanLayout::kDubeolsik);

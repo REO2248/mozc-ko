@@ -34,8 +34,12 @@
 #include <string>
 #include <vector>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "base/vlog.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "dictionary/user_dictionary_util.h"
 #include "protocol/user_dictionary_storage.pb.h"
@@ -78,6 +82,70 @@ class TestInputIterator : public InputIteratorInterface {
 };
 
 }  // namespace
+
+TEST(UserDictionaryImporter, KoreanNalgaesetCompactAndGrouped) {
+  StringTextLineIterator iter(
+      "한\t韓漢𠮷\r\n"
+      "학교\r\n"
+      "\t學校\t한자\r\n"
+      "\t배움터");
+  UserDictionary dictionary;
+  ASSERT_OK(ImportFromTextLineIterator(NALGAESET, &iter, &dictionary));
+  ASSERT_EQ(dictionary.entries_size(), 5);
+  EXPECT_EQ(dictionary.entries(0).value(), "韓");
+  EXPECT_EQ(dictionary.entries(1).value(), "漢");
+  EXPECT_EQ(dictionary.entries(2).value(), "𠮷");
+  EXPECT_EQ(dictionary.entries(3).key(), "학교");
+  EXPECT_EQ(dictionary.entries(3).value(), "學校");
+  EXPECT_EQ(dictionary.entries(3).comment(), "한자");
+  EXPECT_EQ(dictionary.entries(4).value(), "배움터");
+}
+
+TEST(UserDictionaryImporter, KoreanTsvNormalizesAndRejectsInvalidEntries) {
+  EXPECT_EQ(GuessEncodingType("학교\t학교\n"), UTF8);
+  StringTextLineIterator iter(
+      "학교\t學校\tNNP\t뜻\n"
+      "학교\t學校\tNNP\t뜻\n"
+      "학교 축제\t학교 祝祭\n"
+      "がっこう\tSchool\tNNG\n"
+      "학교\t school \tNOT_A_POS\n"
+      "학교\tbad\x01\tNNG");
+  UserDictionary dictionary;
+  EXPECT_EQ(
+      ImportFromTextLineIterator(KOREAN_TSV, &iter, &dictionary).raw_code(),
+      ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  ASSERT_EQ(dictionary.entries_size(), 2);
+  EXPECT_EQ(dictionary.entries(0).key(), "학교");
+  EXPECT_EQ(dictionary.entries(0).korean_pos(), "NNP");
+  EXPECT_EQ(dictionary.entries(1).value(), "학교 祝祭");
+  EXPECT_EQ(dictionary.entries(1).korean_pos(), "NNG");
+}
+
+TEST(UserDictionaryImporter, DoesNotLogEntryTextAtVerboseLevel) {
+  class Sink : public absl::LogSink {
+   public:
+    void Send(const absl::LogEntry& entry) override {
+      messages.emplace_back(entry.text_message());
+    }
+    std::vector<std::string> messages;
+  } sink;
+  const int verbosity = internal::GetVLogLevel();
+  internal::SetConfigVLogLevel(2);
+  absl::AddLogSink(&sink);
+  StringTextLineIterator iter(
+      "학교\tPRIVATE_VALID_SURFACE\tNNG\tPRIVATE_COMMENT\n"
+      "학교\tPRIVATE_INVALID_SURFACE\tPRIVATE_BAD_TAG");
+  UserDictionary dictionary;
+  const auto status = ImportFromTextLineIterator(MOZC, &iter, &dictionary);
+  absl::RemoveLogSink(&sink);
+  internal::SetConfigVLogLevel(verbosity);
+  EXPECT_EQ(status.raw_code(), ExtendedErrorCode::IMPORT_INVALID_ENTRIES);
+  EXPECT_EQ(dictionary.entries_size(), 1);
+  for (const auto& message : sink.messages) {
+    EXPECT_EQ(message.find("PRIVATE_"), std::string::npos);
+    EXPECT_EQ(message.find("학교"), std::string::npos);
+  }
+}
 
 TEST(UserDictionaryImporter, ImportFromNormalTextTest) {
   constexpr absl::string_view kInput =

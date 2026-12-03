@@ -226,7 +226,9 @@ class MultiByteTextLineIterator
     char ch;
     std::string output_line;
     while (ifs_->good()) {
-      ifs_->get(ch);
+      if (!ifs_->get(ch)) {
+        break;
+      }
       if (output_line.empty() && ch == '\n') {
         continue;
       }
@@ -306,6 +308,32 @@ CreateTextLineIterator(user_dictionary::EncodingType encoding_type,
 
   return nullptr;
 }
+
+std::vector<std::string> AvailablePos(std::vector<std::string> pos_list) {
+  for (const auto tag : user_dictionary::KoreanPosTags()) {
+    pos_list.emplace_back(tag);
+  }
+  return pos_list;
+}
+
+void ReadEntryFromRow(const QTableWidget& table, int row,
+                      UserDictionary::Entry& entry) {
+  std::string reading = table.item(row, 0)->text().toStdString();
+  const std::string pos = table.item(row, 2)->text().toStdString();
+  if (user_dictionary::IsKoreanPos(pos)) {
+    entry.set_korean_pos(pos);
+    if (auto normalized = user_dictionary::NormalizeKoreanReading(reading);
+        !normalized.empty()) {
+      reading = std::move(normalized);
+    }
+  } else {
+    entry.set_pos(dictionary::UserPos::ToPosType(pos));
+  }
+  entry.set_key(std::move(reading));
+  entry.set_value(table.item(row, 1)->text().toStdString());
+  entry.set_comment(table.item(row, 3)->text().toStdString());
+  user_dictionary::SanitizeEntry(&entry);
+}
 }  // namespace
 
 DictionaryTool::DictionaryTool(QWidget* parent)
@@ -339,16 +367,15 @@ DictionaryTool::DictionaryTool(QWidget* parent)
 
   client_->set_timeout(kSessionTimeout);
 
-  if (!storage_->Load().ok()) {
-    LOG(WARNING) << "UserDictionaryStorage::Load() failed";
-  }
-
   if (!storage_->Lock()) {
     QMessageBox::information(
         this, window_title_,
         tr("Another process is accessing the user dictionary file."));
     is_available_ = false;
     return;
+  }
+  if (!storage_->Load().ok()) {
+    LOG(WARNING) << "UserDictionaryStorage::Load() failed";
   }
 
   // main window
@@ -397,7 +424,7 @@ DictionaryTool::DictionaryTool(QWidget* parent)
       GetTableHeight(dic_content_));
 
   // Get a list of POS and set a custom delagate that holds the list.
-  const std::vector<std::string> tmp_pos_vec = pos_list_provider_.GetPosList();
+  const auto tmp_pos_vec = AvailablePos(pos_list_provider_.GetPosList());
   QStringList pos_list;
   for (size_t i = 0; i < tmp_pos_vec.size(); ++i) {
     pos_list.append(QUtf8(tmp_pos_vec[i]));
@@ -636,7 +663,9 @@ void DictionaryTool::SetupDicContentEditor(const DictionaryInfo& dic_info) {
       dic_content_->setItem(
           i, 2,
           new QTableWidgetItem(
-              QUtf8(dictionary::UserPos::GetStringPosType(entry.pos()))));
+              QUtf8(entry.has_korean_pos()
+                        ? absl::string_view(entry.korean_pos())
+                        : dictionary::UserPos::GetStringPosType(entry.pos()))));
       dic_content_->setItem(i, 3, new QTableWidgetItem(QUtf8(entry.comment())));
       progress->setValue(i);
     }
@@ -961,9 +990,14 @@ void DictionaryTool::ExportDictionary() {
     return;
   }
 
+  const QString tsv = tr("TSV (*.tsv *.txt)");
+  const QString ms = tr("Microsoft Korean IME text (two columns) (*.txt)");
+  const QString nalgaeset = QStringLiteral("날개셋 사용자 후보 (*.txt)");
+  QString selected_filter;
   const QString file_name = QFileDialog::getSaveFileName(
       this, tr("Export dictionary"), QDir::homePath(),
-      tr("Text Files (*.txt);;All Files (*)"));
+      QStringList{tsv, ms, nalgaeset}.join(QStringLiteral(";;")),
+      &selected_filter);
   if (file_name.isEmpty()) {
     return;
   }
@@ -977,11 +1011,21 @@ void DictionaryTool::ExportDictionary() {
 
   SyncToStorage();
 
-  if (absl::Status s =
-          storage_->ExportDictionary(dic_info.id, file_name.toStdString());
+  auto format = UserDictionaryTextFormat::kTsv;
+  if (selected_filter == ms) {
+    format = UserDictionaryTextFormat::kKoreanMsImeText;
+  } else if (selected_filter == nalgaeset) {
+    format = UserDictionaryTextFormat::kNalgaeset;
+  }
+  if (absl::Status s = storage_->ExportDictionary(
+          dic_info.id, file_name.toStdString(), format);
       !s.ok()) {
     LOG(ERROR) << "Failed to export the dictionary. " << s;
-    ReportError(s);
+    if (absl::IsInvalidArgument(s)) {
+      QMessageBox::warning(this, window_title_, QUtf8(s.message()));
+    } else {
+      ReportError(s);
+    }
     return;
   }
 
@@ -1157,16 +1201,7 @@ void DictionaryTool::MoveTo(int dictionary_row) {
     int progress_index = 0;
     if (target_dict) {
       for (size_t i = 0; i < rows.size(); ++i) {
-        UserDictionary::Entry* entry = target_dict->add_entries();
-        const int row = rows[i];
-        entry->set_key(dic_content_->item(row, 0)->text().toStdString());
-        entry->set_value(dic_content_->item(row, 1)->text().toStdString());
-        // TODO(yuryu): remove c_str() after changing ToPosType to take
-        // absl::string_view.
-        entry->set_pos(dictionary::UserPos::ToPosType(
-            dic_content_->item(row, 2)->text().toStdString()));
-        entry->set_comment(dic_content_->item(row, 3)->text().toStdString());
-        user_dictionary::SanitizeEntry(entry);
+        ReadEntryFromRow(*dic_content_, rows[i], *target_dict->add_entries());
         progress->setValue(progress_index);
         ++progress_index;
       }
@@ -1221,11 +1256,21 @@ void DictionaryTool::CloseWindow() {
 }
 
 void DictionaryTool::OnItemChanged(QTableWidgetItem* item) {
-  if (item->column() == 0 && !item->text().isEmpty() &&
-      !user_dictionary::IsValidReading(item->text().toStdString())) {
-    QMessageBox::critical(
-        this, window_title_,
-        tr("An invalid character is included in the reading."));
+  if (item->column() == 0 && !item->text().isEmpty()) {
+    const std::string reading = item->text().toStdString();
+    auto* pos = dic_content_->item(item->row(), 2);
+    const bool korean =
+        !user_dictionary::NormalizeKoreanReading(reading).empty();
+    if (pos && pos->text() == default_pos_ && korean) {
+      pos->setText(QStringLiteral("NNG"));
+    }
+    if (!korean &&
+        ((pos && user_dictionary::IsKoreanPos(pos->text().toStdString())) ||
+         !user_dictionary::IsValidReading(reading))) {
+      QMessageBox::critical(
+          this, window_title_,
+          tr("An invalid character is included in the reading."));
+    }
   }
 
   UpdateUIStatus();
@@ -1300,7 +1345,7 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
 
   menu->addSeparator();
   QMenu* change_category_to = menu->addMenu(tr("Change category to"));
-  const std::vector<std::string> pos_list = pos_list_provider_.GetPosList();
+  const auto pos_list = AvailablePos(pos_list_provider_.GetPosList());
   std::vector<QAction*> change_pos_actions(pos_list.size());
   for (size_t i = 0; i < pos_list.size(); ++i) {
     change_pos_actions[i] = change_category_to->addAction(QUtf8(pos_list[i]));
@@ -1390,15 +1435,7 @@ void DictionaryTool::SyncToStorage() {
   dic->clear_entries();
 
   for (int i = 0; i < dic_content_->rowCount(); ++i) {
-    UserDictionary::Entry* entry = dic->add_entries();
-    entry->set_key(dic_content_->item(i, 0)->text().toStdString());
-    entry->set_value(dic_content_->item(i, 1)->text().toStdString());
-    // TODO(yuryu): remove c_str() after changing ToPosType to take
-    // absl::string_view.
-    entry->set_pos(dictionary::UserPos::ToPosType(
-        dic_content_->item(i, 2)->text().toStdString()));
-    entry->set_comment(dic_content_->item(i, 3)->text().toStdString());
-    user_dictionary::SanitizeEntry(entry);
+    ReadEntryFromRow(*dic_content_, i, *dic->add_entries());
   }
 
   modified_ = false;

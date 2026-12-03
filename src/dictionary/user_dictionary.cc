@@ -334,7 +334,7 @@ class UserDictionary::TokensIndex {
   void AddEntry(const user_dictionary::UserDictionary::Entry& entry,
                 absl::flat_hash_set<uint64_t>* seen,
                 std::vector<std::string>* serialized_tokens) {
-    if (!user_dictionary::ValidateEntry(entry).ok()) {
+    if (entry.has_korean_pos() || !user_dictionary::ValidateEntry(entry).ok()) {
       return;
     }
 

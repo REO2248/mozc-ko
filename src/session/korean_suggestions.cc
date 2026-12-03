@@ -19,6 +19,7 @@
 #include "ko_rewriter/number.h"
 #include "ko_spacing/spacing.h"
 #include "ko_typo/corrector.h"
+#include "session/korean_user_dictionary.h"
 
 namespace mozc {
 namespace {
@@ -182,6 +183,17 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
   };
   if ((query == Query::kWord && options_.completion) ||
       (query == Query::kAfterSpace && options_.next_word)) {
+    if (options_.user_dictionary && !expired()) {
+      using Match = KoreanUserDictionary::Match;
+      const bool completion = query == Query::kWord;
+      const auto match = completion ? Match::kPrefix : Match::kNextWord;
+      for (auto& item : options_.user_dictionary->Lookup(match, text, limit)) {
+        rows.push_back(
+            {std::move(item.text),
+             item.comment.empty() ? "사용자 사전" : std::move(item.comment),
+             completion, true});
+      }
+    }
     auto& state = Prediction();
     std::unique_lock lock(state.mutex, std::try_to_lock);
     if (lock && state.predictor) {
@@ -190,8 +202,11 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
       const auto now = std::time(nullptr);
       if (query == Query::kAfterSpace) {
         for (auto& word : state.predictor->NextAfterSpace(text, mode, now)) {
-          if (expired()) break;
-          rows.push_back({std::move(word), "다음 단어"});
+          if (rows.size() >= limit || expired()) break;
+          if (std::ranges::find(rows, word, &KoreanSuggestion::text) ==
+              rows.end()) {
+            rows.push_back({std::move(word), "다음 단어"});
+          }
         }
       } else {
         for (auto& word : state.predictor->Complete(text, mode, now)) {

@@ -131,6 +131,9 @@ message UserDictionary {
     // this field (`NON_JA_LOCALE` was never wired up in UserDictionary).
     optional string locale = 12 [default = ""];
 
+    // A tag from ko_morph/pos.def. Presence identifies a Korean entry.
+    optional string korean_pos = 13;
+
     reserved 10;  // deprecated removed
     reserved 11;  // deprecated auto_registered
   }

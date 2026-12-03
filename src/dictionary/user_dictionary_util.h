@@ -36,13 +36,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "absl/strings/string_view.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
 namespace user_dictionary {
+
+std::span<const std::string_view> KoreanPosTags();
+bool IsKoreanPos(std::string_view tag);
+
+// Compose modern Hangul syllables. A reading can contain single ASCII spaces
+// between syllables to register a phrase for next-word suggestions.
+std::string NormalizeKoreanReading(std::string_view reading);
 
 // Extended error code stored in absl::Status. We use the absl's canonical
 // error code (absl::StatusCode) for general resource management. Extended

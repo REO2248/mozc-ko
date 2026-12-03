@@ -31,6 +31,7 @@
 
 #include <string.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -43,6 +44,7 @@
 #include "base/strings/unicode.h"
 #include "base/text_normalizer.h"
 #include "base/vlog.h"
+#include "hangul/jamo.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
@@ -83,6 +85,15 @@ bool ContainsInvalidChars(absl::string_view str) {
           !strings::IsValidUtf8(str));
 }
 
+bool ContainsControlCharacter(std::string_view text) {
+  for (char32_t c : Utf8AsChars32(text)) {
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 absl::Status ToStatus(ExtendedErrorCode code) {
@@ -91,6 +102,60 @@ absl::Status ToStatus(ExtendedErrorCode code) {
 
 bool IsValidReading(const absl::string_view reading) {
   return InternalValidateNormalizedReading(NormalizeReading(reading));
+}
+
+std::span<const std::string_view> KoreanPosTags() {
+  // Boundary is a sentence marker in the segmenter.
+  static constexpr std::string_view tags[] = {
+#define KO_POS(tag, coarse) #tag,
+#include "ko_morph/pos.def"
+#undef KO_POS
+  };
+  return std::span(tags).subspan(1);
+}
+
+bool IsKoreanPos(std::string_view tag) {
+  return std::ranges::find(KoreanPosTags(), tag) != KoreanPosTags().end();
+}
+
+std::string NormalizeKoreanReading(std::string_view reading) {
+  if (reading.empty() || reading.size() > 3 * kMaxStringSize) {
+    return {};
+  }
+  const auto decoded = hangul::DecodeUtf8(reading);
+  if (!decoded) {
+    return {};
+  }
+  const auto& chars = *decoded;
+  std::u32string normalized;
+  for (size_t i = 0; i < chars.size();) {
+    const char32_t c = chars[i++];
+    if (c == U' ') {
+      if (normalized.empty() || normalized.back() == U' ' ||
+          i == chars.size()) {
+        return {};
+      }
+      normalized.push_back(c);
+      continue;
+    }
+    auto syllable = hangul::DecomposeSyllable(c);
+    if (!syllable && i < chars.size()) {
+      if (const auto composed = hangul::ComposeSyllable(c, chars[i], 0)) {
+        ++i;
+        syllable = hangul::DecomposeSyllable(*composed);
+      }
+    }
+    if (!syllable) {
+      return {};
+    }
+    if (!syllable->t && i < chars.size() && chars[i] >= 0x11a8 &&
+        chars[i] <= 0x11c2) {
+      syllable->t = chars[i++];
+    }
+    normalized.push_back(
+        *hangul::ComposeSyllable(syllable->l, syllable->v, syllable->t));
+  }
+  return strings::Utf32ToUtf8(normalized);
 }
 
 std::string NormalizeReading(const absl::string_view input) {
@@ -113,6 +178,10 @@ absl::Status ValidateEntry(
   }
   if (ContainsInvalidChars(reading)) {
     MOZC_VLOG(1) << "Invalid reading";
+    return ToStatus(ExtendedErrorCode::READING_CONTAINS_INVALID_CHARACTER);
+  }
+
+  if (entry.has_korean_pos() && NormalizeKoreanReading(reading).empty()) {
     return ToStatus(ExtendedErrorCode::READING_CONTAINS_INVALID_CHARACTER);
   }
 
@@ -142,8 +211,18 @@ absl::Status ValidateEntry(
   }
 
   // Validate pos.
-  if (!entry.has_pos() ||
-      !user_dictionary::UserDictionary::PosType_IsValid(entry.pos())) {
+  if (entry.has_korean_pos()) {
+    if (!IsKoreanPos(entry.korean_pos())) {
+      return ToStatus(ExtendedErrorCode::INVALID_POS_TYPE);
+    }
+    if (ContainsControlCharacter(word)) {
+      return ToStatus(ExtendedErrorCode::WORD_CONTAINS_INVALID_CHARACTER);
+    }
+    if (ContainsControlCharacter(comment)) {
+      return ToStatus(ExtendedErrorCode::COMMENT_CONTAINS_INVALID_CHARACTER);
+    }
+  } else if (!entry.has_pos() ||
+             !user_dictionary::UserDictionary::PosType_IsValid(entry.pos())) {
     MOZC_VLOG(1) << "Invalid POS";
     return ToStatus(ExtendedErrorCode::INVALID_POS_TYPE);
   }
@@ -184,7 +263,7 @@ absl::Status ValidateDictionaryName(const absl::string_view dictionary_name) {
     return ToStatus(ExtendedErrorCode::DICTIONARY_NAME_TOO_LONG);
   }
   if (ContainsInvalidChars(dictionary_name)) {
-    MOZC_VLOG(1) << "Invalid character in dictionary name: " << dictionary_name;
+    MOZC_VLOG(1) << "Invalid character in dictionary name.";
     return ToStatus(
         ExtendedErrorCode::DICTIONARY_NAME_CONTAINS_INVALID_CHARACTER);
   }

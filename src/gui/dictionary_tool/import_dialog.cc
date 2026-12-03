@@ -53,6 +53,13 @@ ImportDialog::ImportDialog(QWidget* parent)
   ime_combobox_->addItem(tr("Auto detection"),
                          static_cast<int>(user_dictionary::IME_AUTO_DETECT));
   ime_combobox_->addItem(tr("Google"), static_cast<int>(user_dictionary::MOZC));
+  ime_combobox_->addItem(QStringLiteral("한국어 TSV"),
+                         static_cast<int>(user_dictionary::KOREAN_TSV));
+  ime_combobox_->addItem(
+      tr("Microsoft Korean IME text (reading and candidate)"),
+      static_cast<int>(user_dictionary::KOREAN_MSIME_TEXT));
+  ime_combobox_->addItem(QStringLiteral("날개셋 사용자 후보"),
+                         static_cast<int>(user_dictionary::NALGAESET));
 
   if constexpr (port::IsWindows()) {
     ime_combobox_->addItem(tr("Microsoft IME"),

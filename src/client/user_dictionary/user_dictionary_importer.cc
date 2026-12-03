@@ -70,7 +70,8 @@ using ::mozc::user_dictionary::UserDictionary;
 
 size_t HashOf(const UserDictionary::Entry& entry) {
   DCHECK(UserDictionary::PosType_IsValid(entry.pos()));
-  return absl::HashOf(entry.key(), entry.value(), entry.pos());
+  return absl::HashOf(entry.key(), entry.value(), entry.pos(),
+                      entry.korean_pos());
 }
 
 // Normalizes POS (removes full width ascii and half width katakana).
@@ -94,6 +95,14 @@ using PosMap = absl::flat_hash_map<absl::string_view, UserDictionary::PosType>;
 // Include actual POS mapping rules defined outside the file.
 #include "dictionary/pos_map.inc"
 
+bool IsKoreanTextFormat(IMEType type) {
+  return type == KOREAN_TSV || type == KOREAN_MSIME_TEXT || type == NALGAESET;
+}
+
+bool ContainsSpace(std::string_view s) {
+  return s.find_first_of(" \t") != s.npos;
+}
+
 }  // namespace
 
 // Convert POS of a third party IME to that of Mozc using the given mapping.
@@ -106,6 +115,14 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   }
 
   to->Clear();
+
+  if (IsKoreanPos(from.pos)) {
+    to->set_key(NormalizeKoreanReading(from.key));
+    to->set_value(from.value);
+    to->set_comment(from.comment);
+    to->set_korean_pos(from.pos);
+    return ValidateEntry(*to).ok();
+  }
 
   if (from.pos.empty()) {
     return false;
@@ -122,7 +139,7 @@ bool ConvertEntry(const RawEntry& from, UserDictionary::Entry* to) {
   // Search for mapping for the given POS.
   const auto it = pos_map.find(pos);
   if (it == pos_map.end()) {
-    LOG(WARNING) << "Invalid POS is passed: " << from.pos;
+    LOG(WARNING) << "Invalid POS.";
     return false;
   }
 
@@ -261,8 +278,9 @@ TextInputIterator::TextInputIterator(IMEType ime_type,
 
 bool TextInputIterator::IsAvailable() const {
   DCHECK(iter_);
-  return (iter_->IsAvailable() && ime_type_ != IME_AUTO_DETECT &&
-          ime_type_ != NUM_IMES);
+  return ((korean_candidate_index_ < korean_candidates_.size() ||
+           iter_->IsAvailable()) &&
+          ime_type_ != IME_AUTO_DETECT && ime_type_ != NUM_IMES);
 }
 
 bool TextInputIterator::Next(RawEntry* entry) {
@@ -278,6 +296,12 @@ bool TextInputIterator::Next(RawEntry* entry) {
   }
 
   entry->Clear();
+  if (korean_candidate_index_ < korean_candidates_.size()) {
+    entry->key = korean_reading_;
+    entry->value = std::move(korean_candidates_[korean_candidate_index_++]);
+    entry->pos = "NNG";
+    return true;
+  }
 
   std::string line;
   while (iter_->Next(&line)) {
@@ -294,15 +318,83 @@ bool TextInputIterator::Next(RawEntry* entry) {
       continue;
     }
 
-    MOZC_VLOG(2) << line;
-
     std::vector<std::string> values;
     switch (ime_type_) {
+      case NALGAESET: {
+        values = absl::StrSplit(line, '\t');
+        if (!values[0].empty()) {
+          korean_reading_ = ContainsSpace(values[0])
+                                ? std::string()
+                                : NormalizeKoreanReading(values[0]);
+          if (values.size() == 1 && !korean_reading_.empty()) {
+            continue;
+          }
+          // The compact form contains a string of individual code points.
+          // Return the first candidate now and queue the rest.
+          if (values.size() == 2 && !korean_reading_.empty() &&
+              !ContainsSpace(values[1]) && strings::IsValidUtf8(values[1])) {
+            korean_candidates_.clear();
+            for (auto candidate : Utf8AsChars(values[1])) {
+              korean_candidates_.emplace_back(candidate);
+            }
+            korean_candidate_index_ = 0;
+            if (!korean_candidates_.empty()) {
+              return Next(entry);
+            }
+          }
+          korean_reading_.clear();
+        } else if ((values.size() == 2 || values.size() == 3) &&
+                   !korean_reading_.empty() && !values[1].empty() &&
+                   !ContainsSpace(values[1])) {
+          entry->key = korean_reading_;
+          entry->value = std::move(values[1]);
+          entry->pos = "NNG";
+          if (values.size() == 3) {
+            entry->comment = std::move(values[2]);
+          }
+          return true;
+        }
+        entry->key = std::move(line);  // Invalid record, reported by importer.
+        return true;
+      }
+      case KOREAN_TSV:
+      case KOREAN_MSIME_TEXT:
+        if (line.starts_with("#") ||
+            (ime_type_ == KOREAN_MSIME_TEXT && line.starts_with("!"))) {
+          continue;
+        }
+        [[fallthrough]];
       case MSIME:
       case ATOK:
       case MOZC:
       case GBOARD_V1:
         values = absl::StrSplit(line, '\t', absl::AllowEmpty());
+        if (IsKoreanTextFormat(ime_type_)) {
+          if (values.size() < 2 || values.size() > 4 ||
+              (ime_type_ == KOREAN_MSIME_TEXT && values.size() != 2)) {
+            entry->key = std::move(line);
+            return true;
+          }
+          entry->key = std::move(values[0]);
+          entry->value = std::move(values[1]);
+          entry->pos = values.size() < 3 || values[2].empty()
+                           ? "NNG"
+                           : std::move(values[2]);
+          if (!IsKoreanPos(entry->pos)) {
+            entry->pos.clear();
+          }
+          if (values.size() == 4) {
+            entry->comment = std::move(values[3]);
+          }
+          return true;
+        }
+        if (ime_type_ == MOZC && values.size() == 2 &&
+            !NormalizeKoreanReading(values[0]).empty()) {
+          entry->key = std::move(values[0]);
+          entry->value = std::move(values[1]);
+          entry->pos = "NNG";
+          return true;
+        }
         if (values.size() < 3) {
           continue;  // Ignore this line.
         }
@@ -384,6 +476,9 @@ IMEType GuessIMEType(absl::string_view line) {
 }
 
 IMEType DetermineFinalIMEType(IMEType user_ime_type, IMEType guessed_ime_type) {
+  if (IsKoreanTextFormat(user_ime_type)) {
+    return user_ime_type;
+  }
   IMEType result_ime_type = NUM_IMES;
 
   if (user_ime_type == IME_AUTO_DETECT) {
@@ -425,6 +520,7 @@ EncodingType GuessEncodingType(absl::string_view str) {
   // TODO(taku): Improve the accuracy by making a DFA.
   size_t valid_utf8 = 0;
   size_t valid_script = 0;
+  bool has_hangul = false;
   for (const UnicodeChar ch : Utf8AsUnicodeChar(str)) {
     if (!ch.ok()) {
       break;
@@ -433,6 +529,8 @@ EncodingType GuessEncodingType(absl::string_view str) {
 
     // "\n\r\t " or Japanese code point
     const char32_t codepoint = ch.char32();
+    has_hangul |= (codepoint >= 0xac00 && codepoint <= 0xd7a3) ||
+                  (codepoint >= 0x1100 && codepoint <= 0x11ff);
     if (codepoint == 0x000A || codepoint == 0x000D || codepoint == 0x0020 ||
         codepoint == 0x0009 ||
         Util::GetScriptType(codepoint) != Util::UNKNOWN_SCRIPT) {
@@ -442,7 +540,7 @@ EncodingType GuessEncodingType(absl::string_view str) {
 
   // TODO(taku): No theoretical justification for these parameters.
   if (1.0 * valid_utf8 / str.size() >= 0.9 &&
-      1.0 * valid_script / str.size() >= 0.5) {
+      (has_hangul || 1.0 * valid_script / str.size() >= 0.5)) {
     return UTF8;
   }
 

@@ -29,13 +29,16 @@
 
 #include "client/user_dictionary/user_dictionary_storage.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ios>
 #include <memory>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
@@ -49,6 +52,7 @@
 #include "base/process_mutex.h"
 #include "base/protobuf/coded_stream.h"
 #include "base/protobuf/zero_copy_stream_impl.h"
+#include "base/strings/unicode.h"
 #include "dictionary/user_dictionary_util.h"
 #include "dictionary/user_pos.h"
 #include "protocol/user_dictionary_storage.pb.h"
@@ -68,6 +72,22 @@ constexpr size_t kDefaultWarningTotalBytesLimit = 256 << 20;
 // The limits of dictionary/entry size.
 constexpr size_t kMaxDictionarySize = 100;
 constexpr size_t kMaxEntrySize = 1000000;
+
+void WriteUtf16LE(std::ostream& out, std::string_view text) {
+  const auto write_unit = [&out](char16_t unit) {
+    out.put(static_cast<char>(unit & 0xff));
+    out.put(static_cast<char>(unit >> 8));
+  };
+  for (char32_t c : Utf8AsChars32(text)) {
+    if (c > 0xffff) {
+      c -= 0x10000;
+      write_unit(0xd800 + (c >> 10));
+      write_unit(0xdc00 + (c & 0x3ff));
+    } else {
+      write_unit(c);
+    }
+  }
+}
 
 }  // namespace
 
@@ -215,26 +235,95 @@ bool UserDictionaryStorage::Lock() {
 bool UserDictionaryStorage::UnLock() { return process_mutex_->UnLock(); }
 
 absl::Status UserDictionaryStorage::ExportDictionary(
-    uint64_t dictionary_id, absl::string_view filename) const {
+    uint64_t dictionary_id, absl::string_view filename,
+    UserDictionaryTextFormat format) const {
   const int index = GetUserDictionaryIndex(dictionary_id);
   if (index < 0) {
     return ToStatus(ExtendedErrorCode::UNKNOWN_DICTIONARY_ID);
   }
 
-  OutputFileStream ofs(filename);
+  const UserDictionary& dic = proto_.dictionaries(index);
+  std::vector<const UserDictionaryEntry*> grouped;
+  if (format != UserDictionaryTextFormat::kTsv) {
+    for (const auto& entry : dic.entries()) {
+      if (!entry.has_korean_pos() ||
+          !user_dictionary::ValidateEntry(entry).ok()) {
+        return absl::InvalidArgumentError(
+            "This export format requires valid Korean entries.");
+      }
+      if (format == UserDictionaryTextFormat::kNalgaeset) {
+        if (entry.key().find(' ') != std::string::npos ||
+            entry.value().find(' ') != std::string::npos) {
+          return absl::InvalidArgumentError(
+              "Nalgaeset readings and candidates cannot contain spaces.");
+        }
+        grouped.push_back(&entry);
+      }
+    }
+  }
+
+  const auto mode = format == UserDictionaryTextFormat::kTsv
+                        ? std::ios::out
+                        : std::ios::out | std::ios::binary;
+  OutputFileStream ofs(filename, mode);
   if (!ofs) {
     return absl::PermissionDeniedError(
         absl::StrCat("Cannot open export file: ", filename));
   }
 
-  const UserDictionary& dic = proto_.dictionaries(index);
-  for (size_t i = 0; i < dic.entries_size(); ++i) {
-    const UserDictionaryEntry& entry = dic.entries(i);
-    ofs << entry.key() << "\t" << entry.value() << "\t"
-        << dictionary::UserPos::GetStringPosType(entry.pos()) << "\t"
-        << entry.comment() << std::endl;
+  if (format == UserDictionaryTextFormat::kTsv) {
+    for (const auto& entry : dic.entries()) {
+      ofs << entry.key() << '\t' << entry.value() << '\t'
+          << (entry.has_korean_pos()
+                  ? absl::string_view(entry.korean_pos())
+                  : dictionary::UserPos::GetStringPosType(entry.pos()))
+          << '\t' << entry.comment() << '\n';
+    }
+  } else {
+    ofs.write("\xff\xfe", 2);
+    if (format == UserDictionaryTextFormat::kKoreanMsImeText) {
+      for (const auto& entry : dic.entries()) {
+        WriteUtf16LE(ofs,
+                     absl::StrCat(entry.key(), "\t", entry.value(), "\r\n"));
+      }
+    } else {
+      std::stable_sort(grouped.begin(), grouped.end(),
+                       [](const auto* left, const auto* right) {
+                         return left->key() < right->key();
+                       });
+      for (auto it = grouped.begin(); it != grouped.end();) {
+        const auto& reading = (*it)->key();
+        const auto end = std::find_if(
+            it, grouped.end(),
+            [&](const auto* entry) { return entry->key() != reading; });
+        const bool compact = std::all_of(it, end, [](const auto* entry) {
+          return entry->comment().empty() &&
+                 strings::CharsLen(entry->value()) == 1;
+        });
+        WriteUtf16LE(ofs, reading);
+        WriteUtf16LE(ofs, compact ? "\t" : "\r\n");
+        for (; it != end; ++it) {
+          const auto* entry = *it;
+          if (compact) {
+            WriteUtf16LE(ofs, entry->value());
+          } else {
+            WriteUtf16LE(ofs, absl::StrCat("\t", entry->value()));
+            if (!entry->comment().empty()) {
+              WriteUtf16LE(ofs, absl::StrCat("\t", entry->comment()));
+            }
+            WriteUtf16LE(ofs, "\r\n");
+          }
+        }
+        if (compact) {
+          WriteUtf16LE(ofs, "\r\n");
+        }
+      }
+    }
   }
-
+  ofs.close();
+  if (!ofs) {
+    return absl::UnavailableError("Failed to write dictionary export.");
+  }
   return absl::OkStatus();
 }
 

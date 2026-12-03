@@ -30,7 +30,9 @@
 #ifndef MOZC_CLIENT_USER_DICTIONARY_USER_DICTIONARY_IMPORTER_H_
 #define MOZC_CLIENT_USER_DICTIONARY_USER_DICTIONARY_IMPORTER_H_
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 #include "absl/strings/string_view.h"
 #include "protocol/user_dictionary_storage.pb.h"
@@ -120,7 +122,10 @@ enum IMEType {
   ATOK = 3,
   KOTOERI = 4,
   GBOARD_V1 = 5,
-  NUM_IMES = 6,
+  KOREAN_TSV = 6,
+  KOREAN_MSIME_TEXT = 7,
+  NALGAESET = 8,
+  NUM_IMES = 9,
 };
 
 // Guess IME type from the first line of IME file.
@@ -158,6 +163,9 @@ class TextInputIterator : public InputIteratorInterface {
   IMEType ime_type_;
   TextLineIteratorInterface* iter_;
   std::string first_line_;
+  std::string korean_reading_;
+  std::vector<std::string> korean_candidates_;
+  size_t korean_candidate_index_ = 0;
 };
 
 // Convert POS's of other IME's into Mozc's.
