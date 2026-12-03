@@ -66,9 +66,21 @@ jobs:
           version="$version+ci${GITHUB_RUN_NUMBER}"
           bash packaging/linux/build-deb.sh src/bazel-bin "$version" "$PWD/dist"
           stage=$(mktemp -d)
-          trap 'rm -rf -- "$stage"' EXIT
+          home=$(mktemp -d)
+          trap 'rm -rf -- "$stage" "$home"' EXIT
           dpkg-deb -x "dist/fcitx5-mozc-ko_${version}_$(dpkg --print-architecture).deb" "$stage"
-          bash src/unix/fcitx5/headless_test.sh "$stage" 2>&1 | tee dist/test-logs/headless.log
+          # The Korean server refuses to run with uid 0, but the job container
+          # runs as root, so exercise the extracted package as a regular user.
+          user=$(awk -F: '$3 >= 1000 && $3 < 65534 {print $1; exit}' /etc/passwd)
+          if [[ -z "$user" ]]; then
+            useradd --create-home --user-group ci-test
+            user=ci-test
+          fi
+          chown "$user" "$home"
+          chmod -R a+rX "$stage" dist/test-logs
+          runuser -u "$user" -- env HOME="$home" PATH="$PATH" \
+            bash src/unix/fcitx5/headless_test.sh "$stage" \
+            2>&1 | tee dist/test-logs/headless.log
 
       - name: Summarize tests and cap cache
         if: always()

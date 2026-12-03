@@ -32,7 +32,7 @@ _INCLUDES = [SYSROOT + directory for directory in [
         msvc_ml_path = LLVM + "/llvm-ml",
         msvc_link_path = LLVM + "/lld-link",
         msvc_lib_path = LLVM + "/llvm-lib",
-        msvc_env_include = "",
+        msvc_env_include = ";".join(_INCLUDES),
         msvc_env_lib = ";".join([
             SYSROOT + "/crt/lib/" + arch,
             SYSROOT + "/sdk/lib/ucrt/" + arch,
