@@ -109,7 +109,7 @@ class Deduplicator:
         return True
 
 
-def audit(paths, checker, seen=None):
+def audit(paths, checker, seen=None, *, near_duplicate=None):
     if seen is None:
         seen = Deduplicator()
     files = []
@@ -121,6 +121,8 @@ def audit(paths, checker, seen=None):
             issues = checker.issues(line)
             if not issues and not seen.add(line):
                 issues.add("duplicate")
+            if not issues and near_duplicate is not None and near_duplicate(line):
+                issues.add("near_duplicate")
             if issues:
                 counts.update(issues)
                 hits.append({"line": number, "categories": sorted(issues)})
