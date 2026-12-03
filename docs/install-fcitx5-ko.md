@@ -70,6 +70,21 @@ bash src/unix/fcitx5/headless_test.sh "$stage"
 
 2벌식の物理キーと漢字候補の参照資料は libhangul のデータと ibus-hangul、kime、Nabi、날개셋 の公開資料。確定と改行のタイミングは Mozc Korean の現行セッション仕様をテストする。 [libhangul 漢字データ](https://github.com/libhangul/libhangul/blob/main/data/hanja/hanja.txt) · [ibus-hangul の 2벌식入力例](https://github.com/libhangul/ibus-hangul/issues/138) · [kime の配列設定](https://github.com/Riey/kime/blob/develop/docs/CONFIGURATION.md) · [Nabi](https://github.com/libhangul/nabi) · [날개셋 作者の漢字候補 UI 解説](https://moogi.new21.org/tc/729?category=0)
 
+### キー IPC の期限計測
+
+Debian 13 WSL 2、Fcitx 5.1.12、Clang 19.1.7、Bazel 9.0.2 の `-c opt` ビルドで計測した。各条件で `MOZC_KO_TEST_RELAXED_TIMING=0` を指定し、新しいサーバーとプロファイルで CPU 2 固定と固定なしを交互に45回ずつ実行した。
+
+| キー IPC の期限 | プロキシで追加した遅延 | CPU 2 固定 | 固定なし |
+| --- | ---: | ---: | ---: |
+| 10 ms | 6 ms | 45/45 | 29/45 |
+| 12 ms | 6 ms | 45/45 | 36/45 |
+| 15 ms | 6 ms | 45/45 | 43/45 |
+| 15 ms（採用） | 10 ms | 45/45 | 42/45 |
+
+固定なしで通常入力のタイムアウトが続いた 10 ms と 12 ms の結果から、期限を 15 ms にした。最終試験の失敗3回は、通常合成での予期しない確定、10 ms の遅延を入れた合成、ウォーム入力でのキー未消費が各1回だった。成功回でのウォーム入力の p95・p99 の中央値は、固定時が 46・80 µs、固定なしが 154・590 µs だった。
+
+`SIGSTOP` 中の初回キーは 15.25–15.59 ms、後続7キーは合計 41–141 µs だった（両条件で停止試験まで到達した88回）。変更前の 25 ms 設定では、同じ停止条件で8キー連続の待ち時間が合計 202.59 ms だった。現在は初回タイムアウト後、接続が成功してもサーバーから返信が届くまではキー IPC を再開しない。
+
 ## 入力と設定
 
 - ハングルキーまたは右 Alt で韓英を切り替える。Dubeolsik では物理キー `r`、`k` で「가」を合成する。`Backspace` で直前の合成を戻し、`Space` で「가 」を確定する。
