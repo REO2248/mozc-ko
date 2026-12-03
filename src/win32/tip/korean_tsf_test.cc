@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -196,8 +197,9 @@ class InputScopeValue final
 
 // A plain UTF-16 host. Windows supplies the context, edit records, selections,
 // range gravity, composition objects, and COM edit-session scheduling.
-class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
-                                             ITfContextOwner> {
+class TextStore final
+    : public ComImplements<ComImplementsTraits, ITextStoreACP, ITfContextOwner,
+                           ITfContextOwnerCompositionSink> {
  public:
   STDMETHODIMP AdviseSink(REFIID, IUnknown* sink, DWORD) override {
     return sink->QueryInterface(IID_PPV_ARGS(&sink_));
@@ -243,7 +245,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   }
   STDMETHODIMP GetAttribute(REFGUID id, VARIANT* value) override {
     ::VariantInit(value);
-    if (id == kInputScope) {
+    if (id == kInputScope && !scope_split) {
       value->vt = VT_UNKNOWN;
       value->punkVal = MakeComPtr<InputScopeValue>(scope).detach();
     }
@@ -290,6 +292,7 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
                        ULONG size, TS_TEXTCHANGE* change) override {
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     text.replace(start, end - start, value, size);
+    ++writes;
     const LONG new_end = start + size;
     if (change) *change = {start, end, new_end};
     selection.acpStart = selection.acpEnd = new_end;
@@ -327,20 +330,33 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
                                      const TS_ATTRID* ids) override {
     want_scope =
         count == 0 || std::find(ids, ids + count, kInputScope) != ids + count;
+    attr_position.reset();
     return S_OK;
   }
-  STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG count, const TS_ATTRID* ids,
+  STDMETHODIMP RequestAttrsAtPosition(LONG position, ULONG count,
+                                      const TS_ATTRID* ids,
                                       DWORD flags) override {
-    return RequestSupportedAttrs(flags, count, ids);
+    RequestSupportedAttrs(flags, count, ids);
+    attr_position = position;
+    return S_OK;
   }
   STDMETHODIMP RequestAttrsTransitioningAtPosition(LONG, ULONG count,
                                                    const TS_ATTRID* ids,
                                                    DWORD flags) override {
     return RequestSupportedAttrs(flags, count, ids);
   }
-  STDMETHODIMP FindNextAttrTransition(LONG, LONG halt, ULONG, const TS_ATTRID*,
-                                      DWORD, LONG* next, BOOL* found,
-                                      LONG* offset) override {
+  STDMETHODIMP FindNextAttrTransition(LONG start, LONG halt, ULONG,
+                                      const TS_ATTRID*, DWORD flags, LONG* next,
+                                      BOOL* found, LONG* offset) override {
+    const bool backwards = (flags & TS_ATTR_FIND_BACKWARDS) != 0;
+    if (scope_split &&
+        (backwards ? halt <= *scope_split && *scope_split < start
+                   : start < *scope_split && *scope_split <= halt)) {
+      *next = *scope_split;
+      *found = TRUE;
+      *offset = *scope_split - start;
+      return S_OK;
+    }
     *next = halt;
     *found = FALSE;
     *offset = 0;
@@ -353,6 +369,13 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
       values->idAttr = kInputScope;
       values->dwOverlapId = 0;
       GetAttribute(kInputScope, &values->varValue);
+      if (scope_split && attr_position) {
+        values->varValue.vt = VT_UNKNOWN;
+        values->varValue.punkVal =
+            MakeComPtr<InputScopeValue>(
+                *attr_position < *scope_split ? scope : IS_PRIVATE)
+                .detach();
+      }
       want_scope = false;
     }
     return S_OK;
@@ -398,6 +421,15 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
     return GetScreenExt(1, rect);
   }
   STDMETHODIMP GetWnd(HWND* result) override { return GetWnd(1, result); }
+  STDMETHODIMP OnStartComposition(ITfCompositionView*, BOOL* allow) override {
+    *allow = !deny_composition;
+    if (deny_composition) ++denied_compositions;
+    return S_OK;
+  }
+  STDMETHODIMP OnUpdateComposition(ITfCompositionView*, ITfRange*) override {
+    return S_OK;
+  }
+  STDMETHODIMP OnEndComposition(ITfCompositionView*) override { return S_OK; }
   void TypeNative(wchar_t value) {
     TS_TEXTCHANGE change{};
     SetText(0, selection.acpStart, selection.acpEnd, &value, 1, &change);
@@ -410,6 +442,17 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   }
   void SetScope(InputScope next) {
     scope = next;
+    scope_split.reset();
+    sink_->OnAttrsChange(0, End(), 1, &kInputScope);
+  }
+  void Select(LONG start, LONG end) {
+    selection.acpStart = start;
+    selection.acpEnd = end;
+    sink_->OnSelectionChange();
+  }
+  void SetMixedScope(LONG split) {
+    scope = IS_TEXT;
+    scope_split = split;
     sink_->OnAttrsChange(0, End(), 1, &kInputScope);
   }
   void SetReadOnly() {
@@ -426,15 +469,20 @@ class TextStore final : public ComImplements<ComImplementsTraits, ITextStoreACP,
   bool no_layout = false;
   bool read_only = false;
   bool fail_selection = false;
+  bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
   int locks = 0;
   int refused = 0;
+  int denied_compositions = 0;
+  int writes = 0;
 
  private:
   wil::com_ptr_nothrow<ITextStoreACPSink> sink_;
   bool locked = false;
   DWORD pending = 0;
   bool want_scope = false;
+  std::optional<LONG> attr_position;
+  std::optional<LONG> scope_split;
 };
 
 class CompositionSink final
@@ -725,6 +773,27 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
+  std::pair<bool, bool> Shortcut(UINT vk, std::initializer_list<UINT> mods,
+                                 bool repeat = false) {
+    std::array<BYTE, 256> actual{};
+    EXPECT_TRUE(::GetKeyboardState(actual.data()));
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(actual.data()); });
+    std::array<BYTE, 256> keyboard{};
+    for (UINT mod : mods) keyboard[mod] = 0x80;
+    EXPECT_TRUE(::SetKeyboardState(keyboard.data()));
+    const LPARAM flags = 1 | (repeat ? 1u << 30 : 0u);
+    BOOL tested = FALSE;
+    BOOL eaten = FALSE;
+    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                                flags, &tested),
+              S_OK);
+    EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk,
+                                            flags, &eaten),
+              S_OK);
+    service_.Pump();
+    return {tested != FALSE, eaten != FALSE};
+  }
   bool WaitForPendingLock() {
     for (int i = 0; i < 32 && !store_->HasPending(); ++i) {
       if (!service_.DispatchPostedMessage()) break;
@@ -751,6 +820,13 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   }
   KoreanContextState& State() {
     return *service_.private_context.korean_state();
+  }
+
+  void TypeToNoSpaceRollover() {
+    service_.private_context.ApplyKoreanInputSettings();
+    State().session.SetNoSpaceMode(true);
+    for (int i = 0; i < 12; ++i) Type("dhsmfgkrrydp");
+    Type("dhsmfgkrr");  // 63 complete syllables plus the onset of 교.
   }
 
   const Clock::time_point fixture_started_ = Clock::now();
@@ -822,6 +898,136 @@ TEST_F(KoreanTsfTest, NoSpaceDisabledInPrivateAndStructuredScopes) {
   Key(VK_RETURN);
   EXPECT_FALSE(State().session.HasNoSpacePreedit());
   EXPECT_EQ(store_->text, L"가나 오늘학교에");
+}
+
+TEST_F(KoreanTsfTest, NoSpaceIsNotStartedOnAMixedSelection) {
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_no_space_toggle(config::KoreanConfig::NO_SPACE_TOGGLE_F6);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  service_.private_context.ApplyKoreanInputSettings();
+  store_->TypeNative(L'a');
+  store_->TypeNative(L'b');
+  store_->SetMixedScope(1);
+  store_->Select(0, 2);
+  const auto [tested, eaten] =
+      Shortcut(VK_F6, {VK_CONTROL, VK_LCONTROL, VK_SHIFT, VK_MENU, VK_LMENU});
+  EXPECT_TRUE(tested);
+  EXPECT_FALSE(eaten);
+  EXPECT_FALSE(State().session.NoSpaceMode());
+  EXPECT_EQ(store_->text, L"ab");
+  EXPECT_EQ(store_->selection.acpStart, 0);
+  EXPECT_EQ(store_->selection.acpEnd, 2);
+  State().session.SetNoSpaceMode(true);
+  Type("r");
+  EXPECT_FALSE(State().session.HasNoSpacePreedit());
+  Key(VK_RETURN);
+  store_->SetScope(IS_TEXT);
+  store_->Select(0, store_->End());
+  Type("s");
+  EXPECT_TRUE(State().session.HasNoSpacePreedit());
+  EXPECT_EQ(store_->text, L"ㄴ");
+}
+
+TEST_F(KoreanTsfTest, NoSpaceShortcutsPreserveHostKeysAndFollowSettings) {
+  auto settings = config::KoreanConfig::default_instance();
+  Type("r");
+  const auto host = std::pair(false, false);
+  EXPECT_EQ(Shortcut(VK_F11, {VK_CONTROL, VK_LCONTROL, VK_SHIFT}), host);
+  EXPECT_EQ(Shortcut(VK_F8, {}), host);
+  EXPECT_EQ(Shortcut(VK_F9, {}), host);
+  EXPECT_EQ(Shortcut(VK_LEFT, {VK_CONTROL, VK_LCONTROL}), host);
+  EXPECT_EQ(Shortcut(VK_RIGHT, {VK_CONTROL, VK_RCONTROL}), host);
+  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_LCONTROL, VK_SHIFT,
+                                              VK_MENU, VK_LMENU};
+  EXPECT_EQ(Shortcut(VK_F6, kChord), host);
+  EXPECT_EQ(Shortcut(VK_F9, kChord), host);
+  EXPECT_EQ(store_->text, L"ㄱ");
+  EXPECT_TRUE(State().composition);
+  settings.set_no_space_toggle(config::KoreanConfig::NO_SPACE_TOGGLE_F6);
+  settings.set_no_space_keys(config::KoreanConfig::NO_SPACE_NAVIGATION_KEYS);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  EXPECT_EQ(Shortcut(VK_F6, kChord), host);  // Applies after this composition.
+  Key(VK_RETURN);
+  EXPECT_EQ(Shortcut(VK_F6, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_F6, kChord, /*repeat=*/true), std::pair(true, true));
+  EXPECT_TRUE(State().session.NoSpaceMode());
+  Type("rksk");
+  EXPECT_EQ(Shortcut(VK_F7, kChord), host);
+  EXPECT_EQ(Shortcut(VK_HOME, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::pair(true, true));
+  EXPECT_EQ(State().session.Preedit(), "가 나");
+  EXPECT_EQ(Shortcut(VK_NEXT, kChord), std::pair(true, true));
+  EXPECT_EQ(State().session.Preedit(), "가나");
+  EXPECT_EQ(Shortcut(VK_F6, kChord), std::pair(true, true));
+  EXPECT_EQ(Shortcut(VK_F6, kChord, /*repeat=*/true), std::pair(true, true));
+  EXPECT_FALSE(State().session.NoSpaceMode());
+}
+
+TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
+  TypeToNoSpaceRollover();
+  ASSERT_TRUE(State().composition);
+  auto expected = State().session;
+  const auto letter = [](UINT vk) {
+    return KoreanSession::Key{.kind = KoreanSession::Key::Kind::kPhysical,
+                              .scan_code = static_cast<uint8_t>(
+                                  ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC))};
+  };
+  const auto rollover = expected.SendKey(letter('Y'), true);
+  ASSERT_FALSE(rollover.commit.empty());
+  ASSERT_NE(rollover.preedit.find(' '), std::string::npos);
+  const auto before = store_->text;
+  const int writes = store_->writes;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  store_->deny_composition = true;
+  Key('Y', /*scan=*/0, /*pump=*/false);
+  ASSERT_TRUE(WaitForPendingLock());
+  EXPECT_EQ(store_->text, before);
+  FinishQueuedKeys();
+  ASSERT_GT(store_->denied_compositions, 0);
+  ASSERT_TRUE(State().deferred_no_space);
+  EXPECT_FALSE(State().composition);
+  EXPECT_TRUE(State().keys.empty());
+  const auto confirmed = Utf8ToWide(rollover.commit);
+  EXPECT_EQ(store_->text, confirmed);
+  EXPECT_EQ(store_->writes, writes + 1);
+  EXPECT_EQ(store_->selection.acpStart, confirmed.size());
+  EXPECT_EQ(store_->selection.acpEnd, confirmed.size());
+  EXPECT_EQ(State().session.Preedit(), rollover.preedit);
+  Key('D');
+  const auto next = expected.SendKey(letter('D'), true);
+  EXPECT_EQ(State().session.Preedit(), next.preedit);
+  EXPECT_EQ(store_->text, confirmed);
+  EXPECT_EQ(store_->writes, writes + 1);
+  store_->deny_composition = false;
+  Key('P');
+  const auto resumed = expected.SendKey(letter('P'), true);
+  EXPECT_FALSE(State().deferred_no_space);
+  EXPECT_TRUE(State().composition);
+  EXPECT_EQ(store_->text, confirmed + Utf8ToWide(resumed.preedit));
+  EXPECT_EQ(store_->writes, writes + 2);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, confirmed + Utf8ToWide(resumed.preedit));
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, EscapeThenEnterCommitsTheRetainedRawTailOnce) {
+  TypeToNoSpaceRollover();
+  store_->deny_composition = true;
+  Key('Y');
+  ASSERT_TRUE(State().deferred_no_space);
+  const auto confirmed = store_->text;
+  const auto tail = State().session.RawNoSpacePreedit();
+  const int writes = store_->writes;
+  Key(VK_ESCAPE);
+  EXPECT_EQ(store_->text, confirmed);
+  EXPECT_EQ(store_->writes, writes);
+  EXPECT_EQ(State().session.Preedit(), tail);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, confirmed + Utf8ToWide(tail));
+  EXPECT_EQ(store_->writes, writes + 1);
+  EXPECT_FALSE(State().deferred_no_space);
+  EXPECT_FALSE(State().session.IsComposing());
 }
 
 TEST_F(KoreanTsfTest, NoSpaceSegmentFocusKeepsCompositionOpen) {

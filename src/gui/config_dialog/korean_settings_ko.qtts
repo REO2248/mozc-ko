@@ -13,8 +13,32 @@
         <translation>한국어 입력을 띄어쓰기 없이 시작</translation>
     </message>
     <message>
-        <source>Ctrl+Shift+F11 switches no-space mode in the current input field. Left/Right selects a segment. Shift+Left/Right resizes it. Ctrl+Left/Right moves the split caret. F8 splits and F9 joins. Space accepts spacing. Enter commits. Esc removes the preview spaces.</source>
-        <translation>Ctrl+Shift+F11로 현재 입력란에서 띄어쓰기 없는 모드를 전환합니다. 왼쪽/오른쪽 키로 어절을 선택하고 Shift+왼쪽/오른쪽 키로 길이를 바꿉니다. Ctrl+왼쪽/오른쪽 키로 분할 위치를 옮기고 F8로 나누거나 F9로 합칩니다. Space 또는 Enter를 누르면 입력을 확정합니다. Esc를 누르면 미리 보기의 띄어쓰기가 사라집니다.</translation>
+        <source>Switch no-space mode</source>
+        <translation>띄어쓰기 없는 모드 전환</translation>
+    </message>
+    <message>
+        <source>Split caret, split and join</source>
+        <translation>분할 위치 이동, 나누기 및 합치기</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Shift+F6</source>
+        <translation>Ctrl+Alt+Shift+F6</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Shift+Insert</source>
+        <translation>Ctrl+Alt+Shift+Insert</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Shift with F7, F8, F9 and F10</source>
+        <translation>Ctrl+Alt+Shift와 F7, F8, F9, F10</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Shift with Home, End, Page Up and Page Down</source>
+        <translation>Ctrl+Alt+Shift와 Home, End, Page Up, Page Down</translation>
+    </message>
+    <message>
+        <source>The switch shortcut applies to the current input field. The four editing keys move the split caret left or right, split, and join, in that order. Use left Alt and left Ctrl. Left/Right selects a segment and Shift+Left/Right resizes it. Space applies spacing, Enter commits, and Esc hides the preview spaces.</source>
+        <translation>전환 키는 현재 입력란에 적용됩니다. 편집 키 네 개는 차례대로 분할 위치를 왼쪽으로 이동, 오른쪽으로 이동, 나누기, 합치기입니다. 왼쪽 Alt와 왼쪽 Ctrl을 사용합니다. 왼쪽/오른쪽 키로 어절을 선택하고 Shift+왼쪽/오른쪽 키로 길이를 바꿉니다. Space는 띄어쓰기를 적용하고 Enter는 입력을 확정하며 Esc는 미리 보기의 띄어쓰기를 숨깁니다.</translation>
     </message>
     <message>
         <source>Keyboard</source>

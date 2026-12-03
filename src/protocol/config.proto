@@ -405,4 +405,17 @@ message KoreanConfig {
   // A new token clears each running TIP process's in-memory prediction history.
   optional string clear_history_token = 15;
   optional bool no_space_mode = 16 [default = false];
+  enum NoSpaceKeys {
+    NO_SPACE_FUNCTION_KEYS = 0;
+    NO_SPACE_NAVIGATION_KEYS = 1;
+    NO_SPACE_KEYS_DISABLED = 2;
+  }
+  optional NoSpaceKeys no_space_keys = 17 [default = NO_SPACE_FUNCTION_KEYS];
+  enum NoSpaceToggle {
+    NO_SPACE_TOGGLE_DISABLED = 0;
+    NO_SPACE_TOGGLE_F6 = 1;
+    NO_SPACE_TOGGLE_INSERT = 2;
+  }
+  optional NoSpaceToggle no_space_toggle = 18
+      [default = NO_SPACE_TOGGLE_DISABLED];
 }

@@ -1007,7 +1007,8 @@ bool TipEditSession::SubmitKorean(TipTextService* service, ITfContext* context,
     service->PostKoreanWork();
     return true;
   }
-  if (!state->composition && !state->edit && !state->session.candidates()) {
+  if (!state->composition && !state->deferred_no_space && !state->edit &&
+      !state->session.candidates()) {
     state->ClearRecentHangul();
     return true;
   }

@@ -40,6 +40,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/win32/com.h"
@@ -278,6 +279,57 @@ HRESULT TipRangeUtil::GetUniformInputScopes(
         value.vt != VT_EMPTY) {
       return E_FAIL;
     }
+  }
+}
+
+HRESULT TipRangeUtil::VerifySelectionInputScopes(
+    ITfRange* range, TfEditCookie cookie,
+    std::vector<InputScope>* input_scopes) {
+  input_scopes->clear();
+  wil::com_ptr_nothrow<ITfContext> context;
+  wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
+  wil::com_ptr_nothrow<IEnumTfRanges> ranges;
+  if (!range || FAILED(range->GetContext(&context)) || !context ||
+      FAILED(context->GetAppProperty(kGuidPropInputscope, &property)) ||
+      !property || FAILED(property->EnumRanges(cookie, &ranges, range)) ||
+      !ranges) {
+    return E_FAIL;
+  }
+  wil::com_ptr_nothrow<ITfRange> previous;
+  for (;;) {
+    wil::com_ptr_nothrow<ITfRange> part;
+    ULONG fetched = 0;
+    const HRESULT next = ranges->Next(1, &part, &fetched);
+    LONG comparison = 0;
+    if (next == S_FALSE && fetched == 0) {
+      return previous &&
+                     SUCCEEDED(previous->CompareEnd(
+                         cookie, range, TF_ANCHOR_END, &comparison)) &&
+                     comparison == 0
+                 ? S_OK
+                 : E_FAIL;
+    }
+    BOOL empty = FALSE;
+    wil::unique_variant value;
+    if (next != S_OK || fetched != 1 || !part ||
+        FAILED(part->IsEmpty(cookie, &empty)) || empty ||
+        FAILED(part->CompareStart(cookie, previous ? previous.get() : range,
+                                  previous ? TF_ANCHOR_END : TF_ANCHOR_START,
+                                  &comparison)) ||
+        comparison != 0 ||
+        FAILED(property->GetValue(cookie, part.get(), value.addressof()))) {
+      return E_FAIL;
+    }
+    std::vector<InputScope> scopes;
+    if (value.vt != VT_EMPTY && FAILED(ReadInputScopes(value, &scopes))) {
+      return E_FAIL;
+    }
+    if (!previous) {
+      *input_scopes = std::move(scopes);
+    } else if (*input_scopes != scopes) {
+      return E_FAIL;
+    }
+    previous = std::move(part);
   }
 }
 

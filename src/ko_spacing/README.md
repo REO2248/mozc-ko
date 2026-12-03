@@ -122,29 +122,36 @@ and the new edge rules score precision 0.9765 and recall 0.9708
 
 ## Windows no-space input
 
-Enable **Start Korean input in no-space mode** in the Korean settings, or
-press **Ctrl+Shift+F11** in a Korean input field to toggle it for that field.
-The setting defaults to off. Proposed spaces appear between Mozc preedit
+Enable **Start Korean input in no-space mode** in the Korean settings. The
+setting defaults to off. You can assign **Ctrl+Alt+Shift+F6** or
+**Ctrl+Alt+Shift+Insert** as a per-field toggle. The toggle is unassigned by
+default. Proposed spaces appear between Mozc preedit
 segments, with the focused segment highlighted. Older gaps use preview-mode
 inference once five finalized syllables follow them. Recent gaps are provisional.
-Use left Ctrl for these shortcuts if right Ctrl opens Hanja conversion.
+Use left Alt and left Ctrl for the shortcuts. The editing chords can be
+disabled or switched to **Home / End / Page Up / Page Down** with the same
+modifiers.
 
 | Key | Action |
 | --- | --- |
 | Left / Right | Focus the previous or next segment. |
 | Shift+Left / Shift+Right | Shrink or extend the focused segment by one syllable. |
-| Ctrl+Left / Ctrl+Right | Move the split caret inside the focused segment. |
-| F8 / F9 | Split at the caret or join with the next segment. |
+| Ctrl+Alt+Shift+F7 / F8 | Move the split caret left or right inside the focused segment. |
+| Ctrl+Alt+Shift+F9 / F10 | Split at the caret or join with the next segment. |
 | Space | Apply the proposed spaces and commit. |
 | Enter | Commit the displayed text. |
 | Esc | Remove the displayed spaces and keep the original Hangul in preedit. |
 | 한자 | Open Hanja candidates for the focused segment. Selecting one commits the preedit with that segment converted. |
 
 Edits pin split and join decisions while the affected text is still in
-preedit. At 64 syllables the IME commits a prefix and keeps the rest editable.
-It prefers a pinned split near the cut, then a stable model boundary. Esc
-applies to the editable remainder. The mode runs only in ordinary text
-scopes.
+preedit. At 64 complete syllables the IME commits a prefix and keeps the rest
+editable. It prefers a pinned split near the cut, then a stable model
+boundary. Already-stable gaps keep their displayed decisions across the cut.
+If the host refuses to reopen the composition, the tail stays in the IME
+until it can be displayed again or explicitly committed. Esc applies to the
+editable remainder. Space restores and accepts the proposal after Esc. Enter
+commits the unspaced remainder and follows the configured standalone-jamo
+commit form. The mode runs only in ordinary text scopes.
 
 From `src`, replay Dubeolsik keys for the held-out CC0 sentences through the
 session and count the splits and joins needed to match the reference:
@@ -152,10 +159,25 @@ session and count the splits and joins needed to match the reference:
 ```powershell
 bazelisk build //session:korean_no_space_benchmark --config release_build
 python ko_spacing/evaluate.py --session bazel-bin/session/korean_no_space_benchmark.exe
+python ko_spacing/evaluate.py --session --long bazel-bin/session/korean_no_space_benchmark.exe
 ```
 
-The evaluation counts boundary edits in consecutive Hangul runs and excludes
-navigation keystrokes. Add `--held-out-file` to replay a separate UTF-8
-sentence list. The benchmark includes the session state copy, spacing model
-and preedit segment construction. `//win32/tip:korean_tsf_test` also measures
-the synchronous key path against a test TSF text store.
+The baseline compares the final boundaries with the references and reports
+changes to previously visible gaps and differences in committed prefixes. A
+second replay uses focus and caret motion, resize, split and join after each
+partial commit and at the end. It reports editing and navigation keys
+separately and checks that only already-committed errors remain. The
+`--long` run concatenates held-out Hangul runs into paragraphs of about 160
+syllables. Add `--held-out-file` to replay a separate UTF-8 sentence list.
+The benchmark includes the session state copy, spacing model and preedit
+segment construction. `//win32/tip:korean_tsf_test` also measures the
+synchronous key path against a test TSF text store.
+
+| Held-out replay | Lines | Longest run | Partial commits | Final boundary differences per line | Editing / navigation keys | Remaining committed errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original sentences | 836 | 53 | 0 | 0.7428 | 510 / 3,395 | 0 |
+| Concatenated stress paragraphs | 164 | 200 | 490 | 6.2866 | 367 / 1,459 | 655 |
+
+Unassisted typing in the stress run had 824 errors in committed prefixes.
+The edit counts include only actions the simulated user could take while
+the relevant text remained editable.

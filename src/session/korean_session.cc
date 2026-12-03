@@ -67,11 +67,15 @@ void KoreanSession::EnableSuggestions(KoreanSuggestionOptions options) {
 }
 
 bool KoreanSession::NeedsKey(const Key& key, bool active) const {
-  if (key.kind == Key::Kind::kModifier || key.kind == Key::Kind::kKeyUp) {
+  if (key.kind == Key::Kind::kModifier || key.kind == Key::Kind::kKeyUp ||
+      key.kind == Key::Kind::kHostShortcut) {
     return false;
   }
   if (key.kind == Key::Kind::kToggleNoSpace) {
-    return active || IsComposing();
+    return active && no_space_toggle_enabled_;
+  }
+  if (key.spacing_edit != Key::SpacingEdit::kNone) {
+    return active && HasNoSpacePreedit();
   }
   if (key.kind == Key::Kind::kHanja) {
     return active && !key.repeat;
@@ -124,6 +128,13 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
                                              bool defer_suggestions,
                                              bool allow_no_space) {
   using Kind = Key::Kind;
+  if (key.kind == Kind::kHostShortcut ||
+      (key.kind == Kind::kToggleNoSpace &&
+       (!active || !allow_no_space || !no_space_toggle_enabled_)) ||
+      (key.spacing_edit != Key::SpacingEdit::kNone &&
+       (!active || !HasNoSpacePreedit()))) {
+    return {{.preedit = Preedit(), .consumed = false}};
+  }
   if (key.kind == Kind::kModifier || key.kind == Kind::kKeyUp) {
     return SendCompositionKey(key, active, request);
   }
@@ -140,9 +151,6 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
         nullptr);
     output.commit.insert(0, prefix);
     return output;
-  }
-  if (key.kind == Kind::kToggleNoSpace) {
-    return SendCompositionKey(key, active, nullptr);
   }
   if (!model_) {
     return SendCompositionKey(key, active, request);

@@ -181,8 +181,18 @@ bool AllowsNoSpaceScopes(const std::vector<InputScope>& scopes) {
       });
 }
 
-bool AllowsNoSpaceAt(ITfRange* range, TfEditCookie cookie) {
+bool AllowsNoSpaceAt(ITfRange* range, TfEditCookie cookie,
+                     bool is_selection = false) {
   std::vector<InputScope> scopes;
+  if (is_selection) {
+    BOOL empty = FALSE;
+    if (!range || FAILED(range->IsEmpty(cookie, &empty))) return false;
+    if (!empty) {
+      return SUCCEEDED(TipRangeUtil::VerifySelectionInputScopes(range, cookie,
+                                                                &scopes)) &&
+             AllowsNoSpaceScopes(scopes);
+    }
+  }
   return SUCCEEDED(
              TipRangeUtil::GetUniformInputScopes(range, cookie, &scopes)) &&
          AllowsNoSpaceScopes(scopes);
@@ -1525,6 +1535,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                service->renderer_callback_window_handle());
   };
   const bool had_candidates = state->session.candidates() != nullptr;
+  if (state->edit && !state->edit->applied_text() && !state->composition &&
+      !state->deferred_no_space && state->edit->next.HasNoSpacePreedit()) {
+    // The first attempt did not start the composition. A retry must use the
+    // current selection and scope, rather than the earlier eligibility check.
+    state->edit.reset();
+  }
   if (!state->edit) {
     state->pending_suggestion.reset();
     if (key.kind == Kind::kToggle && key.repeat) {
@@ -1542,9 +1558,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                              selection.get(), cookie, &scopes)) &&
                          TipInputModeManager::AllowsKoreanInput(scopes);
     const bool active = allowed && open;
-    bool allow_no_space = allowed && AllowsNoSpaceScopes(scopes);
-    if (allow_no_space && state->composition &&
-        (state->session.NoSpaceMode() || key.kind == Kind::kToggleNoSpace)) {
+    bool allow_no_space =
+        allowed &&
+        (state->session.NoSpaceMode() || key.kind == Kind::kToggleNoSpace) &&
+        AllowsNoSpaceAt(selection.get(), cookie,
+                        /*is_selection=*/true);
+    if (allow_no_space && state->composition) {
       wil::com_ptr_nothrow<ITfRange> composing;
       allow_no_space = SUCCEEDED(state->composition->GetRange(&composing)) &&
                        AllowsNoSpaceAt(composing.get(), cookie);
@@ -1554,6 +1573,9 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         same_suggestion_context() && AllowsSuggestionPolicy(service, context) &&
         std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
     if (!is_current()) {
+      return S_OK;
+    }
+    if (key.kind == Kind::kToggleNoSpace && (!active || !allow_no_space)) {
       return S_OK;
     }
     const bool valid_hanja_target =
@@ -1650,6 +1672,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
     const bool still_has_hanja = state->session.HasHanja();
     KoreanSession next = state->session;
+    if (state->deferred_no_space) {
+      // Enter or a host boundary can commit the retained text without a
+      // visible proposal. Space still explicitly requests spacing.
+      next.HideNoSpacePreview();
+    }
     if (!same_suggestion_presentation()) {
       next.RevokeSuggestionPresentation();
     }
@@ -1711,6 +1738,16 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           if (!TipEditSession::IsFocusedContext(service, context)) {
             // This edit still owns the old text range, but its caret belongs to
             // the host after a focus change.
+            if (state->deferred_no_space && !state->composition &&
+                !output.commit.empty() && !output.preedit.empty()) {
+              if (!state->pending_caret ||
+                  FAILED(state->pending_caret->Clone(&state->preedit_start)) ||
+                  FAILED(
+                      state->preedit_start->Collapse(cookie, TF_ANCHOR_END))) {
+                state->preedit_start.reset();
+                return Result::kRetry;
+              }
+            }
             state->pending_caret.reset();
             return Result::kApplied;
           }
@@ -1732,9 +1769,14 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           if (!output.commit.empty() && !output.preedit.empty() &&
               !state->preedit_start) {
             wil::com_ptr_nothrow<ITfRange> range;
-            if (!state->composition ||
-                FAILED(state->composition->GetRange(&range)) ||
-                FAILED(range->Clone(&state->preedit_start)) ||
+            if (state->composition) {
+              if (FAILED(state->composition->GetRange(&range))) {
+                return Result::kRetry;
+              }
+            } else {
+              range = state->last_caret;
+            }
+            if (!range || FAILED(range->Clone(&state->preedit_start)) ||
                 FAILED(state->preedit_start->Collapse(cookie, TF_ANCHOR_END))) {
               state->preedit_start.reset();
               return Result::kRetry;
@@ -1823,7 +1865,22 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         }
 
         const bool begin = step == Step::kBeginPreedit;
-        if (!state->composition) {
+        const bool is_commit = !begin && !output.commit.empty();
+        const auto deferred = state->deferred_no_space;
+        const auto insertion = begin ? state->preedit_start : deferred;
+        const bool direct =
+            !begin && deferred && (is_commit || output.preedit.empty());
+        if (!begin && deferred && !state->composition) {
+          wil::com_ptr_nothrow<ITfRange> selection;
+          TfActiveSelEnd end = TF_AE_NONE;
+          if (FAILED(TipRangeUtil::GetDefaultSelection(context, cookie,
+                                                       &selection, &end)) ||
+              !SameRange(selection.get(), deferred.get(), cookie) ||
+              !AllowsNoSpaceAt(deferred.get(), cookie) || !is_current()) {
+            return Result::kInvalidated;
+          }
+        }
+        if (!state->composition && !direct) {
           const bool focused =
               TipEditSession::IsFocusedContext(service, context);
           if (!is_current() || (!begin && !focused)) {
@@ -1832,25 +1889,37 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           state->starting = true;
           wil::com_ptr_nothrow<ITfComposition> started;
           if (focused) {
-            started = begin ? StartCompositionAt(service, context, cookie,
-                                                 state->preedit_start.get())
-                            : CreateComposition(service, context, cookie);
+            started = insertion ? StartCompositionAt(service, context, cookie,
+                                                     insertion.get())
+                                : CreateComposition(service, context, cookie);
           }
           state->starting = false;
           const bool already_ended =
               started &&
               SameComposition(started.get(), state->ended_during_start.get());
           state->ended_during_start.reset();
-          if (!is_current() || already_ended) {
+          if (!is_current()) {
             return Result::kInvalidated;
           }
+          if (already_ended) {
+            if (!insertion || !edit->next.HasNoSpacePreedit()) {
+              return Result::kInvalidated;
+            }
+            started.reset();
+          }
           state->composition = std::move(started);
+          if (!state->composition && insertion &&
+              edit->next.HasNoSpacePreedit() && !output.preedit.empty()) {
+            // The confirmed prefix is already in the store. Keep the tail
+            // as session preedit at this caret until TSF accepts it.
+            state->deferred_no_space = insertion;
+            return Result::kDeferredPreedit;
+          }
           if (!state->composition && !begin) {
             return Result::kRetry;
           }
         }
 
-        const bool is_commit = !begin && !output.commit.empty();
         const std::wstring text =
             Utf8ToWide(is_commit ? output.commit : output.preedit);
         wil::com_ptr_nothrow<ITfRange> range;
@@ -1858,6 +1927,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           if (FAILED(state->composition->GetRange(&range))) {
             return Result::kRetry;
           }
+        } else if (direct) {
+          if (FAILED(deferred->Clone(&range))) return Result::kRetry;
         } else {
           // The old composition committed successfully. An application can deny
           // a new composition, so retain the new syllable at the saved
@@ -1869,13 +1940,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         }
 
         std::wstring displayed;
-        const bool unchanged =
-            state->composition &&
-            SUCCEEDED(TipRangeUtil::GetText(range.get(), cookie, &displayed)) &&
-            displayed == text;
-        if (!is_current()) {
-          return Result::kInvalidated;
-        }
+        const bool unchanged = (direct && text.empty()) ||
+                               (state->composition &&
+                                SUCCEEDED(TipRangeUtil::GetText(
+                                    range.get(), cookie, &displayed)) &&
+                                displayed == text);
         if (!is_current()) {
           return Result::kInvalidated;
         }
@@ -1913,7 +1982,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         if (!is_current()) {
           return Result::kInvalidated;
         }
-        return composed ? Result::kApplied : Result::kCommittedPreedit;
+        return composed || direct ? Result::kApplied
+                                  : Result::kCommittedPreedit;
       },
       [&] {
         return output.suggestion_original ? can_edit_suggestion()
@@ -1928,6 +1998,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (is_current()) {
       state->edit.reset();
       state->preedit_start.reset();
+      state->deferred_no_space.reset();
       state->pending_caret.reset();
       if (output.suggestion_original && !edit->applied_text()) {
         state->CancelSuggestions();
@@ -1952,6 +2023,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
   state->session = std::move(edit->next);
   state->edit.reset();
   state->preedit_start.reset();
+  if (result != Result::kDeferredPreedit) state->deferred_no_space.reset();
   state->pending_caret.reset();
   *eaten = output.consumed;
   state->ClearRecentHangul();
@@ -2056,6 +2128,26 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
       return ended;
     }
   }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  else if (state->deferred_no_space) {
+    state->editing = true;
+    const auto clear_editing = wil::scope_exit([&] { state->editing = false; });
+    const auto saved = state->deferred_no_space;
+    wil::com_ptr_nothrow<ITfRange> selection, insertion;
+    TfActiveSelEnd end = TF_AE_NONE;
+    if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
+                                                    &end)) &&
+        SameRange(selection.get(), saved.get(), cookie) &&
+        AllowsNoSpaceAt(saved.get(), cookie) &&
+        SUCCEEDED(saved->Clone(&insertion))) {
+      const std::wstring text = Utf8ToWide(state->session.RawNoSpacePreedit());
+      const HRESULT written =
+          insertion->SetText(cookie, 0, text.data(), text.size());
+      if (FAILED(written) && written != TF_E_DISCONNECTED) return written;
+    }
+    state->deferred_no_space.reset();
+  }
+#endif
   const bool had_candidates = state->session.candidates() != nullptr;
   ++state->revision;
   state->composition.reset();

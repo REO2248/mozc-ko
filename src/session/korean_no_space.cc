@@ -46,6 +46,8 @@ void KoreanSession::ClearNoSpacePreedit() {
   no_space_prefix_.clear();
   no_space_gaps_.clear();
   no_space_pins_.clear();
+  no_space_frozen_through_ = 0;
+  no_space_frozen_splits_.clear();
   no_space_focus_.reset();
   no_space_caret_.reset();
 }
@@ -99,8 +101,19 @@ void KoreanSession::ProposeNoSpaceBoundaries(std::string_view raw) {
   std::vector<size_t> spaces;
   std::vector<size_t> joins;
   size_t start = 0;
-  for (const auto& [gap, split] : no_space_pins_) {
-    if (gap >= raw.size()) break;
+  const size_t constrained_through = std::max(
+      no_space_frozen_through_,
+      no_space_pins_.empty() ? size_t{0} : no_space_pins_.rbegin()->first);
+  for (size_t gap = kSyllableBytes;
+       gap < raw.size() && gap <= constrained_through &&
+       gap <= no_space_prefix_.size();
+       gap += kSyllableBytes) {
+    const auto pin = no_space_pins_.find(gap);
+    if (pin == no_space_pins_.end() && gap > no_space_frozen_through_) continue;
+    const bool split =
+        pin == no_space_pins_.end()
+            ? std::ranges::binary_search(no_space_frozen_splits_, gap)
+            : pin->second;
     if (split) {
       constrained.append(raw.substr(start, gap - start));
       spaces.push_back(constrained.size());
@@ -216,7 +229,7 @@ KoreanSession::Output KoreanSession::ShowNoSpacePreedit(std::string commit,
           ? std::string_view(raw).substr(0, kMaxBytes)
           : std::string_view(raw);
   ProposeNoSpaceBoundaries(sample);
-  if (raw.size() >= kMaxBytes) {
+  if (InitialHangulBytes(raw) >= kMaxBytes) {
     // Keep ample right context and prefer a word boundary. A run of joins
     // also needs a bounded TSF composition, so cut it without inserting space.
     const size_t preferred = (kMaxNoSpaceSyllables - 16) * kSyllableBytes;
@@ -236,6 +249,15 @@ KoreanSession::Output KoreanSession::ShowNoSpacePreedit(std::string commit,
     }
     commit += FormatNoSpace(std::string_view(raw).substr(0, cut));
     if (std::ranges::binary_search(no_space_gaps_, cut)) commit.push_back(' ');
+    // Preserve both split and join decisions whose right context was already
+    // complete. They must survive losing the old left context after the cut.
+    const size_t stable = no_space_prefix_.size() - kPreviewBytes;
+    no_space_frozen_through_ = stable - cut;
+    no_space_frozen_splits_.clear();
+    for (size_t gap : no_space_gaps_) {
+      if (gap > stable) break;
+      if (gap > cut) no_space_frozen_splits_.push_back(gap - cut);
+    }
     raw.erase(0, cut);
     no_space_prefix_.erase(0, cut);
     std::map<size_t, bool> remaining_pins;
@@ -361,6 +383,12 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
       const size_t remaining = no_space_prefix_.size() + output.preedit.size();
       no_space_pins_.erase(no_space_pins_.lower_bound(remaining),
                            no_space_pins_.end());
+      no_space_frozen_through_ =
+          remaining == 0 ? 0
+                         : std::min(no_space_frozen_through_, remaining - 1);
+      no_space_frozen_splits_.erase(
+          std::ranges::lower_bound(no_space_frozen_splits_, remaining),
+          no_space_frozen_splits_.end());
     }
     return ShowNoSpacePreedit(std::move(commit), output.consumed);
   }

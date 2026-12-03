@@ -41,6 +41,7 @@ class KoreanSession {
       kHanja,
       kRepair,
       kToggleNoSpace,
+      kHostShortcut,
     };
 
     enum class CandidateAction {
@@ -102,8 +103,13 @@ class KoreanSession {
   void SetInputMethod(KoreanLayout layout, const hangul::Options& options);
   void EnableSuggestions(KoreanSuggestionOptions options);
   void SetNoSpaceMode(bool enabled) { no_space_enabled_ = enabled; }
+  void SetNoSpaceToggleEnabled(bool enabled) {
+    no_space_toggle_enabled_ = enabled;
+  }
   bool NoSpaceMode() const { return no_space_enabled_; }
   bool HasNoSpacePreedit() const { return no_space_preedit_; }
+  void HideNoSpacePreview() { no_space_unspaced_ = HasNoSpacePreedit(); }
+  std::string RawNoSpacePreedit() const;
   std::string FocusedNoSpaceReading() const;
 
   // TSF's test-key callback can request a subsequent key callback for an
@@ -196,7 +202,6 @@ class KoreanSession {
   void ProposeNoSpaceBoundaries(std::string_view raw);
   void EditNoSpaceBoundaries(const Key& key, size_t size);
   std::pair<size_t, size_t> NoSpaceFocus(size_t size) const;
-  std::string RawNoSpacePreedit() const;
   std::string FormatNoSpace(std::string_view raw) const;
 
   std::shared_ptr<const hangul::CompiledLayout> layout_;
@@ -211,11 +216,15 @@ class KoreanSession {
   bool truncated_word_ = false;
   bool truncated_strokes_ = false;
   bool no_space_enabled_ = false;
+  bool no_space_toggle_enabled_ = false;
   bool no_space_preedit_ = false;
   bool no_space_unspaced_ = false;
   std::string no_space_prefix_;
   std::vector<size_t> no_space_gaps_;
   std::map<size_t, bool> no_space_pins_;
+  // Rebased decisions which were already stable before the last partial commit.
+  size_t no_space_frozen_through_ = 0;
+  std::vector<size_t> no_space_frozen_splits_;
   std::optional<size_t> no_space_focus_;
   std::optional<size_t> no_space_caret_;
 };
