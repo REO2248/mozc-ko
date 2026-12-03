@@ -1,6 +1,6 @@
 # Windows Bazel キャッシュの計測
 
-2026-12-03 に Windows 開発機で計測した。計測対象のコミットは `f0349ab85`、
+2026-12-03 に Windows 開発機で計測した。対照用 worktree は `f0349ab85`、
 Bazel は 9.0.2。サイズ表示は GiB（1 GiB = 1,073,741,824 bytes）。
 
 ## 導入前
@@ -26,6 +26,13 @@ Bazel は 9.0.2。サイズ表示は GiB（1 GiB = 1,073,741,824 bytes）。
 両ログの対象は異なるため、同一ターゲットの速度比較には使わない。既存の
 `integ-vm3-evidence/package-resume.log` の 2,650.896 秒は、失われたキャッシュ入力で
 失敗した再開ビルドの時間である。
+
+同じソースの対照計測では、共有アクションキャッシュを無効にし、空の output base で
+`//hangul:all //hanja:dictionary_test //ko_predict:predictor_test` を
+`--config=release_build --build_tests_only --jobs=4` で実行した。
+**7/7 テストが通過**し、Bazel の経過時間は **1,100.202 秒**、完了時の output base は
+**0.255 GiB**、サンプリングしたビルドの最大ワーキングセットは **1.683 GiB** だった。
+対照計測の最中にも別の worktree のビルドが稼働していた。
 
 ## 導入設定
 
@@ -66,3 +73,6 @@ WSL や他アプリのメモリはプロセス群の値から外れ、ホスト�
 `a11y` の `//win32/tip:korean_tsf_test` は指定された 2 ケースが通過した。
 ビルド時間は **1,689.777 秒**、完了時の output base は **0.483 GiB**。
 35 remote cache hit と 988 local で、外部キャッシュヒット率は **3.42%**。
+`shin` は Hangul、韓国語セッション、TSF の **7/7 ターゲットが通過**し、
+所要時間は **1,751.731 秒**、完了時の output base は **0.472 GiB**。
+47 remote cache hit と 1,005 local で、外部キャッシュヒット率は **4.47%**。
