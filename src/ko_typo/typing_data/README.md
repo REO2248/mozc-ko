@@ -110,7 +110,7 @@ for the original flat-ranking measurement.
 
 ## Recommended default
 
-Keep automatic display **off by default**. For opt-in live suggestions,
+Set automatic display to **off by default**. For opt-in live suggestions,
 start at **3.0 bits**. Compared with 2.25 bits that removes 12 of the 28
 false proposals on held-out words and yields 22.720% top-1
 recall. At 3 bits, the clean stress set still yielded proposals on 13/25
