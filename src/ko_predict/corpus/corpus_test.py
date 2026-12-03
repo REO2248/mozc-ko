@@ -1,13 +1,17 @@
 import bz2
 from collections import Counter, defaultdict
+from contextlib import redirect_stderr
 from hashlib import sha256
 import io
+import json
 from pathlib import Path
 import struct
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import build_candidate
 from build_candidate import (
     HERE, TATOEBA, audit_model, authored_rows, build_model, bundle_model, cc0_rows,
     check_rows, decode_model, make_notice, pruned_counts,
@@ -62,6 +66,77 @@ class CheckerTest(unittest.TestCase):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_candidate_rejects_training_line_extended_in_evaluation(self):
+        training = "어제 작업실에서 새로 만든 작은 종이 상자를 선반에 올려 두고 사진도 한 장 찍었어요."
+        evaluation = "오늘 꼭 " + training
+        # The longer prefix gives Jaccard similarity below 80%, but the
+        # training line's full pair set is still contained in the evaluation.
+        contained = "공사가 끝난 다음 날 잠깐 들렀어요. " + training
+        external = "그건 " + training.replace("찍었어요.", "남겼어요.")
+        self.assertEqual(len(training.split()), 14)
+        seen = Deduplicator()
+        self.assertTrue(seen.add(training))
+        self.assertTrue(seen.add(evaluation))
+        self.assertTrue(seen.add(contained))
+        self.assertTrue(seen.add(external))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cc0 = root / "cc0"
+            authored = cc0 / "authored"
+            for directory, line in (
+                ("domains", training),
+                ("domains-round2", "젖은 수건은 창문 가까이 펼쳐 놓아요."),
+            ):
+                path = authored / directory / f"{directory}.txt"
+                path.parent.mkdir(parents=True)
+                path.write_text(line + "\n", encoding="utf-8")
+            (authored / "spacing.tsv").touch()
+            (cc0 / "evaluation.txt").write_text("옆문을 돌면 낮은 계단이 보여요.\n", encoding="utf-8")
+            (cc0 / "nextword-evaluation.txt").write_text(
+                f"{evaluation}\n{contained}\n", encoding="utf-8"
+            )
+            out = root / "candidate"
+            held_out = {"text": external, "source": "tatoeba", "split": "evaluation"}
+            with (patch.object(build_candidate, "HERE", root),
+                  patch.object(build_candidate, "diversity_failures", return_value=[]),
+                  patch.object(build_candidate, "load_external", return_value=[held_out]),
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error):
+                build_candidate.main(["--output", str(out)])
+            self.assertEqual(error.exception.code, 1)
+            report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                report["auxiliary"][1]["hits"],
+                [{"line": 1, "categories": ["near_duplicate"]},
+                 {"line": 2, "categories": ["near_duplicate"]}],
+            )
+            self.assertEqual(
+                report["sources"]["tatoeba"]["hits"],
+                [{"input_line": 1, "categories": ["near_duplicate"]}],
+            )
+            self.assertFalse((out / "korean_prediction_candidate.bin").exists())
+
+    def test_candidate_requires_round2_for_default_and_custom_roots(self):
+        for empty_file in (False, True):
+            with self.subTest(empty_file=empty_file), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                authored = root / "cc0" / "authored"
+                first = authored / "domains" / "first.txt"
+                first.parent.mkdir(parents=True)
+                first.write_text("작은 종이 상자를 접어요.\n", encoding="utf-8")
+                if empty_file:
+                    round2 = authored / "domains-round2" / "empty.txt"
+                    round2.parent.mkdir()
+                    round2.touch()
+                out = root / "candidate"
+                for source_args in ([], ["--authored-cc0", str(authored)]):
+                    stderr = io.StringIO()
+                    with (patch.object(build_candidate, "HERE", root), redirect_stderr(stderr),
+                          self.assertRaises(SystemExit) as error):
+                        build_candidate.main(["--output", str(out), *source_args])
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn("Required authored CC0 batch round2 is missing or empty", stderr.getvalue())
+                    self.assertFalse(out.exists())
+
     def test_authored_batches_keep_domain_provenance(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -10,7 +10,9 @@ import struct
 import sys
 
 from check_corpus import Checker, Deduplicator, audit, check_spacing_cases
-from diversity import diversity, diversity_failures, lexical_failures
+from diversity import (
+    AdjacentPairIndex, adjacent_pairs, diversity, diversity_failures, eojeol, lexical_failures,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_model import WORD, build_model, bundle_model, count_lines, count_words, jamo_key
@@ -67,13 +69,18 @@ def cc0_rows():
 
 def authored_rows(root):
     for batch, directory in (("first_edition", "domains"), ("round2", "domains-round2")):
-        for path in sorted((root / directory).glob("*.txt")):
+        folder = root / directory
+        has_text = False
+        for path in sorted(folder.glob("*.txt")):
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                has_text |= bool(line.strip())
                 yield {"text": line, "id": f"{path.stem}/{i}", "group": path.stem,
                        "batch": batch, "license": CC0, "source": "cc0", "split": "train"}
+        if not has_text:
+            raise ValueError(f"Required authored CC0 batch {batch} is missing or empty: {folder}")
 
 
-def check_rows(rows, checker):
+def check_rows(rows, checker, *, training_overlap=None):
     seen = Deduplicator()
     report = defaultdict(lambda: {"input_lines": 0, "input_eojeol": 0, "lines": 0,
                                   "eojeol": 0, "categories": Counter(), "hits": []})
@@ -87,6 +94,9 @@ def check_rows(rows, checker):
         issues = checker.issues(line, third_party=source != "cc0")
         if not issues and not seen.add(line):
             issues.add("duplicate")
+        if (not issues and row["split"] == "evaluation" and training_overlap is not None
+                and training_overlap(line)):
+            issues.add("near_duplicate")
         if issues:
             summary["categories"].update(issues)
             summary["hits"].append({"input_line": summary["input_lines"], "categories": sorted(issues)})
@@ -238,7 +248,7 @@ def load_external(source):
     return rows
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="new output directory")
     parser.add_argument("--cc0-only", action="store_true")
@@ -247,10 +257,10 @@ def main():
                         help="write the UTF-8 training text to --output instead of building")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--authored-cc0", type=Path, default=HERE / "cc0" / "authored",
-                        help="directory with CC0 domain batches and annotated spacing cases")
+                        help="directory with both CC0 editions and annotated spacing cases")
     source.add_argument("--audit-legacy-cc0", action="store_true",
                         help="report acceptance metrics for the earlier combinatorial corpus")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.cc0_only and args.with_kogl:
         parser.error("--cc0-only and --with-kogl are mutually exclusive")
     if args.output.exists():
@@ -258,7 +268,10 @@ def main():
 
     checker = Checker()
     authored = None if args.audit_legacy_cc0 else args.authored_cc0
-    rows = list(authored_rows(authored) if authored else cc0_rows())
+    try:
+        rows = list(authored_rows(authored) if authored else cc0_rows())
+    except ValueError as e:
+        parser.error(str(e))
     original = "".join(row["text"] + "\n" for row in rows)
     if args.expand_cc0:
         write_text(args.output, original)
@@ -277,7 +290,11 @@ def main():
         rows.extend(load_external("tatoeba"))
     if args.with_kogl:
         rows.extend(load_external("kogl"))
-    clean, sources = check_rows(rows, checker)
+    training_pairs = AdjacentPairIndex()
+    for row in rows:
+        if row["split"] == "train":
+            training_pairs.add(adjacent_pairs(tuple(eojeol(row["text"]))))
+    clean, sources = check_rows(rows, checker, training_overlap=training_pairs.overlaps_training)
     seen = Deduplicator()
     for row in clean:
         seen.add(row["text"])
@@ -287,9 +304,9 @@ def main():
     if authored:
         auxiliary.append(nextword_evaluation)
         spacing = check_spacing_cases(authored, checker, seen)
-    else:
-        auxiliary.append(HERE / "cc0" / "spacing.txt")
-    reports = audit(auxiliary, checker, seen)
+    reports = audit(auxiliary, checker, seen, near_duplicate=training_pairs.overlaps_training)
+    if not authored:
+        reports.extend(audit([HERE / "cc0" / "spacing.txt"], checker, seen))
     train = [row for row in clean if row["split"] == "train"]
     evaluate = [row for row in clean if row["split"] == "evaluation"]
     evaluation_lines = (HERE / "cc0" / "evaluation.txt").read_text(encoding="utf-8").splitlines()
