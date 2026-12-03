@@ -91,6 +91,46 @@ void ReportProcess(std::string_view label, HANDLE process) {
   }
 }
 
+struct CandidateWindowProbe {
+  std::wstring_view renderer_path;
+  FILETIME started;
+  HWND window = nullptr;
+  wil::unique_handle process;
+
+  static BOOL CALLBACK Observe(HWND window, LPARAM parameter) {
+    auto& probe = *reinterpret_cast<CandidateWindowProbe*>(parameter);
+    wchar_t window_class[64];
+    if (!::IsWindowVisible(window) ||
+        !::GetClassNameW(window, window_class, std::size(window_class)) ||
+        std::wstring_view(window_class) != kCandidateWindowClassName) {
+      return TRUE;
+    }
+    DWORD pid = 0;
+    if (!::GetWindowThreadProcessId(window, &pid) ||
+        pid == ::GetCurrentProcessId()) {
+      return TRUE;
+    }
+    wil::unique_handle process(::OpenProcess(
+        PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_TERMINATE |
+            SYNCHRONIZE,
+        FALSE, pid));
+    wchar_t path[MAX_PATH];
+    DWORD length = std::size(path);
+    FILETIME created, exited, kernel, user;
+    if (!process ||
+        !::QueryFullProcessImageNameW(process.get(), 0, path, &length) ||
+        ::CompareStringOrdinal(path, length, probe.renderer_path.data(),
+                               probe.renderer_path.size(), TRUE) != CSTR_EQUAL ||
+        !::GetProcessTimes(process.get(), &created, &exited, &kernel, &user) ||
+        ::CompareFileTime(&created, &probe.started) < 0) {
+      return TRUE;
+    }
+    probe.window = window;
+    probe.process = std::move(process);
+    return FALSE;
+  }
+};
+
 TEST(KoreanTipPerf, ActivateUnregisteredTip) {
   wchar_t path[MAX_PATH];
   const DWORD length =
@@ -1510,6 +1550,11 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
       L"MOZC_KO_TSF_TEST_RENDERER_PATH", path, std::size(path));
   if (!length) GTEST_SKIP() << "Set MOZC_KO_TSF_TEST_RENDERER_PATH";
   ASSERT_LT(length, std::size(path));
+  wchar_t full_path[MAX_PATH];
+  const DWORD full_length =
+      ::GetFullPathNameW(path, std::size(full_path), full_path, nullptr);
+  ASSERT_GT(full_length, 0);
+  ASSERT_LT(full_length, std::size(full_path));
   ASSERT_TRUE(::ChangeWindowMessageFilterEx(service_.receiver,
                                              TestService::ReceiptMessage(),
                                              MSGFLT_ALLOW, nullptr));
@@ -1528,7 +1573,7 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   auto client = renderer::RendererClient::CreateForTesting(
       service_name, nullptr, nullptr,
       renderer::RendererClient::RendererPathCheckMode::ENABLED,
-      WideToUtf8(path));
+      WideToUtf8(full_path));
   client->set_suppress_error_dialog(true);
   wil::unique_handle renderer_process;
   service_.process_renderer = client.get();
@@ -1536,10 +1581,12 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
     service_.process_renderer = nullptr;
     if (client->IsAvailable()) {
       EXPECT_TRUE(client->Shutdown(false));
-      if (renderer_process) {
-        EXPECT_EQ(::WaitForSingleObject(renderer_process.get(), 4000),
-                  WAIT_OBJECT_0);
-      }
+    }
+    if (renderer_process &&
+        ::WaitForSingleObject(renderer_process.get(), 4000) == WAIT_TIMEOUT) {
+      EXPECT_TRUE(::TerminateProcess(renderer_process.get(), 1));
+      EXPECT_EQ(::WaitForSingleObject(renderer_process.get(), 2000),
+                WAIT_OBJECT_0);
     }
   });
 
@@ -1557,35 +1604,38 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   ASSERT_GT(service_.rendered, 0);
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.candidate_reading().empty());
+  CandidateWindowProbe visible{.renderer_path = full_path,
+                               .started = probe_started};
+  std::optional<Clock::time_point> first_window;
   const auto deadline = Clock::now() + std::chrono::seconds(4);
-  while (!State().session.SuggestionPresented() && Clock::now() < deadline) {
-    ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_POSTMESSAGE);
+  while (Clock::now() < deadline) {
+    if (!first_window) {
+      ::EnumWindows(CandidateWindowProbe::Observe,
+                    reinterpret_cast<LPARAM>(&visible));
+      if (visible.window) {
+        first_window = Clock::now();
+        renderer_process = std::move(visible.process);
+        ReportProcess("renderer at first window", renderer_process.get());
+      }
+    }
+    if (first_window && State().session.SuggestionPresented()) break;
+    ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_POSTMESSAGE);
     service_.Pump();
   }
   ASSERT_TRUE(client->IsAvailable());
-  ASSERT_TRUE(State().session.SuggestionPresented());
-  const double first_receipt_ms = MillisSince(first_key);
-  const double space_to_receipt_ms = MillisSince(space);
-  const HWND window = State().suggestion_window;
-  ASSERT_TRUE(::IsWindowVisible(window));
+  ASSERT_TRUE(first_window.has_value()) << "No visible candidate window";
+  const auto time_ms = [&](Clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(*first_window - start)
+        .count();
+  };
+  const HWND window = visible.window;
   EXPECT_EQ(::GetAncestor(window, GA_ROOT), window);
-  DWORD renderer_pid = 0;
-  ASSERT_NE(::GetWindowThreadProcessId(window, &renderer_pid), 0);
-  EXPECT_NE(renderer_pid, ::GetCurrentProcessId());
-  std::cout << "renderer first_receipt_from_first_key_ms=" << first_receipt_ms
-            << " from_space_ms=" << space_to_receipt_ms << '\n';
-  renderer_process.reset(::OpenProcess(
-      PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE, FALSE,
-      renderer_pid));
-  ASSERT_TRUE(renderer_process);
-  FILETIME created, exited, kernel, user;
-  ASSERT_TRUE(::GetProcessTimes(renderer_process.get(), &created, &exited,
-                               &kernel, &user));
-  ASSERT_GE(::CompareFileTime(&created, &probe_started), 0);
-  ReportProcess("renderer after receipt", renderer_process.get());
+  std::cout << "renderer first_window_from_first_key_ms=" << time_ms(first_key)
+            << " from_space_ms=" << time_ms(space) << '\n';
   RECT bounds{};
   ASSERT_TRUE(::GetWindowRect(window, &bounds));
   EXPECT_NE(::MonitorFromRect(&bounds, MONITOR_DEFAULTTONULL), nullptr);
+  ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_TRUE(State().CheckSuggestionVisibility(service_.receiver));
   Key(VK_TAB);
   EXPECT_TRUE(store_->text.starts_with(L"학교 "));

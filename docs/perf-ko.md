@@ -17,8 +17,9 @@ bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx4g build --config rel
   --disk_cache=D:/bz/shared-disk --repository_cache=D:/bz/shared-repository `
   //win32/tip:korean_tsf_test //win32/tip:mozc_tip64 `
   //renderer/win32:win32_renderer_main //server:mozc_server_win
+$perfBin = bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx4g info bazel-bin --config release_build
 Pop-Location
-pwsh -NoProfile -File .\tools\ko\measure_perf.ps1 -Runs 5
+pwsh -NoProfile -File .\tools\ko\measure_perf.ps1 -Bin $perfBin -Runs 5
 ```
 
 スクリプトは許可された論理 CPU のうち番号の小さい 2 個を使い、優先度を
@@ -32,8 +33,9 @@ CPU クロック、RAM 容量、ストレージには制限を加えない。
   `gkrry rkdy 123 ` を候補オン／オフで交互に送り、同じ位置の所要時間の差を取る。
   各起動につき同期 1,050 対、同期ロック拒否後に非同期で完了する経路は 150 対。
   それぞれの起動内で nearest-rank パーセンタイルを求める。
-- 候補窓は `학교` の直後の Space で初めて候補を要求し、別プロセスの
-  レンダラーから有効な表示受領を取り、トップレベル窓の可視性を確認する。
+- 候補窓は `학교` の直後の Space で候補を要求し、その要求で起動したレンダラーの
+  トップレベル候補窓を約 10 ms 間隔で確認する。可視になった時点を測り、
+  TSF の表示受領と Tab での確定も検証する。
 - 漢字キーは選択した `학교` の初回変換と、周辺文脈あり／なしの温間各 200 回を測る。
   初回のキー時間には辞書の mmap と検証が入る。候補窓の描画は別測定。
   辞書検証を個別に測る回では `hanja.bin` のマッピングも含める。
@@ -41,7 +43,7 @@ CPU クロック、RAM 容量、ストレージには制限を加えない。
   初期化が終わるまで。分かち書きは埋め込みモデルの初回チェックサムと最初の
   クエリを含む。予測は所有コピーと共有ビューを別プロセスで交互に測る。
 - 常駐は Windows の Working Set、Private Commit はプロセスの私有コミット量。
-  サーバーは起動後 5 秒のアイドル時、レンダラーは最初の候補の表示受領直後。
+  サーバーは起動後 5 秒のアイドル時、レンダラーは最初の候補窓を検出した直後。
   これらの絶対量と韓国語機能の追加分は別の指標。
 
 ## モデル単体の測定
