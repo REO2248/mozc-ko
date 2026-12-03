@@ -554,6 +554,7 @@ void Run(fcitx::Instance& instance, bool& draw,
   Require(preedit().empty(), "old composition did not finish at layout change");
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
+  ic->reset();
   set_settings({{"Layout", "신세벌식 P2"}});
   Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_t, KEY_T) &&
               send(FcitxKey_e, KEY_E) && preedit() == "엽",
