@@ -143,6 +143,28 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   }
   sections->addWidget(engine);
 
+  auto* spacing = new QGroupBox(tr("No-space input"));
+  auto* spacing_layout = new QFormLayout(spacing);
+  spacing_layout->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  no_space_mode_ = new QCheckBox(tr("Start Korean input in no-space mode"));
+  spacing_layout->addRow(no_space_mode_);
+  no_space_toggle_ = AddChoice(
+      spacing_layout, tr("Switch no-space mode"),
+      {tr("Off"), tr("Ctrl+Alt+Shift+F6"), tr("Ctrl+Alt+Shift+Insert")});
+  no_space_keys_ = AddChoice(
+      spacing_layout, tr("Split caret, split and join"),
+      {tr("Ctrl+Alt+Shift with F7, F8, F10 and F12"),
+       tr("Ctrl+Alt+Shift with Home, End, Page Up and Page Down"), tr("Off")});
+  auto* spacing_keys = new QLabel(
+      tr("The switch shortcut applies to the current input field. The four "
+         "editing keys move the split caret left or right, split, and join, "
+         "in that order. Use left Alt and left Ctrl. Left/Right selects a "
+         "segment and Shift+Left/Right resizes it. Space applies spacing, "
+         "Enter commits, and Esc hides the preview spaces."));
+  spacing_keys->setWordWrap(true);
+  spacing_layout->addRow(spacing_keys);
+  sections->addWidget(spacing);
+
   auto* suggestions = new QGroupBox(tr("Suggestions"));
   auto* suggestion_layout = new QVBoxLayout(suggestions);
   sections->addWidget(suggestions);
@@ -187,7 +209,10 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   for (size_t i = 1; i < engine_switches_.size(); ++i) {
     setTabOrder(engine_switches_[i - 1], engine_switches_[i]);
   }
-  setTabOrder(engine_switches_.back(), switches_[2]);
+  setTabOrder(engine_switches_.back(), no_space_mode_);
+  setTabOrder(no_space_mode_, no_space_toggle_);
+  setTabOrder(no_space_toggle_, no_space_keys_);
+  setTabOrder(no_space_keys_, switches_[2]);
   for (size_t i = 3; i < 10; ++i) {
     setTabOrder(switches_[i - 1], switches_[i]);
   }
@@ -222,6 +247,9 @@ void KoreanSettingsPage::Load(
     switches_[i]->setChecked((settings.*kSettingSwitches[i].get)());
   }
   incognito_->setChecked(incognito);
+  no_space_mode_->setChecked(settings.no_space_mode());
+  no_space_keys_->setCurrentIndex(settings.no_space_keys());
+  no_space_toggle_->setCurrentIndex(settings.no_space_toggle());
   history_policy_->setCurrentIndex(history_policy);
 }
 
@@ -229,6 +257,11 @@ void KoreanSettingsPage::Save(const config::Config& initial,
                               config::Config* config) const {
   KoreanConfig edited;
   edited.set_layout(static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  edited.set_no_space_mode(no_space_mode_->isChecked());
+  edited.set_no_space_keys(
+      static_cast<KoreanConfig::NoSpaceKeys>(no_space_keys_->currentIndex()));
+  edited.set_no_space_toggle(static_cast<KoreanConfig::NoSpaceToggle>(
+      no_space_toggle_->currentIndex()));
   auto* options = edited.mutable_engine_options();
   if (order_->currentIndex() == 0) {
     options->clear_order();
