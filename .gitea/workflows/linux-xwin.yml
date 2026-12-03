@@ -11,11 +11,10 @@ jobs:
     container:
       image: docker.gitea.com/runner-images:ubuntu-latest
     env:
-      CC: clang-20
+      CC: clang
       ANDROID_NDK_HOME: ''
       BAZEL_JOBS: '4'
       MOZC_XWIN_ROOT: /opt/mozc-xwin
-      MOZC_XWIN_LLVM: /usr/lib/llvm-20/bin
       XWIN_VERSION: '0.10.0'
       XWIN_HTTP_RETRY: '3'
       WINEARCH: win64
@@ -29,15 +28,16 @@ jobs:
         id: setup
         run: |
           bash .gitea/ci/pin-ipv4.sh pkgs.dev.azure.com download.visualstudio.microsoft.com \
-            aka.ms go.microsoft.com vsdownload.blob.core.windows.net
+            aka.ms go.microsoft.com vsdownload.blob.core.windows.net api.nuget.org builds.dotnet.microsoft.com
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends build-essential clang-20 clang-tools-20 \
-            lld-20 llvm-20 curl pkgconf python3 unzip zip zstd wine wine64 xvfb xauth
+          apt-get install -y --no-install-recommends build-essential clang clang-tools \
+            lld llvm curl file msitools pkgconf python3 unzip zip zstd wine wine64 xvfb xauth
           bash .gitea/ci/install-bazel.sh
+          echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
           digest=$( (sha256sum .gitea/workflows/linux-xwin.yml .gitea/ci/install-bazel.sh \
             src/.bazeliskrc src/.bazelrc src/MODULE.bazel* src/bazel/xwin/* \
-            src/bazel/windows_sdk* src/bazel/rules_cc_*; dpkg-query -W) | sha256sum)
+            src/bazel/windows_sdk* src/bazel/rules_cc_* src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           echo "MOZC_XWIN_FINGERPRINT=${digest%% *}" >> "$GITHUB_ENV"
 
@@ -71,6 +71,7 @@ jobs:
           restore-keys: xwin-bazel-${{ steps.setup.outputs.digest }}-
 
       - name: Cross-build Windows binaries
+        id: build
         working-directory: src
         run: |
           set -o pipefail
@@ -83,6 +84,7 @@ jobs:
             //win32/tip:mozc_tip64 //win32/tip:mozc_tip32 //server:mozc_server_win \
             //renderer/win32:win32_renderer_main //win32/broker:mozc_broker_main \
             //win32/cache_service:mozc_cache_service //win32/custom_action \
+            //hanja:hanja_data //hanja:symbol_data //base:mozc_version_txt \
             2>&1 | tee "$out/test-logs/build.log"
           cp -L bazel-bin/{win32/tip/mozc_tip{64,32}.dll,server/mozc_server_win.exe,renderer/win32/win32_renderer_main.exe} "$out/windows/"
           cp -L bazel-bin/win32/{broker/mozc_broker_main.exe,cache_service/mozc_cache_service.exe,custom_action/custom_action.dll} "$out/windows/"
@@ -97,6 +99,7 @@ jobs:
           mkdir -p "$logs"
           xvfb-run -a bazel --host_jvm_args=-Xmx3g test --config=xwin --config=release_build \
             --jobs="$BAZEL_JOBS" --verbose_failures --test_output=all \
+            --features=static_link_msvcrt,-dynamic_link_msvcrt \
             --test_env=DISPLAY --test_env=XAUTHORITY --test_env=WINEARCH --test_env=WINEDEBUG \
             --test_env=WINEPREFIX=/tmp/mozc-wine --run_under=/usr/bin/wine \
             --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
@@ -107,6 +110,14 @@ jobs:
             //win32/tip:korean_tsf_test //win32/tip:tip_hanja_range_test \
             2>&1 | tee "$logs/wine.log"
 
+      - name: Build and compare MSI with WiX under Wine
+        id: msi
+        env:
+          GITEA_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          bash .gitea/ci/package-windows.sh 2>&1 | tee dist/test-logs/msi.log
+
       - name: Summarize tests and cap cache
         if: always()
         run: |
@@ -114,7 +125,6 @@ jobs:
           if [ -d "$MOZC_XWIN_ROOT" ]; then
             du -sh "$MOZC_XWIN_ROOT" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
           fi
-          echo 'Qt tools and MSI packaging require additional Windows build inputs.' | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: Upload test logs
         if: always()
@@ -124,8 +134,17 @@ jobs:
           path: dist/test-logs
 
       - name: Upload Windows binaries
+        if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: mozc-ko-windows-binaries
           path: dist/windows
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        if: steps.msi.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mozc-ko-msi
+          path: dist/mozc-ko.msi
           if-no-files-found: error

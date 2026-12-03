@@ -23,11 +23,13 @@ _INCLUDES = [SYSROOT + directory for directory in [
         host_system_name = "linux",
         target_system_name = triple,
         target_libc = "msvcrt",
+        abi_version = "local",
+        abi_libc_version = "local",
         cxx_builtin_include_directories = _INCLUDES + [CLANG_INCLUDE],
         default_compile_flags = ["--target=" + triple, "-Wno-unused-command-line-argument"] +
                                 ["/imsvc" + directory for directory in _INCLUDES],
         msvc_cl_path = LLVM + "/clang-cl",
-        msvc_ml_path = LLVM + ml,
+        msvc_ml_path = LLVM + "/llvm-ml",
         msvc_link_path = LLVM + "/lld-link",
         msvc_lib_path = LLVM + "/llvm-lib",
         msvc_env_include = "",
@@ -38,18 +40,25 @@ _INCLUDES = [SYSROOT + directory for directory in [
         ]),
         msvc_env_path = LLVM + ":/usr/bin:/bin",
         msvc_env_tmp = "/tmp",
+        archiver_flags = ["/MACHINE:" + machine],
+        default_link_flags = ["/MACHINE:" + machine],
         supports_parse_showincludes = True,
         win32_winnt_flag = "/D_WIN32_WINNT=0x0A00",
         tool_paths = {
             "ar": LLVM + "/llvm-lib",
             "cpp": LLVM + "/clang-cl",
             "gcc": LLVM + "/clang-cl",
+            "gcov": "/bin/false",
             "ld": LLVM + "/lld-link",
+            "nm": LLVM + "/llvm-nm",
+            "objcopy": LLVM + "/llvm-objcopy",
+            "objdump": LLVM + "/llvm-objdump",
+            "strip": LLVM + "/llvm-strip",
         },
     )
-    for arch, cpu, triple, ml in [
-        ("x86_64", "x64_windows", "x86_64-pc-windows-msvc", "/llvm-ml64"),
-        ("x86", "x64_x86_windows", "i686-pc-windows-msvc", "/llvm-ml"),
+    for arch, cpu, triple, machine in [
+        ("x86_64", "x64_windows", "x86_64-pc-windows-msvc", "X64"),
+        ("x86", "x64_x86_windows", "i686-pc-windows-msvc", "X86"),
     ]
 ]
 

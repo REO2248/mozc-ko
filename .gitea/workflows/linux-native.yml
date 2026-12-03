@@ -51,7 +51,7 @@ jobs:
           bazel --host_jvm_args=-Xmx3g test -c opt --jobs="$BAZEL_JOBS" \
             --disk_cache="$HOME/.cache/mozc-bazel/disk" \
             --repository_cache="$HOME/.cache/mozc-bazel/repository" \
-            --test_output=errors --build_event_json_file="$logs/bep.jsonl" \
+            --test_output=all --build_event_json_file="$logs/bep.jsonl" \
             //unix/fcitx5:fcitx5-mozc-ko.so //unix/fcitx5:mozc-ko-server \
             //unix/fcitx5:runtime_licenses //unix/fcitx5:key_event_test \
             //session:korean_session_test //session:korean_suggestions_test \
