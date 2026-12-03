@@ -11,6 +11,7 @@
 
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
+#include "testing/gmock.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
