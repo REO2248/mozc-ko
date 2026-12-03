@@ -879,10 +879,12 @@ bool TipEditSession::CancelRendererCandidates(TipTextService* service,
       FAILED(document->GetTop(&context)) || !context) {
     return false;
   }
+  auto* thread = service->GetThreadContext();
   auto state = GetKoreanState(service, context.get());
-  if (!state || !state->CancelRendererCandidates(
-                    service->renderer_callback_window_handle(), token, window,
-                    service->GetThreadContext()->GetFocusRevision())) {
+  if (!thread || !state ||
+      !state->CancelRendererCandidates(
+          service->renderer_callback_window_handle(), token, window,
+          thread->GetFocusRevision())) {
     return false;
   }
   // Match Esc's UI update without entering the renderer synchronously.

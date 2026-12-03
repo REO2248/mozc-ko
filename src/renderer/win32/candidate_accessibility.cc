@@ -408,6 +408,9 @@ class CandidateProvider final : public IRawElementProviderSimple,
         canceled != TRUE) {
       return UIA_E_INVALIDOPERATION;
     }
+    // The posted renderer update may not have run yet. Drop the token so a
+    // stale window cannot acknowledge the cancelled session.
+    ::RemovePropW(hwnd, kHanjaVisibleToken);
     window_->ShowWindow(SW_HIDE);
     return S_OK;
   }

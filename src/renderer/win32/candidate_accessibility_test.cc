@@ -270,6 +270,10 @@ void RunNotificationClient(DWORD parent_thread, HWND hwnd, HANDLE ack) {
     BOOL topmost = FALSE;
     EXPECT_EQ(window_pattern->get_CurrentIsTopmost(&topmost), S_OK);
     EXPECT_TRUE(topmost);
+    // Standalone candidate windows have no TIP receiver to cancel. The close
+    // must fail without hiding the list that the rest of this test inspects.
+    EXPECT_EQ(window_pattern->Close(), UIA_E_INVALIDOPERATION);
+    EXPECT_TRUE(::IsWindowVisible(hwnd));
   }
   wil::com_ptr_nothrow<IUIAutomationTreeWalker> walker;
   ASSERT_EQ(automation->get_ControlViewWalker(walker.put()), S_OK);
