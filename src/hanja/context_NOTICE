@@ -6,6 +6,24 @@ To the extent contributors hold rights in these examples, they dedicate
 them to the public domain under CC0 1.0 Universal. The examples were written
 for mozc-ko with AI assistance.
 
+The supplemental CC0 frequency observations cite the independently authored
+training documents in src/ko_predict/corpus/cc0/authored/domains by file,
+one-based line and zero-based character offset. The document holdout is
+labelled from src/ko_predict/corpus/cc0/authored/spacing.tsv and spacing.d.
+The CC0 corpus notice is in src/ko_predict/corpus/cc0/authored/NOTICE.
+
+Ranker frequency data also contains modified public data from the National
+Institute of Korean Language (국립국어원), 현대 국어 사용 빈도 조사
+결과 파일(텍스트 파일), survey 2002, published 2003-01-20, retrieved 2026-12-03.
+https://www.korean.go.kr/front/etcData/etcDataView.do?etc_seq=61&mn_id=216
+Korea Open Government License Type 1 (공공누리 제1유형: 출처표시).
+https://www.kogl.or.kr/info/licenseType1.do
+Changes: extracted noun counts from 단어_빈도색인.txt, removed homograph
+numbers, summed counts for identical readings and spellings and intersected
+the result with multi-syllable libhangul dictionary homophones.
+Source archive SHA-256:
+fde8b3b47979b7f1273fa423cfe4bfb3298715d831d651ad9fae320e94193d4a
+
 The embedded Korean morphology data is derived from the mozc-ko authored
 Korean corpus and its eojeol annotations, also dedicated to the public
 domain under CC0 1.0 Universal. Source notices are in

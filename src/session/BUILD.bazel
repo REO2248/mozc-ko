@@ -73,6 +73,27 @@ mozc_embed_file(
     var_name = "kHanjaExamples",
 )
 
+mozc_embed_file(
+    name = "korean_hanja_expansion",
+    srcs = ["//hanja:context_expansion.tsv"],
+    out = "korean_hanja_expansion.inc",
+    var_name = "kHanjaExpansion",
+)
+
+mozc_embed_file(
+    name = "korean_hanja_frequency",
+    srcs = ["//hanja:nikl_frequency.tsv"],
+    out = "korean_hanja_frequency.inc",
+    var_name = "kHanjaFrequency",
+)
+
+mozc_embed_file(
+    name = "korean_hanja_cc0_frequency",
+    srcs = ["//hanja:cc0_frequency.tsv"],
+    out = "korean_hanja_cc0_frequency.inc",
+    var_name = "kHanjaCc0Frequency",
+)
+
 mozc_cc_library(
     name = "korean_session",
     srcs = [
@@ -86,6 +107,9 @@ mozc_cc_library(
         ":korean_typo_vocabulary",
         ":korean_morphology_model",
         ":korean_hanja_examples",
+        ":korean_hanja_expansion",
+        ":korean_hanja_frequency",
+        ":korean_hanja_cc0_frequency",
     ],
     hdrs = [
         "korean_edit.h",
@@ -128,7 +152,9 @@ mozc_cc_test(
     srcs = ["korean_session_test.cc"],
     data = [
         "testdata/hanja_holdout.tsv",
+        "testdata/hanja_document_eval.tsv",
         "//hanja:context_examples",
+        "//hanja:context_expansion.tsv",
         "//hanja:hanja_data",
         "//hanja:symbol_data",
     ],

@@ -15,6 +15,11 @@ exports_files(
     visibility = ["//win32/installer:__pkg__"],
 )
 
+exports_files(
+    ["context_expansion.tsv", "nikl_frequency.tsv", "cc0_frequency.tsv"],
+    visibility = ["//session:__pkg__"],
+)
+
 py_binary(
     name = "build_tables",
     srcs = ["build_tables.py"],

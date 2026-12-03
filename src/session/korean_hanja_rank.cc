@@ -4,8 +4,8 @@
 #include "session/korean_hanja_rank.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -13,128 +13,288 @@
 
 #include "base/embedded_file.h"
 #include "base/strings/unicode.h"
+#include "ko_morph/segmenter.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
 namespace {
 
 #include "session/korean_hanja_examples.inc"
+#include "session/korean_hanja_expansion.inc"
+#include "session/korean_hanja_frequency.inc"
+#include "session/korean_hanja_cc0_frequency.inc"
+
+constexpr size_t kContextDepth = 3;
+constexpr size_t kMaxContextBytes = 120;  // The Windows TSF window is 40 units.
 
 struct Cue {
   std::string_view spelling;
   std::string_view word;
+  bool legacy;
 };
 
-std::unordered_map<std::string_view, std::vector<Cue>> LoadCues() {
-  std::unordered_map<std::string_view, std::vector<Cue>> model;
-  auto examples = LoadEmbeddedFile(kHanjaExamples);
-  while (!examples.empty()) {
-    const size_t newline = examples.find('\n');
-    auto line = examples.substr(0, newline);
-    examples.remove_prefix(newline == examples.npos ? examples.size()
-                                                    : newline + 1);
+struct Frequency {
+  std::string_view spelling;
+  int count;
+};
+
+template <typename Callback>
+void ForEachRow(std::string_view data, Callback callback) {
+  while (!data.empty()) {
+    const size_t newline = data.find('\n');
+    auto line = data.substr(0, newline);
+    data.remove_prefix(newline == data.npos ? data.size() : newline + 1);
+    if (line.ends_with('\r')) line.remove_suffix(1);
     if (line.empty() || line.starts_with('#')) continue;
     const size_t first = line.find('\t');
+    if (first == line.npos) continue;
     const size_t second = line.find('\t', first + 1);
-    if (first == line.npos || second == line.npos) continue;
-    const auto reading = line.substr(0, first);
-    const auto spelling = line.substr(first + 1, second - first - 1);
-    line.remove_prefix(second + 1);
-    for (size_t open = line.find('['); open != line.npos;
-         open = line.find('[')) {
-      const size_t close = line.find(']', open + 1);
-      if (close == line.npos) break;
-      model[reading].push_back(
-          {spelling, line.substr(open + 1, close - open - 1)});
-      line.remove_prefix(close + 1);
+    if (second == line.npos) continue;
+    callback(line.substr(0, first), line.substr(first + 1, second - first - 1),
+             line.substr(second + 1));
+  }
+}
+
+struct Model {
+  std::unordered_map<std::string_view, std::vector<Cue>> cues;
+  std::unordered_map<std::string_view, std::vector<Frequency>> frequencies;
+};
+
+Model LoadModel() {
+  Model model;
+  const auto load_examples = [&](std::string_view data, bool legacy) {
+    ForEachRow(data, [&](auto reading, auto spelling, auto sentence) {
+      for (size_t open = sentence.find('['); open != sentence.npos;
+           open = sentence.find('[')) {
+        const size_t close = sentence.find(']', open + 1);
+        if (close == sentence.npos) break;
+        model.cues[reading].push_back(
+            {spelling, sentence.substr(open + 1, close - open - 1), legacy});
+        sentence.remove_prefix(close + 1);
+      }
+    });
+  };
+  load_examples(LoadEmbeddedFile(kHanjaExamples), true);
+  load_examples(LoadEmbeddedFile(kHanjaExpansion), false);
+  ForEachRow(LoadEmbeddedFile(kHanjaFrequency),
+             [&](auto reading, auto spelling, auto count_string) {
+               int count = 0;
+               auto end = count_string.data() + count_string.size();
+               const auto result = std::from_chars(count_string.data(), end, count);
+               if (result.ptr == end && count > 0) {
+                 model.frequencies[reading].push_back({spelling, count});
+               }
+             });
+  // These topical documents are a small sample. Limit their contribution to
+  // three observations per sense already represented in the national corpus.
+  std::unordered_map<std::string_view, std::vector<Frequency>> cc0;
+  ForEachRow(LoadEmbeddedFile(kHanjaCc0Frequency),
+             [&](auto reading, auto spelling, auto) {
+               auto& counts = cc0[reading];
+               const auto found =
+                   std::ranges::find(counts, spelling, &Frequency::spelling);
+               if (found == counts.end()) {
+                 counts.push_back({spelling, 1});
+               } else {
+                 ++found->count;
+               }
+             });
+  for (const auto& [reading, senses] : cc0) {
+    if (auto found = model.frequencies.find(reading);
+        found != model.frequencies.end()) {
+      for (auto& sense : found->second) {
+        const auto extra =
+            std::ranges::find(senses, sense.spelling, &Frequency::spelling);
+        if (extra != senses.end()) sense.count += std::min(extra->count, 3);
+      }
     }
   }
   return model;
 }
 
-const auto& HanjaContextModel() {
-  static const auto model = LoadCues();
+const Model& GetModel() {
+  static const Model model = LoadModel();
   return model;
 }
 
-bool IsContextSeparator(char32_t c) {
-  return c == U' ' || c == U'\t' || c == U'\r' || c == U'\n' || c == U'\u3000';
+bool IsHorizontalSpace(char32_t c) {
+  return c == U' ' || c == U'\t' || c == U'\u3000';
 }
 
-bool EndsContextWord(char32_t c) {
-  return IsContextSeparator(c) || c == U'.' || c == U',' || c == U'!' ||
-         c == U'?' || c == U'。' || c == U'！' || c == U'？';
-}
+bool IsHangul(char32_t c) { return c >= 0xac00 && c <= 0xd7a3; }
 
-std::string NearestWord(std::string_view text, bool left) {
+void AppendContextWords(std::string_view text, bool left,
+                        std::vector<HanjaContextWord>& words) {
+  if (text.size() > kMaxContextBytes) {
+    text = left ? text.substr(text.size() - kMaxContextBytes)
+                : text.substr(0, kMaxContextBytes);
+    // Drop the clipped outer word before UTF-8 decoding.
+    const size_t boundary = left ? text.find_first_of(" \t\r\n")
+                                 : text.find_last_of(" \t\r\n");
+    if (boundary == text.npos) return;
+    text = left ? text.substr(boundary) : text.substr(0, boundary + 1);
+  }
   auto units = strings::Utf8ToUtf32(text);
   if (left) std::ranges::reverse(units);
-  // The target must touch a separator. Stop at punctuation and other scripts
-  // so a cue on the other side of a sentence boundary cannot rank the target.
-  if (units.empty() || !IsContextSeparator(units.front())) return {};
-  const auto begin = std::ranges::find_if_not(units, [](char32_t c) {
-    return c == U' ' || c == U'\t' || c == U'\u3000';
-  });
-  const auto end = std::find_if(
-      begin, units.end(), [](char32_t c) { return c < 0xac00 || c > 0xd7a3; });
-  if (begin == end || (end != units.end() && !EndsContextWord(*end))) return {};
-  std::u32string word(begin, end);
-  if (left) std::ranges::reverse(word);
-  return strings::Utf32ToUtf8(word);
+  auto cursor = units.begin();
+  for (size_t distance = 1; distance <= kContextDepth; ++distance) {
+    if (cursor == units.end() || !IsHorizontalSpace(*cursor)) return;
+    const auto begin = std::find_if_not(cursor, units.end(), IsHorizontalSpace);
+    cursor = std::find_if_not(begin, units.end(), IsHangul);
+    if (begin == cursor) return;
+    if (cursor != units.end() && !IsHorizontalSpace(*cursor) &&
+        std::u32string_view(U"\r\n.,!?。！？").find(*cursor) ==
+            std::u32string_view::npos) {
+      return;
+    }
+    std::u32string word(begin, cursor);
+    if (left) std::ranges::reverse(word);
+    words.push_back({strings::Utf32ToUtf8(word), distance});
+  }
 }
 
-bool MatchesCue(std::string_view word, std::string_view cue) {
+bool MatchesSurface(std::string_view word, std::string_view cue) {
   if (!word.starts_with(cue)) return false;
-  const auto suffix = word.substr(cue.size());
   constexpr std::string_view kParticles[] = {
       "",   "은",   "는",   "이",   "가",   "을",   "를",
       "에", "에서", "에게", "의",   "도",   "만",   "과",
       "와", "으로", "로",   "보다", "부터", "까지", "마다"};
-  return std::ranges::find(kParticles, suffix) != std::end(kParticles);
+  return std::ranges::find(kParticles, word.substr(cue.size())) !=
+         std::end(kParticles);
+}
+
+bool IsContent(ko_morph::Pos pos) {
+  using ko_morph::Pos;
+  switch (pos) {
+    case Pos::NNG:
+    case Pos::NNP:
+    case Pos::VV:
+    case Pos::VA:
+    case Pos::XR:
+      return true;
+    default:
+      return false;
+  }
+}
+
+int CueStrength(const HanjaContextWord& word,
+                const std::vector<ko_morph::Morpheme>& morphemes,
+                std::string_view cue) {
+  if (MatchesSurface(word.text, cue)) return 8;
+  for (const auto& morph : morphemes) {
+    // A predicate cue may be annotated in dictionary form (e.g. 오르다).
+    if (IsContent(morph.pos) &&
+        (morph.lemma == cue ||
+         (cue.ends_with("다") && morph.lemma == cue.substr(0, cue.size() - 3) &&
+          (morph.pos == ko_morph::Pos::VV || morph.pos == ko_morph::Pos::VA)))) {
+      return 6;
+    }
+  }
+  return 0;
+}
+
+auto FirstSystemRow(std::vector<KoreanSuggestion>& rows) {
+  return std::ranges::find(rows, false, &KoreanSuggestion::from_user_dictionary);
 }
 
 }  // namespace
 
-std::vector<std::string> HanjaContextWords(std::string_view left,
-                                           std::string_view right) {
-  std::vector<std::string> words;
-  for (const auto& word :
-       {NearestWord(left, true), NearestWord(right, false)}) {
-    if (!word.empty()) words.push_back(word);
-  }
+std::vector<HanjaContextWord> HanjaContextWords(std::string_view left,
+                                                std::string_view right) {
+  std::vector<HanjaContextWord> words;
+  AppendContextWords(left, true, words);
+  AppendContextWords(right, false, words);
   return words;
 }
 
-void PrepareHanjaContextModel() { HanjaContextModel(); }
+void PrepareHanjaContextModel() { GetModel(); }
 
-bool RankHanjaByContext(std::string_view reading,
-                        const std::vector<std::string>& words,
-                        std::vector<KoreanSuggestion>& rows) {
-  if (words.empty() || rows.empty()) return false;
-  const auto& model = HanjaContextModel();
-  const auto found = model.find(reading);
-  if (found == model.end()) return false;
-  const auto start =
-      std::ranges::find(rows, false, &KoreanSuggestion::from_user_dictionary);
+bool HasLegacyHanjaCue(std::string_view reading,
+                      const std::vector<HanjaContextWord>& words) {
+  const auto found = GetModel().cues.find(reading);
+  if (found == GetModel().cues.end()) return false;
+  return std::ranges::any_of(words, [&](const auto& word) {
+    return word.distance == 1 &&
+           std::ranges::any_of(found->second, [&](const Cue& cue) {
+             return cue.legacy && MatchesSurface(word.text, cue.word);
+           });
+  });
+}
+
+void RankHanjaByFrequency(std::string_view reading,
+                          std::vector<KoreanSuggestion>& rows) {
+  const auto found = GetModel().frequencies.find(reading);
+  if (found == GetModel().frequencies.end()) return;
+  const auto start = FirstSystemRow(rows);
   auto best = rows.end();
-  int best_score = 0;
-  bool tied = false;
-  for (auto row = start; row != rows.end(); ++row) {
-    const int score = std::ranges::count_if(words, [&](const auto& word) {
-      return std::ranges::any_of(found->second, [&](const Cue& cue) {
-        return cue.spelling == row->text && MatchesCue(word, cue.word);
-      });
+  int best_count = 0;
+  int second_count = 0;
+  for (const auto& [spelling, count] : found->second) {
+    const auto row = std::find_if(start, rows.end(), [&](const auto& candidate) {
+      return candidate.text == spelling;
     });
-    if (score > best_score) {
+    if (row == rows.end()) continue;
+    if (count > best_count) {
       best = row;
-      best_score = score;
-      tied = false;
-    } else if (score == best_score) {
-      tied = true;
+      second_count = best_count;
+      best_count = count;
+    } else {
+      second_count = std::max(second_count, count);
     }
   }
-  if (best_score > 0 && !tied) std::rotate(start, best, best + 1);
-  return best_score > 0;
+  // Missing entries are unknown. Require both a competing observation and a
+  // clear frequency margin before changing the default.
+  if (second_count > 0 && best_count >= 10 && best_count / 3 >= second_count) {
+    std::rotate(start, best, best + 1);
+  }
+}
+
+void RankHanjaByContext(std::string_view reading,
+                        const std::vector<HanjaContextWord>& words,
+                        bool has_history_preference,
+                        std::vector<KoreanSuggestion>& rows) {
+  if (words.empty() || rows.size() < 2) return;
+  const auto found = GetModel().cues.find(reading);
+  if (found != GetModel().cues.end()) {
+    const auto start = FirstSystemRow(rows);
+    auto best = rows.end();
+    int best_score = 0;
+    int second_score = 0;
+    std::vector<std::vector<ko_morph::Morpheme>> features(words.size());
+    if (const auto* segmenter = GetHanjaSegmenter()) {
+      for (size_t i = 0; i < words.size(); ++i) {
+        features[i] = segmenter->Analyze(words[i].text).morphemes;
+      }
+    }
+    for (auto row = start; row != rows.end(); ++row) {
+      int score = 0;
+      for (size_t i = 0; i < words.size(); ++i) {
+        int strength = 0;
+        for (const auto& cue : found->second) {
+          if (cue.spelling == row->text) {
+            strength =
+                std::max(strength, CueStrength(words[i], features[i], cue.word));
+          }
+        }
+        // Count a word once. An adjacent cue is worth more than a distant one.
+        score += strength * static_cast<int>(kContextDepth + 1 - words[i].distance);
+      }
+      if (score > best_score) {
+        best = row;
+        second_score = best_score;
+        best_score = score;
+      } else {
+        second_score = std::max(second_score, score);
+      }
+    }
+    if (best_score > 0) {
+      if (best_score >= 12 && best_score - second_score >= 6) {
+        std::rotate(start, best, best + 1);
+      }
+      return;
+    }
+  }
+  if (!has_history_preference) RankHanjaByFrequency(reading, rows);
 }
 
 }  // namespace mozc
