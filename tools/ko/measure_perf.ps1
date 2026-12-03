@@ -75,7 +75,11 @@ try {
     }
     for ($run = 1; $run -le $Runs; $run++) {
         foreach ($owned in @(($run % 2), (1 - $run % 2))) {
-            $env:MOZC_KO_PERF_OWNED_PREDICTOR = if ($owned) { '1' }
+            if ($owned) {
+                $env:MOZC_KO_PERF_OWNED_PREDICTOR = '1'
+            } else {
+                Remove-Item Env:MOZC_KO_PERF_OWNED_PREDICTOR -ErrorAction SilentlyContinue
+            }
             Write-Output "KoreanModelsPerf.FirstUse run $run/$Runs owned=$owned"
             Invoke-Probe $test @('--gtest_filter=KoreanModelsPerf.FirstUse')
         }
