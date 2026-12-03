@@ -80,6 +80,20 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "korean_ipc_test",
+    size = "small",
+    srcs = ["korean_ipc_test.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_ipc_cc_proto",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/cleanup",
+    ],
+)
+
 mozc_embed_file(
     name = "hanja_table",
     srcs = ["//hanja:hanja_data"],

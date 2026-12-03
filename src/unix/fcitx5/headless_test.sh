@@ -132,6 +132,14 @@ else
 fi
 kill -CONT "$server_pid"
 
+if MOZC_KO_TEST_RELAXED_TIMING=0 MOZC_KO_TEST_IPC_RACE=1 \
+    timeout 20 "${headless[@]}" > "$temp/race.log" 2>&1; then
+  grep '^PASS ' "$temp/race.log"
+else
+  cat "$temp/race.log" >&2
+  exit 1
+fi
+
 if timeout 20 "${headless[@]}" > "$temp/headless.log" 2>&1; then
   mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
   if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then

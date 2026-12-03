@@ -115,6 +115,47 @@ bool IsEmojiVariant(std::string_view emoji) {
          });
 }
 
+struct CorrectorCacheEntry {
+  std::weak_ptr<const hangul::CompiledLayout> layout;
+  ko_typo::KeyboardGeometry keyboard;
+  std::shared_ptr<const ko_typo::Corrector> corrector;
+};
+
+std::shared_ptr<const ko_typo::Corrector> CachedCorrector(
+    std::shared_ptr<const hangul::CompiledLayout> layout,
+    ko_typo::KeyboardGeometry keyboard) {
+  static const auto vocabulary =
+      ko_typo::Vocabulary::FromTsv(LoadEmbeddedFile(kTypoVocabulary));
+  if (!vocabulary || !layout) {
+    return nullptr;
+  }
+  static std::mutex cache_mutex;
+  static std::vector<CorrectorCacheEntry> cache;
+  {
+    std::lock_guard lock(cache_mutex);
+    std::erase_if(cache, [](const CorrectorCacheEntry& entry) {
+      return entry.layout.expired();
+    });
+    for (const auto& entry : cache) {
+      if (entry.keyboard == keyboard && entry.layout.lock() == layout) {
+        return entry.corrector;
+      }
+    }
+  }
+  auto built = std::make_shared<ko_typo::Corrector>(
+      layout, vocabulary, hangul::Options(),
+      ko_typo::CorrectorOptions{.keyboard = keyboard,
+                                .original_margin_bits = 3.0});
+  std::lock_guard lock(cache_mutex);
+  for (const auto& entry : cache) {
+    if (entry.keyboard == keyboard && entry.layout.lock() == layout) {
+      return entry.corrector;
+    }
+  }
+  cache.push_back({layout, keyboard, built});
+  return built;
+}
+
 }  // namespace
 
 struct KoreanSuggestionModel::Impl {
@@ -124,23 +165,24 @@ struct KoreanSuggestionModel::Impl {
       Prediction();
     }
     if (options.typo) {
-      static const auto vocabulary =
-          ko_typo::Vocabulary::FromTsv(LoadEmbeddedFile(kTypoVocabulary));
-      if (vocabulary) {
-        corrector = std::make_unique<ko_typo::Corrector>(
-            std::move(layout), vocabulary, hangul::Options(),
-            ko_typo::CorrectorOptions{.keyboard = options.keyboard,
-                                      .original_margin_bits = 3.0});
-      }
+      corrector = CachedCorrector(std::move(layout), options.keyboard);
     }
     if (options.repair) {
-      ko_rewriter::PrepareModeRepair();
+      static const bool prepared = [] {
+        ko_rewriter::PrepareModeRepair();
+        return true;
+      }();
+      (void)prepared;
     }
     if (options.spacing) {
-      ko_spacing::SuggestBoundaries("한국어띄어쓰기");
+      static const bool warmed = [] {
+        ko_spacing::SuggestBoundaries("한국어띄어쓰기");
+        return true;
+      }();
+      (void)warmed;
     }
   }
-  std::unique_ptr<ko_typo::Corrector> corrector;
+  std::shared_ptr<const ko_typo::Corrector> corrector;
 };
 
 KoreanSuggestionModel::KoreanSuggestionModel(

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "base/embedded_file.h"
 #include "base/random.h"
@@ -368,19 +369,21 @@ int RunKoreanServer() {
   }
   const bool relaxed_test_timing = UseRelaxedTestTiming();
   KoreanServer server(relaxed_test_timing);
-  // A layout change must not compile the new layout while handling its first
-  // key. Load even the layouts that are not selected in the current profile.
-  for (const KoreanLayout layout :
-       {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
-        KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
-        KoreanLayout::kSebeolsikOld}) {
-    KoreanSession session(layout);
+  // Compile every supported layout and warm shared suggestion, typo, and Hanja
+  // models before accepting connections. Keep the typo correctors alive so
+  // new sessions reuse them without rebuilding on a keystroke.
+  std::vector<Context> warmed_contexts;
+  for (const auto layout :
+       {config::KoreanConfig::DUBEOLSIK, config::KoreanConfig::SEBEOLSIK_390,
+        config::KoreanConfig::SEBEOLSIK_FINAL,
+        config::KoreanConfig::DUBEOLSIK_OLD,
+        config::KoreanConfig::SEBEOLSIK_OLD}) {
+    config::Config settings;
+    settings.mutable_korean_config()->set_layout(layout);
+    settings.mutable_korean_config()->set_typo(true);
+    warmed_contexts.emplace_back(/*active=*/true)
+        .ApplySettings(settings, relaxed_test_timing);
   }
-  // Load the shared models, including the optional typo vocabulary, before
-  // the first request that enables them.
-  config::Config settings;
-  settings.mutable_korean_config()->set_typo(true);
-  Context(/*active=*/true).ApplySettings(settings, relaxed_test_timing);
   KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);

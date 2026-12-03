@@ -35,8 +35,30 @@ class Endpoint {
  private:
   sockaddr_un address_{};
   unsigned int address_size_ = 0;
-  std::chrono::milliseconds key_timeout_{5};
+  std::chrono::milliseconds key_timeout_{25};
+
+  friend int ServeUntilForTest(
+      const Endpoint& endpoint,
+      const std::function<void(const Request&, Response&)>& dispatch,
+      int stop_fd, const std::function<void()>& on_ready);
 };
+
+namespace testing {
+
+struct IpcHooks {
+  std::function<void()> before_client_receive;
+  std::function<void()> on_client_poll_timeout;
+  std::function<void()> before_server_send;
+  std::function<void(bool sent, int send_errno)> after_server_send;
+};
+
+void SetIpcHooks(const IpcHooks* hooks);
+
+int ServeUntil(const Endpoint& endpoint,
+               const std::function<void(const Request&, Response&)>& dispatch,
+               int stop_fd, const std::function<void()>& on_ready = {});
+
+}  // namespace testing
 
 int RunKoreanServer();
 

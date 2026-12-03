@@ -422,11 +422,15 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     const bool owns_focus_out_commit =
         event.type() == fcitx::EventType::InputContextFocusOut &&
         !flags.test(Capability::Preedit);
+    std::string commit;
     if ((switching || owns_focus_out_commit) && !DirectInput(ic) &&
         !state.preedit.empty()) {
-      ic.commitString(state.preedit);
+      commit = std::exchange(state.preedit, {});
     }
     reset(entry, event);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   std::string subModeLabelImpl(const fcitx::InputMethodEntry&,
@@ -515,13 +519,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
   void Close(fcitx::InputContext& ic, State& state) {
-    if (endpoint_ && state.id) {
-      Request request;
-      request.set_operation(Request::CLOSE);
-      request.set_session_id(state.id);
-      endpoint_->Exchange(request, nullptr);
-    }
-    state.id = 0;
+    const uint64_t id = std::exchange(state.id, 0);
     state.offer.reset();
     state.offer_invalidated = false;
     state.learning.reset();
@@ -530,13 +528,23 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     ic.inputPanel().reset();
     ic.updatePreedit();
     UpdatePanel(ic);
+    if (endpoint_ && id) {
+      Request request;
+      request.set_operation(Request::CLOSE);
+      request.set_session_id(id);
+      endpoint_->Exchange(request, nullptr);
+    }
   }
 
   void FinishComposition(fcitx::InputContext& ic, State& state) {
+    std::string commit;
     if (ic.hasFocus() && !DirectInput(ic) && !state.commit_preedit.empty()) {
-      ic.commitString(std::exchange(state.commit_preedit, {}));
+      commit = std::exchange(state.commit_preedit, {});
     }
     Close(ic, state);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   bool Visible(fcitx::InputContext& ic, const Offer& offer,
@@ -708,13 +716,27 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
 
     DropOffer(ic, state, false);
-    state.id = response.session_id();
+    const uint64_t session_id = response.session_id();
+    state.id = session_id;
     state.learning.reset();
+    if (state.active != response.active()) {
+      state.active = response.active();
+      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    }
+    state.commit_preedit = std::move(*response.mutable_commit_preedit());
+    UpdatePreedit(ic, state, response.preedit());
     if (deletion.size) {
       ic.deleteSurroundingText(deletion.offset, deletion.size);
     }
     if (!response.commit().empty()) {
       ic.commitString(response.commit());
+    }
+    const bool consumed = response.consumed();
+    if (state.id != session_id || !ic.hasFocus() || DirectInput(ic)) {
+      if (state.id == session_id) {
+        Close(ic, state);
+      }
+      return consumed;
     }
     if (response.acknowledge() && context_edited && document && expected &&
         *expected != *document) {
@@ -724,35 +746,33 @@ class Addon final : public fcitx::InputMethodEngineV2 {
                         : std::nullopt};
       ConfirmLearning(state, ReadDocument(ic));
     }
-
-    if (state.active != response.active()) {
-      state.active = response.active();
-      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
-    }
-    const bool consumed = response.consumed();
-    Present(ic, state, std::move(response), document, expected);
+    PresentCandidates(ic, state, std::move(response), document, expected);
     return consumed;
   }
 
-  void Present(fcitx::InputContext& ic, State& state, Response response,
-               const std::optional<Document>& before,
-               const std::optional<Document>& expected) {
-    state.commit_preedit = std::move(*response.mutable_commit_preedit());
-    const bool preedit_changed = state.preedit != response.preedit();
-    if (preedit_changed) {
-      state.preedit = response.preedit();
-      auto& panel = ic.inputPanel();
-      fcitx::Text text;
-      if (!state.preedit.empty()) {
-        text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
-        text.setCursor(static_cast<int>(state.preedit.size()));
-      }
-      const bool client = ic.capabilityFlags().test(Capability::Preedit);
-      panel.setClientPreedit(client ? text : fcitx::Text());
-      panel.setPreedit(client ? fcitx::Text() : text);
-      ic.updatePreedit();
-      UpdatePanel(ic);
+  void UpdatePreedit(fcitx::InputContext& ic, State& state,
+                     std::string_view next_preedit) {
+    if (state.preedit == next_preedit) {
+      return;
     }
+    state.preedit.assign(next_preedit);
+    auto& panel = ic.inputPanel();
+    fcitx::Text text;
+    if (!state.preedit.empty()) {
+      text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
+      text.setCursor(static_cast<int>(state.preedit.size()));
+    }
+    const bool client = ic.capabilityFlags().test(Capability::Preedit);
+    panel.setClientPreedit(client ? text : fcitx::Text());
+    panel.setPreedit(client ? fcitx::Text() : text);
+    ic.updatePreedit();
+    UpdatePanel(ic);
+  }
+
+  void PresentCandidates(fcitx::InputContext& ic, State& state,
+                         Response response,
+                         const std::optional<Document>& before,
+                         const std::optional<Document>& expected) {
     if (!response.candidates_size()) {
       return;
     }

@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <ctime>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -31,6 +33,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr int kMaxRequest = 4096;
 constexpr int kMaxResponse = 16384;
+std::atomic<const testing::IpcHooks*> g_hooks{nullptr};
 
 class Socket {
  public:
@@ -61,7 +64,8 @@ bool Send(int fd, std::string_view bytes) {
 }
 
 template <size_t kSize, typename Message>
-bool Receive(int fd, Clock::time_point deadline, Message& message) {
+bool Receive(int fd, Clock::time_point deadline, Message& message,
+             bool invoke_client_hooks = false) {
   std::array<char, kSize> buffer;
   for (;;) {
     const auto remaining =
@@ -69,13 +73,20 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
     pollfd ready{fd, POLLIN, 0};
     const auto ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
-    const timespec timeout{0, static_cast<long>(ns)};
+    const timespec timeout{static_cast<time_t>(ns / 1'000'000'000),
+                           static_cast<long>(ns % 1'000'000'000)};
     const int result = ppoll(&ready, 1, &timeout, nullptr);
     if (result < 0 && errno == EINTR) {
       continue;
     }
     if (result < 0 || (result > 0 && !(ready.revents & POLLIN))) {
       return false;
+    }
+    if (invoke_client_hooks && result == 0) {
+      if (const auto* hooks = g_hooks.load(std::memory_order_acquire);
+          hooks && hooks->on_client_poll_timeout) {
+        hooks->on_client_poll_timeout();
+      }
     }
     // The caller may have been descheduled around expiry. Take any packet
     // already queued on this exchange without waiting beyond the deadline.
@@ -163,7 +174,12 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
   if (!response) {
     return true;
   }
-  if (!Receive<kMaxResponse>(fd, deadline, *response)) {
+  if (const auto* hooks = g_hooks.load(std::memory_order_acquire);
+      hooks && hooks->before_client_receive) {
+    hooks->before_client_receive();
+  }
+  if (!Receive<kMaxResponse>(fd, deadline, *response,
+                             /*invoke_client_hooks=*/true)) {
     return false;
   }
   return clearing ? response->has_history_cleared()
@@ -172,12 +188,14 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
                          request.session_id() == response->session_id());
 }
 
-int Endpoint::Serve(
-    const std::function<void(const Request&, Response&)>& dispatch) const {
+int ServeUntilForTest(
+    const Endpoint& endpoint,
+    const std::function<void(const Request&, Response&)>& dispatch,
+    int stop_fd, const std::function<void()>& on_ready) {
   const Socket listener(socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0));
   if (listener.get() < 0 ||
-      bind(listener.get(), reinterpret_cast<const sockaddr*>(&address_),
-           address_size_) != 0) {
+      bind(listener.get(), reinterpret_cast<const sockaddr*>(&endpoint.address_),
+           endpoint.address_size_) != 0) {
     const int error = errno;
     if (error == EADDRINUSE) {
       LOG(ERROR) << "The Korean Fcitx5 server is already running";
@@ -194,7 +212,23 @@ int Endpoint::Serve(
   }
 
   LOG(INFO) << "Korean Fcitx5 endpoint ready";
+  if (on_ready) {
+    on_ready();
+  }
   for (;;) {
+    if (stop_fd >= 0) {
+      pollfd fds[2]{{listener.get(), POLLIN, 0}, {stop_fd, POLLIN, 0}};
+      const int ready = poll(fds, 2, -1);
+      if (ready < 0) {
+        if (errno == EINTR) {
+          continue;
+        }
+        return 1;
+      }
+      if (fds[1].revents & POLLIN) {
+        return 0;
+      }
+    }
     const Socket client(accept4(listener.get(), nullptr, nullptr,
                                 SOCK_NONBLOCK | SOCK_CLOEXEC));
     if (client.get() < 0) {
@@ -207,7 +241,8 @@ int Endpoint::Serve(
     }
     Request request;
     if (!SameUser(client.get()) ||
-        !Receive<kMaxRequest>(client.get(), Clock::now() + key_timeout_, request)) {
+        !Receive<kMaxRequest>(client.get(),
+                              Clock::now() + endpoint.key_timeout_, request)) {
       continue;
     }
     const bool reply = request.operation() == Request::KEY ||
@@ -221,12 +256,39 @@ int Endpoint::Serve(
     Response response;
     dispatch(request, response);
     if (reply) {
+      if (const auto* hooks = g_hooks.load(std::memory_order_acquire);
+          hooks && hooks->before_server_send) {
+        hooks->before_server_send();
+      }
       std::string bytes;
       if (response.SerializeToString(&bytes) && bytes.size() <= kMaxResponse) {
-        Send(client.get(), bytes);
+        const bool sent = Send(client.get(), bytes);
+        if (const auto* hooks = g_hooks.load(std::memory_order_acquire);
+            hooks && hooks->after_server_send) {
+          hooks->after_server_send(sent, errno);
+        }
       }
     }
   }
 }
+
+int Endpoint::Serve(
+    const std::function<void(const Request&, Response&)>& dispatch) const {
+  return ServeUntilForTest(*this, dispatch, -1, {});
+}
+
+namespace testing {
+
+void SetIpcHooks(const IpcHooks* hooks) {
+  g_hooks.store(hooks, std::memory_order_release);
+}
+
+int ServeUntil(const Endpoint& endpoint,
+               const std::function<void(const Request&, Response&)>& dispatch,
+               int stop_fd, const std::function<void()>& on_ready) {
+  return ServeUntilForTest(endpoint, dispatch, stop_fd, on_ready);
+}
+
+}  // namespace testing
 
 }  // namespace mozc::fcitx5ko
