@@ -12,6 +12,7 @@ on:
 jobs:
   fcitx5:
     runs-on: x64
+    timeout-minutes: 90
     container:
       image: docker.gitea.com/runner-images:ubuntu-latest
     env:
@@ -33,7 +34,7 @@ jobs:
             fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev \
             libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
           bash .gitea/ci/install-bazel.sh
-          digest=$( (sha256sum .gitea/workflows/linux-native.yml .gitea/ci/install-bazel.sh \
+          digest=$( (sha256sum .gitea/ci/install-bazel.sh \
             src/.bazeliskrc src/.bazelrc src/MODULE.bazel*; dpkg-query -W) | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
 

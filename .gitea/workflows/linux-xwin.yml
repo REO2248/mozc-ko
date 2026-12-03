@@ -8,6 +8,7 @@ on:
 jobs:
   windows:
     runs-on: x64
+    timeout-minutes: 150
     container:
       image: docker.gitea.com/runner-images:ubuntu-latest
     env:
@@ -36,8 +37,9 @@ jobs:
             lld llvm curl file msitools pkgconf python3 unzip zip zstd wine wine64 xvfb xauth
           bash .gitea/ci/install-bazel.sh
           echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
-          digest=$( (sha256sum .gitea/workflows/linux-xwin.yml .gitea/ci/install-bazel.sh \
-            .gitea/ci/xwin-case-aliases.sh src/.bazeliskrc src/.bazelrc src/MODULE.bazel* \
+          digest=$( (printf '%s\n%s\n' "$XWIN_VERSION" "$XWIN_SHA256"
+            sha256sum .gitea/ci/install-bazel.sh .gitea/ci/xwin-case-aliases.sh \
+            src/.bazeliskrc src/.bazelrc src/MODULE.bazel* \
             src/bazel/xwin/* src/bazel/windows_sdk* src/bazel/rules_cc_* \
             src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
@@ -119,7 +121,7 @@ jobs:
             --features=static_link_msvcrt,-dynamic_link_msvcrt \
             --test_env=DISPLAY --test_env=XAUTHORITY --test_env=WINEARCH --test_env=WINEDEBUG \
             --test_env=WINEPREFIX=/tmp/mozc-wine --run_under=/usr/bin/wine \
-            --test_strategy=local --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
+            --test_strategy=standalone --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
             --disk_cache="$HOME/.cache/mozc-bazel/disk" \
             --repository_cache="$HOME/.cache/mozc-bazel/repository" \
             //hangul:all //hanja:dictionary_test //session:korean_session_test \
