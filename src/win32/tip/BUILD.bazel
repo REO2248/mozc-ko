@@ -678,6 +678,7 @@ mozc_cc_library(
     deps = [
         "//client:client_interface",
         "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
         "//session:korean_session",
         "//win32/base:config_snapshot",
         "//win32/base:deleter",

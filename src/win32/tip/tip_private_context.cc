@@ -158,6 +158,11 @@ class TipPrivateContext::InternalState {
   bool korean_input_settings_pending_ = false;
   bool korean_suggestion_settings_pending_ = false;
   bool right_alt_toggles_ = true;
+  std::optional<bool> korean_no_space_pending_;
+  config::KoreanConfig::NoSpaceKeys no_space_keys_ =
+      config::KoreanConfig::NO_SPACE_FUNCTION_KEYS;
+  config::KoreanConfig::NoSpaceToggle no_space_toggle_ =
+      config::KoreanConfig::NO_SPACE_TOGGLE_DISABLED;
   bool right_ctrl_converts_ = true;
 };
 
@@ -217,8 +222,14 @@ bool TipPrivateContext::RefreshKoreanConfig(
       !old || old->layout() != settings.layout() ||
       old->right_alt_toggles() != settings.right_alt_toggles() ||
       old->right_ctrl_converts() != settings.right_ctrl_converts() ||
+      old->no_space_keys() != settings.no_space_keys() ||
+      old->no_space_toggle() != settings.no_space_toggle() ||
       old->engine_options().SerializeAsString() !=
           settings.engine_options().SerializeAsString();
+  if (!old || old->no_space_mode() != settings.no_space_mode()) {
+    state_->korean_no_space_pending_ = settings.no_space_mode();
+    state_->korean_input_settings_pending_ = true;
+  }
   state_->korean_state_->CancelSuggestions();
   state_->korean_settings_ = settings;
   state_->korean_suggestion_settings_pending_ = true;
@@ -259,6 +270,15 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
   if (context.session.HasSuggestions()) context.CancelSuggestions();
   context.session.SetInputMethod(ToKoreanLayout(settings.layout()),
                                  settings.engine_options());
+  state_->no_space_keys_ = settings.no_space_keys();
+  state_->no_space_toggle_ = settings.no_space_toggle();
+  context.session.SetNoSpaceToggleEnabled(
+      settings.no_space_toggle() !=
+      config::KoreanConfig::NO_SPACE_TOGGLE_DISABLED);
+  if (state_->korean_no_space_pending_) {
+    context.session.SetNoSpaceMode(*state_->korean_no_space_pending_);
+    state_->korean_no_space_pending_.reset();
+  }
   state_->korean_input_settings_pending_ = false;
 }
 
@@ -288,6 +308,14 @@ std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {
 
 bool TipPrivateContext::right_alt_toggles() const {
   return state_->right_alt_toggles_;
+}
+
+config::KoreanConfig::NoSpaceKeys TipPrivateContext::no_space_keys() const {
+  return state_->no_space_keys_;
+}
+
+config::KoreanConfig::NoSpaceToggle TipPrivateContext::no_space_toggle() const {
+  return state_->no_space_toggle_;
 }
 
 bool TipPrivateContext::right_ctrl_converts() const {

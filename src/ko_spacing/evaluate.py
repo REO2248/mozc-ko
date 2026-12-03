@@ -81,11 +81,119 @@ def annotated_gaps(hard):
           yield text, gaps, scored
 
 
+def dubeolsik(text):
+  initial = ('r', 'R', 's', 'e', 'E', 'f', 'a', 'q', 'Q', 't', 'T', 'd',
+             'w', 'W', 'c', 'z', 'x', 'v', 'g')
+  vowel = ('k', 'o', 'i', 'O', 'j', 'p', 'u', 'P', 'h', 'hk', 'ho', 'hl',
+           'y', 'n', 'nj', 'np', 'nl', 'b', 'm', 'ml', 'l')
+  final = ('', 'r', 'R', 'rt', 's', 'sw', 'sg', 'e', 'f', 'fr', 'fa', 'fq',
+           'ft', 'fx', 'fv', 'fg', 'a', 'q', 'qt', 't', 'T', 'd', 'w', 'c',
+           'z', 'x', 'v', 'g')
+  keys = []
+  for char in text:
+    lv, t = divmod(ord(char) - ord('가'), 28)
+    l, v = divmod(lv, 21)
+    keys.append(initial[l] + vowel[v] + final[t])
+  return ''.join(keys)
+
+
+def session_stress_lines(lines, target_syllables=160):
+  """Concatenate held-out runs with explicit reference spaces."""
+  runs = []
+  length = 0
+  for text, gaps in examples(lines, max_syllables=None):
+    words = [text[0]]
+    for char, gap in zip(text[1:], gaps, strict=True):
+      if gap:
+        words.append(' ')
+      words.append(char)
+    runs.append(''.join(words))
+    length += len(text)
+    if length >= target_syllables:
+      yield ' '.join(runs)
+      runs, length = [], 0
+  if runs:
+    yield ' '.join(runs)
+
+
+def boundary_offsets(rendered):
+  offset = 0
+  result = set()
+  for word in rendered.split()[:-1]:
+    offset += len(word)
+    result.add(offset)
+  return result
+
+
+def evaluate_session(binary, lines):
+  cases = [(i, text, gaps) for i, line in enumerate(lines)
+           for text, gaps in examples([line], max_syllables=None)]
+  if not cases:
+    raise ValueError('No scorable Hangul runs')
+  keys = '\n'.join(f'{dubeolsik(text)}\t{"".join(map(str, gaps))}'
+                   for _, text, gaps in cases) + '\n'
+  output = subprocess.run(
+      [str(binary.resolve())], input=keys.encode('ascii'),
+      stdout=subprocess.PIPE, check=True,
+  ).stdout.decode('utf-8')
+  final_differences = [0] * len(lines)
+  splits = joins = already_committed = 0
+  assisted_edits = navigation = assisted_remaining = rollovers = churn = 0
+  for (i, text, gaps), reply in zip(cases, output.splitlines(), strict=True):
+    (committed, preedit, cuts, changed, edited_committed, edited_preedit,
+     edit_keys, navigation_keys) = reply.split('\t')
+    rendered = committed + preedit
+    corrected = edited_committed + edited_preedit
+    if rendered.replace(' ', '') != text or corrected.replace(' ', '') != text:
+      raise ValueError(f'Dubeolsik round trip failed: {text!r} -> {rendered!r}')
+    prediction = boundary_offsets(rendered)
+    gold = {index for index, gap in enumerate(gaps, 1) if gap}
+    missing, extra = gold - prediction, prediction - gold
+    splits += len(missing)
+    joins += len(extra)
+    final_differences[i] += len(missing) + len(extra)
+    committed_length = len(committed.replace(' ', ''))
+    already_committed += sum(gap <= committed_length for gap in missing | extra)
+    assisted_differences = gold ^ boundary_offsets(corrected)
+    edited_length = len(edited_committed.replace(' ', ''))
+    if any(gap > edited_length for gap in assisted_differences):
+      raise ValueError(f'Correction sequence left editable errors in {text!r}')
+    assisted_remaining += len(assisted_differences)
+    assisted_edits += int(edit_keys)
+    navigation += int(navigation_keys)
+    rollovers += int(cuts)
+    churn += int(changed)
+  print(f'Held-out session: {len(lines)} sentences, {len(cases)} Hangul runs')
+  print(f'  {sum(final_differences) / len(lines):.4f} final boundary differences per sentence '
+        f'({splits} splits, {joins} joins, {already_committed} in committed prefixes)')
+  print(f'  {final_differences.count(0)} sentences with the exact reference spacing')
+  print(f'  {max(len(text) for _, text, _ in cases)} syllables in the longest run, '
+        f'{rollovers} partial commits, {churn} preview boundary changes')
+  print(f'  Simulated user: {assisted_edits} edit keys, {navigation} navigation keys, '
+        f'{assisted_remaining} errors in committed prefixes')
+
+
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument('benchmark_binary', type=Path)
+  parser.add_argument('--session', action='store_true',
+                      help='use the Korean no-space session benchmark')
+  parser.add_argument('--held-out-file', type=Path,
+                      help='use a UTF-8 sentence list for session evaluation')
+  parser.add_argument('--long', action='store_true',
+                      help='concatenate held-out runs for long-input stress testing')
   args = parser.parse_args()
   train, held_out, hard = read_corpus()
+  if args.session:
+    if args.held_out_file:
+      held_out = [line for line in args.held_out_file.read_text(
+          encoding='utf-8').splitlines() if line.strip() and not line.startswith('#')]
+    if args.long:
+      held_out = list(session_stress_lines(held_out))
+    evaluate_session(args.benchmark_binary, held_out)
+    return
+  if args.held_out_file or args.long:
+    parser.error('--held-out-file and --long require --session')
   training_runs = {text for text, _ in examples(train)}
   print(f'Held-out source lines: {len(held_out)}; hard case rows: {len(hard)}')
   evaluate(args.benchmark_binary, 'Held-out domains', all_gaps(held_out),

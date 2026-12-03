@@ -37,6 +37,9 @@ class KoreanSettingsPage : public QWidget {
   QComboBox* history_policy_;
   std::array<QComboBox*, 7> engine_switches_;
   std::array<QCheckBox*, 12> switches_;
+  QCheckBox* no_space_mode_;
+  QComboBox* no_space_toggle_;
+  QComboBox* no_space_keys_;
   QCheckBox* incognito_;
   QPushButton* clear_history_;
 };

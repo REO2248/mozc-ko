@@ -83,6 +83,9 @@ TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
   Config settings = ConfigHandler::GetCopiedConfig();
   EXPECT_FALSE(settings.has_korean_config());
   EXPECT_FALSE(settings.korean_config().typo());
+  EXPECT_FALSE(settings.korean_config().no_space_mode());
+  EXPECT_EQ(settings.korean_config().no_space_toggle(),
+            KoreanConfig::NO_SPACE_TOGGLE_DISABLED);
   auto* korean = settings.mutable_korean_config();
   korean->set_layout(KoreanConfig::SEBEOLSIK_FINAL);
   auto* options = korean->mutable_engine_options();
@@ -106,6 +109,9 @@ TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
   korean->set_emoji(false);
   korean->set_repair(false);
   korean->set_spacing(false);
+  korean->set_no_space_mode(true);
+  korean->set_no_space_keys(KoreanConfig::NO_SPACE_NAVIGATION_KEYS);
+  korean->set_no_space_toggle(KoreanConfig::NO_SPACE_TOGGLE_INSERT);
   korean->set_learning(true);
   korean->set_hanja_learning(false);
   korean->set_clear_history_token("clear-request");
