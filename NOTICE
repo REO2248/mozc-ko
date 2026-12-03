@@ -29,7 +29,8 @@ Component and provenance
 - Unicode data: Hangul data uses Unicode character information. The
   rewriter contains data derived from UCD 17.0, CLDR 48 and Emoji 17.0.
   Retain the full notices in src/hangul/data/LICENSE.unicode and
-  src/ko_rewriter/data/LICENSE.unicode (Unicode-3.0).
+  src/ko_rewriter/data/LICENSE.unicode (Unicode-3.0). The mozc-ko MSI
+  includes the complete rewriter notice as documents/unicode_notice.txt.
 
 - Fcitx5: the add-on source is BSD-3-Clause and links to the system
   Fcitx5 libraries. Consult the distribution's Fcitx5 packages for their

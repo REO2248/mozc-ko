@@ -10,7 +10,7 @@ mozc-ko는 [Google Mozc](https://github.com/google/mozc)에서 파생된 한국�
 한글 모드로 바꾸려면 `한/영` 또는 오른쪽 Alt를 누릅니다. 기본 두벌식으로 `gksrmf`를 누르면 `한글`이 입력됩니다. `gkrry`로 `학교`를 입력한 뒤 `한자` 또는 오른쪽 Ctrl을 누르면 한자 후보를 볼 수 있습니다. 자음 하나만 입력하고 같은 키를 누르면 기호 후보가 열립니다.
 
 - [사용자 안내서](docs/mozc-ko-user.md)에서 자판, 조합 설정, 단축키, 후보, 무공백 입력, 사용자 사전, 기록 삭제 및 문제 해결을 확인할 수 있습니다.
-- [개발자 안내서](docs/mozc-ko-development.md)에는 빌드 및 테스트 명령, 데이터 생성 과정, master에 아직 병합되지 않은 변경이 있습니다.
+- [개발자 안내서](docs/mozc-ko-development.md)에는 빌드 및 테스트 명령, 데이터 생성 과정, 기준 브랜치와 후속 변경이 있습니다.
 - [LICENSE](LICENSE)와 [NOTICE](NOTICE)에서 코드 및 데이터의 이용 조건을 확인할 수 있습니다.
 
 ## 日本語

@@ -13,23 +13,48 @@ Bazelisk、開発パッケージ、出力パス、ビルドとヘッドレステ
 
 実際に入力する Linux デスクトップに Fcitx5 と使用するアプリ用のフロントエンドをインストールする。Debian のシステムディレクトリを使う場合は、ビルド済みの `src/` から次を実行する。
 
+手動配置では、実行先の Fcitx5 が使う共有アドオンのディレクトリを指定します。
+対象機に `pkg-config` と `Fcitx5Core.pc` があれば自動検出できます。実行時パッケージ
+だけの環境では `FCITX5_ADDON_DIR` に既存のディレクトリの絶対パスを指定してください。
+たとえば Debian の amd64 で `/usr/lib/x86_64-linux-gnu/fcitx5` が使われている場合は
+`export FCITX5_ADDON_DIR=/usr/lib/x86_64-linux-gnu/fcitx5` を先に実行します。
+削除時も同じ指定を使います。
+
 ```sh
-fcitx_addons="$(pkg-config --variable=libdir Fcitx5Core)/fcitx5"
-sudo install -Dm755 bazel-bin/unix/fcitx5/fcitx5-mozc-ko.so "$fcitx_addons/fcitx5-mozc-ko.so"
-sudo install -Dm644 unix/fcitx5/mozc-ko-addon.conf /usr/share/fcitx5/addon/mozc-ko.conf
-sudo install -Dm644 unix/fcitx5/mozc-ko.conf /usr/share/fcitx5/inputmethod/mozc-ko.conf
-sudo install -Dm755 bazel-bin/server/mozc_server /usr/local/lib/mozc-ko/mozc_server
-sudo install -Dm644 ../LICENSE /usr/local/share/doc/mozc-ko/LICENSE
-sudo install -Dm644 ../NOTICE /usr/local/share/doc/mozc-ko/NOTICE
-sudo install -Dm644 hanja/context_NOTICE /usr/local/share/doc/mozc-ko/hanja-context-NOTICE
-sudo install -Dm644 hangul/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/hangul-LICENSE.unicode
-sudo install -Dm644 ko_morph/corpus/NOTICE /usr/local/share/doc/mozc-ko/ko-morph-NOTICE
-sudo install -Dm644 ko_predict/corpus/cc0/authored/NOTICE /usr/local/share/doc/mozc-ko/ko-corpus-CC0-NOTICE
-sudo install -Dm644 data/libhangul/NOTICE /usr/local/share/doc/mozc-ko/libhangul-NOTICE
-sudo install -Dm644 ko_predict/data/NOTICE /usr/local/share/doc/mozc-ko/ko-predict-NOTICE
-sudo install -Dm644 ko_typo/LICENSE /usr/local/share/doc/mozc-ko/ko-typo-LICENSE
-sudo install -Dm644 ko_rewriter/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/LICENSE.unicode
-sudo install -Dm644 ko_spacing/NOTICE /usr/local/share/doc/mozc-ko/ko-spacing-NOTICE
+(
+  set -e
+  fcitx_addons=${FCITX5_ADDON_DIR:-}
+  if [ -z "$fcitx_addons" ]; then
+    if ! libdir=$(pkg-config --variable=libdir Fcitx5Core) || [ -z "$libdir" ]; then
+      echo 'Set FCITX5_ADDON_DIR to the Fcitx5 add-on directory.' >&2
+      exit 1
+    fi
+    fcitx_addons="$libdir/fcitx5"
+  fi
+  case "$fcitx_addons" in
+    /*) ;;
+    *) echo 'FCITX5_ADDON_DIR must be an absolute path.' >&2; exit 1 ;;
+  esac
+  if [ ! -d "$fcitx_addons" ]; then
+    echo "Fcitx5 add-on directory does not exist: $fcitx_addons" >&2
+    exit 1
+  fi
+  sudo install -Dm755 bazel-bin/unix/fcitx5/fcitx5-mozc-ko.so "$fcitx_addons/fcitx5-mozc-ko.so"
+  sudo install -Dm644 unix/fcitx5/mozc-ko-addon.conf /usr/share/fcitx5/addon/mozc-ko.conf
+  sudo install -Dm644 unix/fcitx5/mozc-ko.conf /usr/share/fcitx5/inputmethod/mozc-ko.conf
+  sudo install -Dm755 bazel-bin/server/mozc_server /usr/local/lib/mozc-ko/mozc_server
+  sudo install -Dm644 ../LICENSE /usr/local/share/doc/mozc-ko/LICENSE
+  sudo install -Dm644 ../NOTICE /usr/local/share/doc/mozc-ko/NOTICE
+  sudo install -Dm644 hanja/context_NOTICE /usr/local/share/doc/mozc-ko/hanja-context-NOTICE
+  sudo install -Dm644 hangul/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/hangul-LICENSE.unicode
+  sudo install -Dm644 ko_morph/corpus/NOTICE /usr/local/share/doc/mozc-ko/ko-morph-NOTICE
+  sudo install -Dm644 ko_predict/corpus/cc0/authored/NOTICE /usr/local/share/doc/mozc-ko/ko-corpus-CC0-NOTICE
+  sudo install -Dm644 data/libhangul/NOTICE /usr/local/share/doc/mozc-ko/libhangul-NOTICE
+  sudo install -Dm644 ko_predict/data/NOTICE /usr/local/share/doc/mozc-ko/ko-predict-NOTICE
+  sudo install -Dm644 ko_typo/LICENSE /usr/local/share/doc/mozc-ko/ko-typo-LICENSE
+  sudo install -Dm644 ko_rewriter/data/LICENSE.unicode /usr/local/share/doc/mozc-ko/LICENSE.unicode
+  sudo install -Dm644 ko_spacing/NOTICE /usr/local/share/doc/mozc-ko/ko-spacing-NOTICE
+)
 ```
 
 動作確認中は端末で次のコマンドを起動したままにする。常用する場合はデスクトップの自動起動に追加するか、systemd のユーザーサービスを作る。
@@ -89,19 +114,37 @@ Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取
    Fcitx5 を再起動します。配布パッケージを使った場合は同じパッケージマネージャーで削除します。
 
 ```bash
-fcitx_addons="$(pkg-config --variable=libdir Fcitx5Core)" &&
-  test -n "$fcitx_addons" &&
-  sudo rm -f -- "$fcitx_addons/fcitx5/fcitx5-mozc-ko.so" \
-    /usr/share/fcitx5/addon/mozc-ko.conf \
-    /usr/share/fcitx5/inputmethod/mozc-ko.conf \
-    /usr/local/lib/mozc-ko/mozc_server
+(
+  set -e
+  fcitx_addons=${FCITX5_ADDON_DIR:-}
+  if [ -z "$fcitx_addons" ]; then
+    if ! libdir=$(pkg-config --variable=libdir Fcitx5Core) || [ -z "$libdir" ]; then
+      echo 'Set FCITX5_ADDON_DIR to the Fcitx5 add-on directory.' >&2
+      exit 1
+    fi
+    fcitx_addons="$libdir/fcitx5"
+  fi
+  case "$fcitx_addons" in
+    /*) ;;
+    *) echo 'FCITX5_ADDON_DIR must be an absolute path.' >&2; exit 1 ;;
+  esac
+  if [ ! -d "$fcitx_addons" ]; then
+    echo "Fcitx5 add-on directory does not exist: $fcitx_addons" >&2
+    exit 1
+  fi
 
-docdir=/usr/local/share/doc/mozc-ko
-sudo rm -f -- "$docdir"/{LICENSE,NOTICE,hanja-context-NOTICE,hangul-LICENSE.unicode,ko-morph-NOTICE,ko-corpus-CC0-NOTICE,libhangul-NOTICE,ko-predict-NOTICE,ko-typo-LICENSE,LICENSE.unicode,ko-spacing-NOTICE}
+    sudo rm -f -- "$fcitx_addons/fcitx5-mozc-ko.so" \
+      /usr/share/fcitx5/addon/mozc-ko.conf \
+      /usr/share/fcitx5/inputmethod/mozc-ko.conf \
+      /usr/local/lib/mozc-ko/mozc_server
+
+  docdir=/usr/local/share/doc/mozc-ko
+  sudo rm -f -- "$docdir"/{LICENSE,NOTICE,hanja-context-NOTICE,hangul-LICENSE.unicode,ko-morph-NOTICE,ko-corpus-CC0-NOTICE,libhangul-NOTICE,ko-predict-NOTICE,ko-typo-LICENSE,LICENSE.unicode,ko-spacing-NOTICE}
+)
 ```
 
 設定や漢字履歴も
 不要になった場合は、韓国語サーバーを止めた状態で使用中のプロファイルから
-`korean-fcitx5.textproto`、`hanja-history.db` とその `.generation` ファイルを
-削除します。同じプロファイルを他の Mozc 入力方式でも使用している場合は、
+`korean-fcitx5.textproto`、`hanja-history.db`、`hanja-history.db.generation`、
+保存に失敗したときに残ることがある `hanja-history.db.tmp` を削除します。同じプロファイルを他の Mozc 入力方式でも使用している場合は、
 プロファイル全体を削除せず、上記のファイルを指定してください。

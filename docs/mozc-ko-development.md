@@ -35,14 +35,15 @@ try {
     bazelisk "--bazelrc=$localRc" test --jobs=4 --config release_build --test_output=errors `
         //hangul/... //hanja/... //ko_morph/... //ko_predict/... //ko_spacing/... `
         //ko_typo/... //ko_rewriter:tests //config:config_handler_test `
-        //session:korean_session_test //win32/tip:korean_tsf_test
+        //session:korean_session_test //session:korean_suggestions_test `
+        //win32/tip:korean_tsf_test
     if ($LASTEXITCODE -ne 0) { throw "Tests failed ($LASTEXITCODE)" }
 } finally {
     bazelisk "--bazelrc=$localRc" shutdown
 }
 ```
 
-MSI는 `src/bazel-bin/win32/installer/mozc-ko.msi`에 생성됩니다. 테스트만 필요하면 `build` 줄과 해당 오류 검사를 생략합니다. 문서 내 다른 Windows Bazel 예제에도 같은 `--bazelrc`와 `--jobs=4`를 적용합니다. 프로젝트 브랜치를 origin에 푸시하고 리뷰를 요청합니다. master 병합은 리뷰 후 담당자가 진행합니다.
+MSI는 `src/bazel-bin/win32/installer/mozc-ko.msi`에 생성됩니다. 설치된 `mozc-ko\documents\unicode_notice.txt`에는 Unicode 17.0과 CLDR 48 데이터의 저작권·허가 전문이 들어 있습니다. 패키지 변경을 확인할 때는 [MSI 고지 검사](../tools/ko/test_msi_notice.ps1)에 `-MsiPath`, WiX 5 실행 파일의 `-WixPath`, D:의 작업 경로를 `-OutputRoot`로 전달합니다. 설치를 실행하지 않고 MSI에서 고지 파일을 추출해 `src/ko_rewriter/data/LICENSE.unicode`의 SHA-256과 비교합니다. 테스트만 필요하면 `build` 줄과 해당 오류 검사를 생략합니다. 문서 내 다른 Windows Bazel 예제에도 같은 `--bazelrc`와 `--jobs=4`를 적용합니다. 공용 Windows 빌드 머신에 `D:/bz/with-slot.ps1`이 있는 경우 각 Bazel 명령(종료 포함)을 `pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk ...` 형태로 실행합니다. 프로젝트 브랜치를 origin에 푸시하고 리뷰를 요청합니다. master 병합은 리뷰 후 담당자가 진행합니다.
 
 ## Linux Fcitx5
 
@@ -66,7 +67,7 @@ trap '"${ko_bazel[@]}" shutdown' EXIT
 
 ## 실제 앱에서 확인하기
 
-- **Windows** — 설치와 제거 후에 `Win+Space`에서 실제 프로필 이름을 확인합니다. 메모장, Chrome, Electron, Word 계열 편집기와 Terminal에서 한/영, 각 자판, Enter·Space 확정, 후보 창과 선택 범위 변환을 점검합니다. Windows 언어 목록이 다른 계정에서도 예상대로 유지되는지 확인합니다. [Windows 확인 절차](install-ko.md#手動確認)
+- **Windows** — 설치와 제거 후에 `Win+Space`에서 실제 프로필 이름을 확인합니다. 메모장, Chrome, Electron, Word 계열 편집기와 Terminal에서 한/영, 각 자판, Enter·Space 확정, 빈 입력란에서 첫 후보 창이 나타나는지, 후보 선택 직후 결과가 정확히 확정되는지, 한자 선택 범위 변환을 점검합니다. Windows 언어 목록이 다른 계정에서도 예상대로 유지되는지 확인합니다. [Windows 확인 절차](install-ko.md#手動確認)
 - **Linux** — GTK와 Qt, Wayland와 X11에서 Fcitx5의 서버 측 후보 창, 숫자 키 선택, 주변 텍스트 조회·삭제, 보호된 입력란을 점검합니다. [Fcitx5 프런트엔드별 확인 절차](install-fcitx5-ko.md#フロントエンドごとの確認点)
 - **데이터 변경** — 생성기와 해당 C++ 모듈의 테스트를 함께 실행합니다. 자판 또는 프런트엔드 동작을 바꾼다면 관련 조합·세션 테스트와 실제 앱에서의 재현 절차도 갱신합니다.
 
@@ -84,20 +85,25 @@ trap '"${ko_bazel[@]}" shutdown' EXIT
 
 외부 텍스트를 추가할 때는 원본 버전, 허용 범위, 변환 내용 및 귀속을 함께 기록합니다. 빌드에 들어가는 결과물과 별도로 원문이나 참조 구현의 이용 조건을 확인합니다. 배포 파일에는 필요한 고지 전문을 포함합니다. [NOTICE](../NOTICE)
 
-## master에 아직 병합되지 않은 변경
+## 기준 브랜치와 후속 변경
 
-기준은 `origin/master`의 `9bd1c6a82`입니다. 아래 항목은 해당 원격 브랜치의 코드 또는 검증 자료에 들어 있습니다.
+문서 기준은 `integration-vm3`의 `ce0619d55`입니다. 이 기준에는 Windows의 `KoreanLayout` 값 통합, 단어 전체의 한자 변환과 캐럿 양쪽 탐색, 캐럿 위치 대기 중 후보 표시와 TIP 예측 번들 검사, Enter 확정·전달 수정이 들어 있습니다. `KoreanEnterPassThrough`는 기본 `0`이며, `1`이면 한글 조합을 확정한 뒤 수정 키 없는 Enter를 앱에도 전달합니다.
+
+예측 말뭉치 2차와 두벌식 오타 평가 개선은 `master`의 `f0349ab85`까지 병합되었습니다. 새 예측 번들은 두 판의 검토된 CC0 말뭉치를 사용합니다. 오타 교정은 기본으로 꺼져 있으며 켜면 두벌식 교정의 후보 순위에 개선된 키 비용을 사용합니다.
+
+아래는 문서 기준과 위 master 스냅샷에 아직 포함되지 않은 구현 및 검토 스냅샷입니다.
 
 | 브랜치 | 검토 중인 변경 |
 | --- | --- |
-| `REO2248/integration-vm3` (`ce0619d55`) | 계정의 `KoreanLayout` 값을 UI와 레지스트리에서 함께 사용(`fix-vm2-layout`), 한자 전체 단어 및 호스트 재변환 수정(`fix-vm2-hanja`), TSF 캐럿 범위 확인 전 후보 배치와 TIP 예측 번들 패키지 검사(`fix-vm2-suggest`), Enter 확정·전달 수정과 `KoreanEnterPassThrough` DWORD(`fix-vm2-enter`). DWORD는 기본 `0`, `1`이면 일반 조합을 확정한 뒤 수정 키 없는 Enter를 앱에도 전달. |
-| `REO2248/reconv` (`53f962e54`) / `review-reconv` (`6d35517cc`) | 앱에서 요청한 TSF 재변환, 선택 범위 전체의 입력 스코프 검사와 후속 검토. |
+| `REO2248/reconv` (`312562dfe`) / `review-reconv` (`3bbd12c06`) | 앱에서 요청한 TSF 재변환, 선택 범위 전체의 입력 스코프 검사와 후속 검토. |
 | `REO2248/linux-settings` (`ff2b5d06c`) | Fcitx5 설정 창, `conf/mozc-ko.conf`, 옛한글 두 자판, 시크릿 모드·기록 정책·기록 삭제, 설정 반영 오류 표시. |
-| `REO2248/a11y` (`4a4310c55`) / `review-a11y` (`5f784f8a7`) | Windows 후보 UI Automation, 사전 검색 레이블, 새로 그리기 측정과 접근성 검토. |
+| `REO2248/a11y` (`cf575f783`) / `review-a11y` (`6d5fd213b`) | Windows 후보 UI Automation, 사전 검색 레이블, 후보 창을 닫을 때 진행 중인 한자 변환 취소와 접근성 검토. |
 | `REO2248/hanja-context` (`c944bec1c`) / `review-hanja-context` (`eb68dd5db`) | 형태 분석과 의미 빈도를 더한 동음어 순위, 인접 단서 및 문서 분리 평가. |
-| `REO2248/typoeval` (`ec16d11e5`) / `review-typoeval` (`c65d7705e`) | 타자 오류 평가, 두벌식 비용 동점 순위, 검토 기록. |
-| `REO2248/corpus2` (`8791a2096`) | 대화와 연락 글의 말뭉치 확대, 예측 번들 재학습. |
-| `REO2248/perf` (`e0047a2ba`) | 한자 로딩 지연, 예측 모델 바이트 공유, TSF 및 렌더러의 시간·메모리 계측. |
+| `REO2248/perf` (`a60333d17`) | 한자 로딩 지연, 예측 모델 바이트 공유, TSF 및 렌더러의 시간·메모리 계측과 최초 후보 창 계측. |
+| `REO2248/custom-layout` (`94702d10d`) / `shin-moa` (`3a30e72dd`) | 사용자 정의 자판 및 신세벌식·공세벌식 자판 추가. |
+| `REO2248/respace` (`5b11790be`) | Windows에서 이미 확정된 한글 띄어쓰기 재변환. |
+| `REO2248/linux-pkg` (`9aa9549e2`) / `review-linux-settings` (`c6aa23633`) | Linux 배포 패키지와 Fcitx5 설정 검토. |
+| `REO2248/property-tests` (`44dbda07f`) / `review-corpus2` (`69a02635d`) | 고정 시드의 속성 테스트 및 2차 예측 말뭉치 검토. |
 | `REO2248/vm-test-report` (`893b04d93`) / `vm-test-report-2` (`033b71460`) | Windows VM 1·2차 결과와 증거. 해당 시점의 빌드에 대한 기록입니다. |
 
 ## 구현을 대조한 자료
