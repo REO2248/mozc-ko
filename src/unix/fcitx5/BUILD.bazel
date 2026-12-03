@@ -50,6 +50,7 @@ cc_binary(
         ":endpoint",
         ":korean_ipc_cc_proto",
         "//hangul:keycode",
+        "//hangul:user_layouts",
         "@fcitx5_core",
         "@icu_linux",
     ],

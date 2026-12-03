@@ -134,6 +134,16 @@ TEST(JamoTest, ParseJamoSpec) {
   EXPECT_FALSE(ParseJamoSpec("Ca").ok());
 }
 
+TEST(JamoTest, ExplicitSharedConjoiningForms) {
+  auto jamo = ParseJamoSpec("CU+111A/U+11B6");
+  ASSERT_TRUE(jamo.ok());
+  EXPECT_TRUE(jamo->either);
+  EXPECT_EQ(jamo->initial, 0x111A);
+  EXPECT_EQ(jamo->final, 0x11B6);
+  EXPECT_FALSE(ParseJamoSpec("CU+111A/U+1100").ok());
+  EXPECT_FALSE(ParseJamoSpec("CU+111A/").ok());
+}
+
 TEST(JamoTest, Utf8) {
   const std::u32string all = U"aé가\U0001F600";
   const std::string utf8 = ToUtf8(all);

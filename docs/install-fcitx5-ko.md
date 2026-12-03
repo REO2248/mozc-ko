@@ -55,6 +55,8 @@ Fcitx fork のエンジンとファクトリに LGPL 表記があるため、こ
 
 設定ファイルは `${XDG_CONFIG_HOME:-$HOME/.config}/mozc/korean-fcitx5.textproto`。既存の `$HOME/.mozc` ディレクトリがある場合はそちらを使う。別のプロファイルを使う場合は、プロファイル用ディレクトリの絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。形式は [`KoreanConfig`](../src/protocol/config.proto) の protobuf テキスト形式。サンプルの値に変えたい項目だけ記載し、保存後に別の入力メソッドへ切り替えてから **Mozc Korean** に戻す。
 
+ユーザー配列は Mozc Korean の Fcitx5 設定で選べる。[ユーザー配列の作成とインポート（韓国語）](custom-layouts-ko.md)
+
 ```textproto
 layout: SEBEOLSIK_390
 right_alt_toggles: false

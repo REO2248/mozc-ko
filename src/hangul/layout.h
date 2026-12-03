@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
@@ -112,6 +113,10 @@ absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadBuiltinLayout(
 // Parses one file (without its `base` chain); used by the test runner.
 absl::StatusOr<Keymap> ParseKeymap(std::string_view text);
 absl::StatusOr<Automaton> ParseAutomaton(std::string_view text);
+
+// Validates the automaton and all inherited rules independently of a keymap.
+absl::Status ValidateAutomaton(std::string_view text,
+                               const DataResolver& resolver);
 
 }  // namespace mozc::hangul
 

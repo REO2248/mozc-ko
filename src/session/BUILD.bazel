@@ -105,6 +105,7 @@ mozc_cc_library(
         "//hangul:jamo",
         "//hangul:keycode",
         "//hangul:layout",
+        "//hangul:user_layouts",
         "//hanja:dictionary",
         "//hanja:history",
         "//ko_morph:segmenter",

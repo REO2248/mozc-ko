@@ -14,6 +14,8 @@
 #include <string_view>
 #include <thread>
 
+#include "fcitx-config/configuration.h"
+#include "fcitx-config/rawconfig.h"
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
@@ -419,6 +421,49 @@ void Run(fcitx::Instance& instance, bool& draw) {
   ic->reset();
   SetSettings("completion: false\n");
   std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
+
+  const char* config_home = std::getenv("XDG_CONFIG_HOME");
+  Require(config_home, "missing isolated Fcitx config home");
+  const auto layouts =
+      std::filesystem::path(config_home) / "mozc-ko" / "layouts";
+  std::filesystem::create_directories(layouts);
+  {
+    std::ofstream keymap(layouts / "keymap_demo.textproto");
+    keymap << R"pb(id: "demo"
+                   name: "새 자판"
+                   automaton: "demo"
+                   key { key: "KeyR" jamo: "Lㄴ" }
+                   key { key: "KeyK" jamo: "Vㅏ" })pb";
+    std::ofstream automaton(layouts / "automaton_demo.textproto");
+    automaton << R"pb(id: "demo" base: "sebeolsik")pb";
+    std::ofstream invalid(layouts / "keymap_bad.textproto");
+    invalid << "invalid layout";
+    Require(keymap.good() && automaton.good() && invalid.good(),
+            "could not write test layouts");
+  }
+  auto* addon = instance.addonManager().addon("mozc-ko", true);
+  Require(addon && addon->getConfig(), "missing Mozc Korean Fcitx config");
+  fcitx::RawConfig description;
+  addon->getConfig()->dumpDescription(description);
+  const auto* choice = description.valueByPath("AddonConfig/Layout/Enum/1");
+  const auto* tooltip = description.valueByPath("AddonConfig/Layout/Tooltip");
+  Require(choice && *choice == "demo" && tooltip &&
+              tooltip->find("keymap_bad.textproto") != std::string::npos,
+          "Fcitx config did not list the validated layout and the parse error");
+  fcitx::RawConfig edited;
+  edited.setValueByPath("Layout", "demo");
+  addon->setConfig(edited);
+  ic->reset();
+  Require(
+      send(FcitxKey_r, KEY_R) && send(FcitxKey_k, KEY_K) && preedit() == "나",
+      "Fcitx layout selection did not reach the server");
+  ic->reset();
+  std::filesystem::remove(layouts / "automaton_demo.textproto");
+  ga();
+  ic->reset();
+  edited.setValueByPath("Layout", "@settings");
+  addon->setConfig(edited);
+  std::cout << "PASS user layout list, selection, and missing-file fallback\n";
 
   SetSettings("completion: false\nno_space_mode: true\n");
   ic->reset();

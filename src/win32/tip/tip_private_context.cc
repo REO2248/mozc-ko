@@ -231,6 +231,7 @@ bool TipPrivateContext::RefreshKoreanConfig(
       old->right_ctrl_converts() != settings.right_ctrl_converts() ||
       old->no_space_keys() != settings.no_space_keys() ||
       old->no_space_toggle() != settings.no_space_toggle() ||
+      old->custom_layout_id() != settings.custom_layout_id() ||
       old->engine_options().SerializeAsString() !=
           settings.engine_options().SerializeAsString();
   if (!old || old->no_space_mode() != settings.no_space_mode()) {
@@ -286,7 +287,8 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
     return;
   }
   if (context.session.HasSuggestions()) context.CancelSuggestions();
-  context.session.SetInputMethod(layout, settings.engine_options());
+  context.session.SetInputMethod(layout, settings.engine_options(),
+                                 settings.custom_layout_id());
   state_->applied_korean_layout_ = layout;
   state_->no_space_keys_ = settings.no_space_keys();
   state_->no_space_toggle_ = settings.no_space_toggle();

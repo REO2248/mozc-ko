@@ -11,6 +11,7 @@
 #include "hangul/engine.h"
 #include "hangul/keycode.h"
 #include "hangul/layout.h"
+#include "hangul/user_layouts.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
@@ -53,8 +54,13 @@ KoreanSession::KoreanSession(KoreanLayout layout)
     : layout_(LoadLayout(layout)), engine_(layout_) {}
 
 void KoreanSession::SetInputMethod(KoreanLayout layout,
-                                   const hangul::Options& options) {
-  auto compiled = LoadLayout(layout);
+                                   const hangul::Options& options,
+                                   std::string_view custom_layout_id) {
+  if (custom_layout_id_ != custom_layout_id) {
+    custom_layout_id_ = custom_layout_id;
+    custom_layout_ = hangul::FindUserLayout(custom_layout_id);
+  }
+  auto compiled = custom_layout_ ? custom_layout_ : LoadLayout(layout);
   if (compiled != layout_) {
     layout_ = std::move(compiled);
     engine_ = hangul::Engine(layout_);

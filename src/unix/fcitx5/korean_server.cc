@@ -64,6 +64,10 @@ KoreanLayout ToLayout(config::KoreanConfig::Layout layout) {
       return KoreanLayout::kSebeolsik390;
     case config::KoreanConfig::SEBEOLSIK_FINAL:
       return KoreanLayout::kSebeolsikFinal;
+    case config::KoreanConfig::DUBEOLSIK_OLD:
+      return KoreanLayout::kDubeolsikOld;
+    case config::KoreanConfig::SEBEOLSIK_OLD:
+      return KoreanLayout::kSebeolsikOld;
     default:
       return KoreanLayout::kDubeolsik;
   }
@@ -121,7 +125,8 @@ struct Context {
         session(ToLayout(settings.layout())),
         active(active) {
     session.SetInputMethod(ToLayout(settings.layout()),
-                           settings.engine_options());
+                           settings.engine_options(),
+                           settings.custom_layout_id());
     // Fcitx5 has no no-space segment editing or caret handoff.
     session.SetNoSpaceMode(false);
     session.SetNoSpaceToggleEnabled(false);
@@ -171,6 +176,9 @@ class KoreanServer {
     uint64_t id = request.session_id();
     if (!id && request.operation() == Request::KEY && request.has_key()) {
       if (auto settings = LoadSettings()) {
+        if (!request.custom_layout_id().empty()) {
+          settings->set_custom_layout_id(request.custom_layout_id());
+        }
         if (settings->clear_history_token() != history_token_) {
           KoreanSuggestionModel::ClearHistory();
           history_token_ = settings->clear_history_token();

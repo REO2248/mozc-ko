@@ -152,6 +152,19 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
+    name = "user_layouts",
+    srcs = ["user_layouts.cc"],
+    hdrs = ["user_layouts.h"],
+    deps = [
+        ":jamo",
+        ":layout",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_library(
     name = "engine",
     srcs = ["engine.cc"],
     hdrs = ["engine.h"],
@@ -211,6 +224,20 @@ mozc_cc_test(
         "//testing:gunit_main",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "user_layouts_test",
+    size = "small",
+    srcs = ["user_layouts_test.cc"],
+    deps = [
+        ":engine",
+        ":keycode",
+        ":user_layouts",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "//testing:mozctest",
     ],
 )
 

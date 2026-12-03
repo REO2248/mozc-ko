@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStringList>
 #include <QVBoxLayout>
 #include <array>
 #include <cstddef>
@@ -19,6 +20,7 @@
 
 #include "config/korean_config.h"
 #include "hangul/layout.pb.h"
+#include "hangul/user_layouts.h"
 #include "protocol/config.pb.h"
 
 namespace mozc::gui {
@@ -116,6 +118,24 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   layout_ = AddChoice(keyboard_form, tr("H&angul layout"),
                       {tr("두벌식"), tr("세벌식 390"), tr("세벌식 최종"),
                        tr("두벌식 옛한글"), tr("세벌식 최종 옛한글")});
+  const auto catalog =
+      hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
+  for (const auto& layout : catalog.layouts) {
+    const auto id = QString::fromStdString(layout->id);
+    layout_->addItem(
+        tr("%1 (%2)").arg(QString::fromStdString(layout->name), id), id);
+  }
+  if (!catalog.errors.empty()) {
+    QStringList errors;
+    for (const auto& error : catalog.errors) {
+      errors.append(QString::fromStdString(error));
+    }
+    auto* diagnostics = new QLabel(errors.join(u'\n'));
+    diagnostics->setTextFormat(Qt::PlainText);
+    diagnostics->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    diagnostics->setWordWrap(true);
+    keyboard_form->addRow(diagnostics);
+  }
   setFocusProxy(layout_);
   auto* keys = new QLabel(
       tr("한/영 switches Korean/English. 한자 opens Hanja conversion."));
@@ -234,6 +254,15 @@ void KoreanSettingsPage::Load(
     const KoreanConfig& settings,
     config::Config::HistoryLearningLevel history_policy, bool incognito) {
   layout_->setCurrentIndex(settings.layout());
+  if (!settings.custom_layout_id().empty()) {
+    const auto id = QString::fromStdString(settings.custom_layout_id());
+    int index = layout_->findData(id);
+    if (index < 0) {
+      layout_->addItem(tr("Unavailable custom layout (%1)").arg(id), id);
+      index = layout_->count() - 1;
+    }
+    layout_->setCurrentIndex(index);
+  }
   const auto& options = settings.engine_options();
   order_->setCurrentIndex(options.order());
   isolated_jamo_->setCurrentIndex(options.isolated_jamo());
@@ -256,7 +285,14 @@ void KoreanSettingsPage::Load(
 void KoreanSettingsPage::Save(const config::Config& initial,
                               config::Config* config) const {
   KoreanConfig edited;
-  edited.set_layout(static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  const auto id = layout_->currentData().toString();
+  if (id.isEmpty()) {
+    edited.set_layout(
+        static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  } else {
+    edited.set_layout(initial.korean_config().layout());
+    edited.set_custom_layout_id(id.toStdString());
+  }
   edited.set_no_space_mode(no_space_mode_->isChecked());
   edited.set_no_space_keys(
       static_cast<KoreanConfig::NoSpaceKeys>(no_space_keys_->currentIndex()));

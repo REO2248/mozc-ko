@@ -10,6 +10,9 @@
 #include <string_view>
 #include <utility>
 
+#include "fcitx-config/configuration.h"
+#include "fcitx-config/iniparser.h"
+#include "fcitx-config/option.h"
 #include "fcitx-utils/capabilityflags.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
@@ -25,6 +28,7 @@
 #include "fcitx/surroundingtext.h"
 #include "fcitx/text.h"
 #include "fcitx/userinterfacemanager.h"
+#include "hangul/user_layouts.h"
 #include "unix/fcitx5/document.h"
 #include "unix/fcitx5/key_event.h"
 #include "unix/fcitx5/korean_ipc.h"
@@ -34,6 +38,48 @@ namespace mozc::fcitx5ko {
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
+
+constexpr char kConfigPath[] = "conf/mozc-ko.conf";
+constexpr char kUseSettingsFile[] = "@settings";
+
+struct LayoutChoices : fcitx::EnumAnnotation {
+  std::string selected;
+
+  void dumpDescription(fcitx::RawConfig& config) const {
+    fcitx::EnumAnnotation::dumpDescription(config);
+    const auto catalog =
+        hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
+    config.setValueByPath("Enum/0", kUseSettingsFile);
+    config.setValueByPath("EnumI18n/0", "Use settings file");
+    int index = 1;
+    bool available = selected == kUseSettingsFile;
+    for (const auto& layout : catalog.layouts) {
+      const std::string row = std::to_string(index++);
+      config.setValueByPath("Enum/" + row, layout->id);
+      config.setValueByPath("EnumI18n/" + row,
+                            layout->name + " (" + layout->id + ")");
+      available |= selected == layout->id;
+    }
+    if (!available) {
+      const std::string row = std::to_string(index);
+      config.setValueByPath("Enum/" + row, selected);
+      config.setValueByPath("EnumI18n/" + row, "Unavailable: " + selected);
+    }
+    if (!catalog.errors.empty()) {
+      std::string diagnostics;
+      for (const std::string& error : catalog.errors) {
+        if (!diagnostics.empty()) diagnostics += '\n';
+        diagnostics += error;
+      }
+      config.setValueByPath("Tooltip", diagnostics);
+    }
+  }
+};
+
+FCITX_CONFIGURATION(
+    AddonConfig,
+    fcitx::OptionWithAnnotation<std::string, LayoutChoices> layout{
+        this, "Layout", "Custom Hangul layout", kUseSettingsFile};);
 
 class PresentedCandidateList final : public fcitx::CommonCandidateList {
  public:
@@ -115,6 +161,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
  public:
   explicit Addon(fcitx::Instance& instance)
       : instance_(instance), endpoint_(Endpoint::ForProfile()) {
+    reloadConfig();
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
     capability_watch_ = instance_.watchEvent(
         fcitx::EventType::InputContextCapabilityAboutToChange,
@@ -143,6 +190,19 @@ class Addon final : public fcitx::InputMethodEngineV2 {
           }
         });
   }
+
+  const fcitx::Configuration* getConfig() const override {
+    config_.layout.annotation().selected = *config_.layout;
+    return &config_;
+  }
+
+  void setConfig(const fcitx::RawConfig& config) override {
+    AddonConfig edited = config_;
+    edited.load(config, true);
+    if (fcitx::safeSaveAsIni(edited, kConfigPath)) config_ = edited;
+  }
+
+  void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
 
   void keyEvent(const fcitx::InputMethodEntry&,
                 fcitx::KeyEvent& event) override {
@@ -383,6 +443,9 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
     request.set_active(state.active);
+    if (!state.id && *config_.layout != kUseSettingsFile) {
+      request.set_custom_layout_id(*config_.layout);
+    }
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
@@ -537,6 +600,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
   fcitx::Instance& instance_;
   const std::optional<Endpoint> endpoint_;
+  AddonConfig config_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
       capability_watch_, document_watch_;
   fcitx::FactoryFor<State> factory_{
