@@ -478,16 +478,19 @@ TEST(KoreanNoSpaceTest, AutoCommitsBoundedStablePrefixes) {
   EXPECT_FALSE(session.IsComposing());
 }
 
-TEST(KoreanNoSpaceTest, LoneJamoDoesNotCountAsThe64thSyllable) {
+TEST(KoreanNoSpaceTest, KeepsLongInputEditableUntilSyllableLimit) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.SetNoSpaceMode(true);
+  constexpr size_t kLimit = KoreanSession::kMaxNoSpaceSyllables;
   std::string keys;
-  for (int i = 0; i < 62; ++i) keys += "rk";
-  TypeLetters(session, keys + "rks");
-  const auto jamo = TypeLetters(session, "e");
+  for (size_t i = 0; i < kLimit - 2; ++i) keys += "rk";
+  std::string committed;
+  TypeLetters(session, keys + "rks", &committed);
+  const auto jamo = TypeLetters(session, "e", &committed);
+  EXPECT_TRUE(committed.empty());
+  EXPECT_EQ(session.RawNoSpacePreedit().size(), kLimit * 3);
   EXPECT_TRUE(jamo.preedit.ends_with("간ㄷ") ||
               jamo.preedit.ends_with("간 ㄷ"));
-  std::string committed;
   TypeLetters(session, "k", &committed);
   EXPECT_FALSE(committed.empty());
 }
@@ -525,27 +528,30 @@ TEST(KoreanNoSpaceTest, RolloverPreservesEveryPreviouslyStableDecision) {
       "lr"
       "vhwkdgkrhekTksrjtqnxjvytlfmfekfdkwnjdlfdpsmsrkddmltlfcjdthrkdPwjdehldjdl"
       "Tdmamfhwnsql";
+  constexpr size_t kPadding = KoreanSession::kMaxNoSpaceSyllables - 64;
+  constexpr size_t kStableGaps = kPadding + 58;
+  for (size_t i = 0; i < kPadding; ++i) TypeLetters(session, "rk");
   const auto before = TypeLetters(session, kKeys.substr(0, kKeys.size() - 1));
-  const std::string frozen = Decisions(before.preedit, 58);
-  ASSERT_EQ(frozen.substr(49, 2), "10");  // 강의 실청소가
+  const std::string frozen = Decisions(before.preedit, kStableGaps);
+  ASSERT_EQ(frozen.substr(kPadding + 49, 2), "10");  // 강의 실청소가
   std::string committed;
   const auto after = TypeLetters(session, "l", &committed);
   ASSERT_FALSE(committed.empty());
-  EXPECT_EQ(Decisions(committed + after.preedit, 58), frozen);
+  EXPECT_EQ(Decisions(committed + after.preedit, kStableGaps), frozen);
   const auto escaped = session.SendKey(
       {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kCancel},
       true);
   EXPECT_EQ(escaped.preedit, session.RawNoSpacePreedit());
   EXPECT_EQ(session.SendKey({Kind::kEnter}, true).commit, escaped.preedit);
-  EXPECT_EQ(Decisions(committed + escaped.preedit, 58),
-            Decisions(committed, 58));
+  EXPECT_EQ(Decisions(committed + escaped.preedit, kStableGaps),
+            Decisions(committed, kStableGaps));
 }
 
 TEST(KoreanNoSpaceTest, PinnedJoinsSurviveMultipleCutsWithoutAddedSpaces) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.SetNoSpaceMode(true);
   std::string keys, raw;
-  for (int i = 0; i < 63; ++i) {
+  for (size_t i = 1; i < KoreanSession::kMaxNoSpaceSyllables; ++i) {
     keys += "rk";
     raw += "가";
   }
@@ -574,8 +580,8 @@ TEST(KoreanNoSpaceTest, PinnedJoinsSurviveMultipleCutsWithoutAddedSpaces) {
     }
   }
   EXPECT_EQ(committed, raw.substr(0, 48 * 3));
-  std::string expected;
-  for (int i = 0; i < 88; ++i) expected += "가";
+  std::string expected = raw;
+  for (int i = 0; i < 25; ++i) expected += "가";
   EXPECT_EQ(committed + session.SendKey({Kind::kEnter}, true).commit, expected);
 }
 
@@ -583,7 +589,7 @@ TEST(KoreanNoSpaceTest, RolloverCommitsThePinnedSeparatorExactlyOnce) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.SetNoSpaceMode(true);
   std::string keys, raw;
-  for (int i = 0; i < 63; ++i) {
+  for (size_t i = 1; i < KoreanSession::kMaxNoSpaceSyllables; ++i) {
     keys += "rk";
     raw += "가";
   }
@@ -595,7 +601,7 @@ TEST(KoreanNoSpaceTest, RolloverCommitsThePinnedSeparatorExactlyOnce) {
   for (int i = 1; i < output.segmented_preedit->segment_size(); ++i) {
     session.SendKey(EditSpacing(SpacingEdit::kJoin), true);
   }
-  for (int i = 0; i < 31; ++i) {
+  for (size_t i = 33; i < KoreanSession::kMaxNoSpaceSyllables; ++i) {
     session.SendKey(EditSpacing(SpacingEdit::kCaretLeft), true);
   }
   EXPECT_EQ(session.SendKey(EditSpacing(SpacingEdit::kSplit), true).preedit,

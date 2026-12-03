@@ -910,8 +910,11 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void TypeToNoSpaceRollover() {
     service_.private_context.ApplyKoreanInputSettings();
     State().session.SetNoSpaceMode(true);
-    for (int i = 0; i < 12; ++i) Type("dhsmfgkrrydp");
-    Type("dhsmfgkrr");  // 63 complete syllables plus the onset of 교.
+    static_assert(KoreanSession::kMaxNoSpaceSyllables % 5 == 3);
+    for (size_t i = 0; i < KoreanSession::kMaxNoSpaceSyllables / 5; ++i) {
+      Type("dhsmfgkrrydp");
+    }
+    Type("dhsmfg");  // Two more syllables and the onset of 하.
   }
 
   const Clock::time_point fixture_started_ = Clock::now();
@@ -933,7 +936,7 @@ TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
   std::vector<double> latency_ms;
   std::wstring expected;
   bool committed_prefix = false;
-  for (int i = 0; i < 25; ++i) {
+  for (int i = 0; i < 40; ++i) {
     for (const char c : std::string_view("dhsmfgkrrydp")) {  // 오늘학교에
       const auto start = Clock::now();
       Key(static_cast<UINT>(c - 'a' + 'A'), /*scan=*/0, /*pump=*/false);
@@ -1059,7 +1062,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
                               .scan_code = static_cast<uint8_t>(
                                   ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC))};
   };
-  const auto rollover = expected.SendKey(letter('Y'), true);
+  const auto rollover = expected.SendKey(letter('K'), true);
   ASSERT_FALSE(rollover.commit.empty());
   ASSERT_NE(rollover.preedit.find(' '), std::string::npos);
   const auto before = store_->text;
@@ -1067,7 +1070,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
   store_->deny_sync = true;
   store_->hold_async = true;
   store_->deny_composition = true;
-  Key('Y', /*scan=*/0, /*pump=*/false);
+  Key('K', /*scan=*/0, /*pump=*/false);
   ASSERT_TRUE(WaitForPendingLock());
   EXPECT_EQ(store_->text, before);
   FinishQueuedKeys();
@@ -1101,7 +1104,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
 TEST_F(KoreanTsfTest, EscapeThenEnterCommitsTheRetainedRawTailOnce) {
   TypeToNoSpaceRollover();
   store_->deny_composition = true;
-  Key('Y');
+  Key('K');
   ASSERT_TRUE(State().deferred_no_space);
   const auto confirmed = store_->text;
   const auto tail = State().session.RawNoSpacePreedit();
