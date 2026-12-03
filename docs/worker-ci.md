@@ -31,6 +31,7 @@ bash tools/ko/ci_build.sh --branch REO2248/gitea-ci --workflow native --output .
 | `--status` | 実行の状態と URL を表示して終了する。 |
 | `--rerun` | 完了した実行を同じ SHA で再実行し、ウォームキャッシュでの時間を測る。 |
 | `--workflow both\|native\|xwin` | 対象のワークフローを選ぶ。既定は両方。 |
+| `--input KEY=VALUE` | `workflow_dispatch` の入力。`--push` または `--dispatch` と組み合わせる。 |
 | `--timeout MIN` | 待機時間 (分)。既定は 90 分。 |
 | `--output DIR` | 成果物の保存先。既定は `.git/gitea-ci/<sha>/<run-id>-<attempt>/`。 |
 
@@ -54,20 +55,39 @@ MSI の比較とログの内容は [Gitea CI の設定](../.gitea/ci/README.md) 
 
 実測値。キュー待ちは含まず、ジョブの開始から完了まで。
 
-| ワークフロー | コールド (キャッシュなし) | ウォーム (`--rerun`) |
+| ワークフロー | コールド (キャッシュなし) | ウォーム (キャッシュ復元) |
 | --- | --- | --- |
-| linux-native | 37:27 (run 68505) | 後述 |
+| linux-native | 26:42 (run 68646) | 2:55 (run 68692) |
 | linux-xwin | 後述 | 後述 |
 
-コールドの内訳は、ネイティブが依存パッケージの導入 1:37、Bazel の
-ビルドとテスト 34:56、`.deb` 作成と headless テスト 0:22。Windows は
-依存パッケージの導入 9:44、xwin splat 2:00、クロスビルドが続く。
+コールドの内訳は、ネイティブが依存パッケージの導入 1:29、Bazel の
+ビルドとテスト 24:23、`.deb` 作成と headless テスト 0:15。ウォームでは
+依存パッケージの導入 1:29 のあと、Bazel が前回のディスクキャッシュを
+復元してテストを再実行せずに 0:49 で終わる。マシンの負荷により
+コールドの時間は変動する (以前の計測は 37:27)。
 2 回目以降はキャッシュを復元するため、依存パッケージの導入と
 キャッシュの展開だけが残る。
 
 ランナーは 1 ジョブずつ実行する。他のワーカーが CI を使っている間は
 `queued` のまま数十分から数時間待つことがある。`--status` で状態と
 ジョブの URL を確認し、待つ間はローカルの Bazel を起動しない。
+
+## 本番予算のヘッドレス試験
+
+通常の push では headless テストを 1 回、緩和した時間予算で実行する。
+ランナー上で本番の応答予算を繰り返し測るには、`workflow_dispatch` の
+`headless_repeat` を 2 以上にして実行する。2 回以上のときは
+`MOZC_KO_TEST_RELAXED_TIMING=0` で同じテストを繰り返し、失敗した回数を
+`headless production-timing runs: N, failures: M` としてログと
+ジョブサマリーに残す。
+
+```powershell
+pwsh -NoProfile -File tools/ko/ci_build.ps1 --workflow native --dispatch `
+  --input headless_repeat=30 --timeout 60
+```
+
+時間切れで止まった回は failure として数える。失敗した実行のログは
+`linux-native-test-logs` の `headless.log` にまとまる。
 
 ## キャッシュと再実行
 

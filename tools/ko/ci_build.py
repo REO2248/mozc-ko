@@ -66,9 +66,12 @@ class Gitea:
         with self.request(path) as response:
             return json.load(response)
 
-    def dispatch(self, workflow, ref):
+    def dispatch(self, workflow, ref, inputs=None):
+        body = {"ref": ref}
+        if inputs:
+            body["inputs"] = inputs
         with self.request(f"/workflows/{workflow}/dispatches",
-                          method="POST", body={"ref": ref}):
+                          method="POST", body=body):
             pass
 
     def find_runs(self, branch, sha, workflows):
@@ -117,7 +120,7 @@ def describe(run):
 
 
 def wait_for_runs(client, branch, sha, workflows, deadline, status_only, previous_attempts,
-                  min_ids=None, start_missing=False):
+                  min_ids=None, start_missing=False, inputs=None):
     min_ids = min_ids or {}
     shown = {}
     started = False
@@ -132,7 +135,7 @@ def wait_for_runs(client, branch, sha, workflows, deadline, status_only, previou
         if start_missing and not started and time.monotonic() >= start_after:
             for flow in workflows:
                 if flow not in runs:
-                    client.dispatch(flow, branch)
+                    client.dispatch(flow, branch, inputs=inputs)
                     print(f"Started {flow} on {branch}", flush=True)
             started = True
         for flow in workflows:
@@ -161,6 +164,8 @@ def main():
     parser.add_argument("--push", action="store_true", help="Push the current branch to origin before waiting")
     parser.add_argument("--dispatch", action="store_true",
                         help="Start workflow_dispatch runs for workflows without a live run")
+    parser.add_argument("--input", action="append", default=[], metavar="KEY=VALUE",
+                        help="workflow_dispatch input for --dispatch or --push")
     args = parser.parse_args()
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -170,6 +175,14 @@ def main():
         parser.error("--status cannot be combined with --push or --dispatch")
     if args.rerun and (args.push or args.dispatch):
         parser.error("--rerun cannot be combined with --push or --dispatch")
+    if args.input and not (args.push or args.dispatch):
+        parser.error("--input requires --push or --dispatch")
+    inputs = {}
+    for entry in args.input:
+        key, separator, value = entry.partition("=")
+        if not separator or not key:
+            parser.error(f"--input expects KEY=VALUE, got {entry!r}")
+        inputs[key] = value
 
     current = git("branch", "--show-current")
     branch = args.branch or current
@@ -201,7 +214,7 @@ def main():
                 continue
             if run:
                 min_ids[flow] = run["id"]
-            client.dispatch(flow, branch)
+            client.dispatch(flow, branch, inputs=inputs)
             print(f"Started {flow} on {branch}", flush=True)
     if args.rerun:
         runs = client.find_runs(branch, sha, names)
@@ -212,7 +225,7 @@ def main():
             with client.request(f"/runs/{run['id']}/rerun", method="POST"):
                 print(f"Requested rerun: {run['html_url']}", flush=True)
     runs = wait_for_runs(client, branch, sha, names, deadline, args.status, attempts,
-                         min_ids=min_ids, start_missing=args.push)
+                         min_ids=min_ids, start_missing=args.push, inputs=inputs)
     if args.status:
         return 0
     for run in runs.values():

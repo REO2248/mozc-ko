@@ -37,8 +37,12 @@ def main(logs, cache):
     lines.append(f"- Bazel test targets completed: {sum(counts.values())} ({details or 'no results'})")
     headless = logs / "headless.log"
     if headless.exists():
-        checks = sum(line.startswith("PASS ") for line in headless.read_text().splitlines())
+        text = headless.read_text()
+        checks = sum(line.startswith("PASS ") for line in text.splitlines())
         lines.append(f"- Fcitx5 headless checks passed: {checks}")
+        for line in text.splitlines():
+            if line.startswith("headless production-timing runs:"):
+                lines.append(f"- Fcitx5 {line.removeprefix('headless ')}")
     lines += ["", "## Bazel cache"]
     lines += [f"- {cap_cache(cache / name, limit)}" for name, limit in (("disk", 4), ("repository", 2))]
     summary = "\n".join(lines) + "\n"
