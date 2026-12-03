@@ -75,6 +75,14 @@ each sentence, plus top-3 and first-key span outcomes. Run the following
 commands from `src` to reproduce the grouped report. A wrong promotion
 is any change of the top candidate to an incorrect spelling.
 
+After removing every source document that feeds the morphology model, no
+remaining sentence matches a known surface cue. On this document-disjoint set
+the combined ranking never changes the frequency top-1: both return 311/323
+(96.3%), with a paired document bootstrap difference of +0.00 pp
+(95% [0.00, 0.00] pp). Context therefore does not beat frequency alone here.
+The adjacent and inflected cue paths are covered by the
+`//session:korean_session_test` regression tests, not by this set.
+
 ```sh
 bazelisk test --config release_build //session:korean_session_test
 bazelisk test --config release_build //session:hanja_eval_provenance_test
