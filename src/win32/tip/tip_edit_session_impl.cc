@@ -1928,7 +1928,19 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             return Result::kRetry;
           }
         } else if (direct) {
-          if (FAILED(deferred->Clone(&range))) return Result::kRetry;
+          if (text.empty()) {
+            range = deferred;
+          } else {
+            // SetText on an empty range outside a composition can be
+            // rejected. Use the verified selection to insert confirmed text.
+            const auto insert = ComQuery<ITfInsertAtSelection>(context);
+            if (!insert ||
+                FAILED(insert->InsertTextAtSelection(
+                    cookie, 0, text.data(), text.size(), &range))) {
+              return Result::kRetry;
+            }
+            *eaten = TRUE;
+          }
         } else {
           // The old composition committed successfully. An application can deny
           // a new composition, so retain the new syllable at the saved
@@ -1940,11 +1952,11 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         }
 
         std::wstring displayed;
-        const bool unchanged = (direct && text.empty()) ||
-                               (state->composition &&
-                                SUCCEEDED(TipRangeUtil::GetText(
-                                    range.get(), cookie, &displayed)) &&
-                                displayed == text);
+        const bool unchanged =
+            direct || (state->composition &&
+                       SUCCEEDED(TipRangeUtil::GetText(range.get(), cookie,
+                                                       &displayed)) &&
+                       displayed == text);
         if (!is_current()) {
           return Result::kInvalidated;
         }
@@ -2133,16 +2145,17 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
     state->editing = true;
     const auto clear_editing = wil::scope_exit([&] { state->editing = false; });
     const auto saved = state->deferred_no_space;
-    wil::com_ptr_nothrow<ITfRange> selection, insertion;
+    wil::com_ptr_nothrow<ITfRange> selection;
     TfActiveSelEnd end = TF_AE_NONE;
     if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
                                                     &end)) &&
         SameRange(selection.get(), saved.get(), cookie) &&
-        AllowsNoSpaceAt(saved.get(), cookie) &&
-        SUCCEEDED(saved->Clone(&insertion))) {
+        AllowsNoSpaceAt(saved.get(), cookie)) {
+      auto insert = ComQuery<ITfInsertAtSelection>(context);
+      if (!insert) return E_FAIL;
       const std::wstring text = Utf8ToWide(state->session.RawNoSpacePreedit());
-      const HRESULT written =
-          insertion->SetText(cookie, 0, text.data(), text.size());
+      const HRESULT written = insert->InsertTextAtSelection(
+          cookie, TF_IAS_NOQUERY, text.data(), text.size(), nullptr);
       if (FAILED(written) && written != TF_E_DISCONNECTED) return written;
     }
     state->deferred_no_space.reset();
