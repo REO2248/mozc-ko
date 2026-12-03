@@ -36,6 +36,12 @@ filegroup(
 )
 
 cc_library(
+    name = "pos_tags",
+    hdrs = ["pos.def"],
+    visibility = ["//dictionary:__pkg__"],
+)
+
+cc_library(
     name = "segmenter",
     visibility = ["//session:__pkg__"],
     srcs = ["segmenter.cc"],

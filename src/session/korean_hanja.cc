@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@
 #include "ko_morph/segmenter.h"
 #include "session/korean_hanja_rank.h"
 #include "session/korean_session.h"
+#include "session/korean_user_dictionary.h"
 
 namespace mozc {
 namespace {
@@ -110,9 +112,13 @@ std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
 void PromotePreferred(const hanja::History& history, std::string_view reading,
                       std::vector<Candidate>& rows) {
   const auto preferred = history.Preferred(reading);
-  const auto it = std::ranges::find(rows, preferred, &Candidate::text);
+  const auto start =
+      std::ranges::find(rows, false, &Candidate::from_user_dictionary);
+  const auto it = std::find_if(start, rows.end(), [&](const Candidate& row) {
+    return row.text == preferred;
+  });
   if (it != rows.end()) {
-    std::rotate(rows.begin(), it, it + 1);
+    std::rotate(start, it, it + 1);
   }
 }
 
@@ -198,16 +204,28 @@ std::string_view KoreanSession::OriginalSyllable() const {
 
 std::vector<Candidate> KoreanSession::LookupHanja(
     std::string_view reading) const {
+  const auto system = conversion_->dictionary
+                          ? conversion_->dictionary->LookupExact(reading)
+                          : std::vector<hanja::Candidate>();
+  auto personal = user_dictionary_
+                      ? user_dictionary_->Lookup(
+                            KoreanUserDictionary::Match::kExact, reading,
+                            std::numeric_limits<size_t>::max())
+                      : std::vector<KoreanUserDictionary::Candidate>();
   std::vector<Candidate> rows;
-  if (conversion_->dictionary) {
-    std::unordered_set<std::string_view> seen;
-    for (const auto& item : conversion_->dictionary->LookupExact(reading)) {
-      // libhangul stores separate senses (and sometimes duplicates) for
-      // the same spelling. Retain the first dictionary entry for each row.
-      if (seen.insert(item.text).second) {
-        rows.push_back({std::string(item.text),
-                        CandidateAnnotation(*conversion_->dictionary, item)});
-      }
+  rows.reserve(personal.size() + system.size());
+  std::unordered_set<std::string_view> seen;
+  for (auto& item : personal) {
+    rows.push_back(
+        {std::move(item.text), std::move(item.comment), false, true});
+    seen.insert(rows.back().text);
+  }
+  for (const auto& item : system) {
+    // Prefer the registered comment when both dictionaries give the same
+    // spelling. The bundled data can also repeat the spelling for each sense.
+    if (seen.insert(item.text).second) {
+      rows.push_back({std::string(item.text),
+                      CandidateAnnotation(*conversion_->dictionary, item)});
     }
   }
   return rows;
@@ -293,7 +311,8 @@ bool KoreanSession::ShowHanjaWord() {
       std::ranges::find(conversion.ambiguous_syllables, 0) !=
           conversion.ambiguous_syllables.end() &&
       (reading.size() == kSyllableBytes || IsHanjaNumeral(rows.front().text))) {
-    rows.insert(rows.begin(), {conversion.original, {}});
+    rows.insert(std::ranges::find(rows, false, &Candidate::from_user_dictionary),
+                {conversion.original, {}});
   }
   conversion_->focused = 0;
   conversion_->rows =
@@ -356,7 +375,9 @@ bool KoreanSession::AdvanceHanja() {
       if (std::ranges::find(conversion.ambiguous_syllables,
                             conversion.offset) !=
           conversion.ambiguous_syllables.end()) {
-        std::rotate(rows.begin(), rows.end() - 1, rows.end());
+        std::rotate(std::ranges::find(rows, false,
+                                      &Candidate::from_user_dictionary),
+                    rows.end() - 1, rows.end());
       }
       conversion.rows =
           std::make_shared<const std::vector<Candidate>>(std::move(rows));
@@ -373,7 +394,7 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   auto& conversion = *conversion_;
   const Candidate& row = (*conversion.rows)[index];
   const auto reading = candidate_reading();
-  if (conversion.learn &&
+  if (conversion.learn && !row.from_user_dictionary &&
       row.text != (conversion.per_character ? OriginalSyllable()
                                             : conversion.original)) {
     conversion.choices.push_back({std::string(reading), row.text});

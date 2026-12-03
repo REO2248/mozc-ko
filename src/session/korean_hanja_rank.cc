@@ -114,10 +114,12 @@ bool RankHanjaByContext(std::string_view reading,
   const auto& model = HanjaContextModel();
   const auto found = model.find(reading);
   if (found == model.end()) return false;
+  const auto start =
+      std::ranges::find(rows, false, &KoreanSuggestion::from_user_dictionary);
   auto best = rows.end();
   int best_score = 0;
   bool tied = false;
-  for (auto row = rows.begin(); row != rows.end(); ++row) {
+  for (auto row = start; row != rows.end(); ++row) {
     const int score = std::ranges::count_if(words, [&](const auto& word) {
       return std::ranges::any_of(found->second, [&](const Cue& cue) {
         return cue.spelling == row->text && MatchesCue(word, cue.word);
@@ -131,7 +133,7 @@ bool RankHanjaByContext(std::string_view reading,
       tied = true;
     }
   }
-  if (best_score > 0 && !tied) std::rotate(rows.begin(), best, best + 1);
+  if (best_score > 0 && !tied) std::rotate(start, best, best + 1);
   return best_score > 0;
 }
 

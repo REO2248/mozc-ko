@@ -43,6 +43,9 @@
 namespace mozc {
 namespace gui {
 
+QString DictionaryImportFormatName(user_dictionary::IMEType format);
+QString DictionaryImportEncodingName(user_dictionary::EncodingType encoding);
+
 class ImportDialog : public QDialog, private Ui::ImportDialog {
   Q_OBJECT
 

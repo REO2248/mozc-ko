@@ -35,6 +35,9 @@
 #include <vector>
 
 #include "absl/log/log.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -42,10 +45,15 @@
 #include "absl/time/time.h"
 #include "base/number_util.h"
 #include "base/version.h"
+#include "base/vlog.h"
 #include "ipc/ipc.h"
 #include "protocol/commands.pb.h"
 #include "protocol/renderer_command.pb.h"
 #include "testing/gunit.h"
+
+#ifdef _WIN32
+#include "renderer/win32/win32_server.h"
+#endif
 
 namespace mozc {
 namespace renderer {
@@ -66,6 +74,7 @@ struct IPCClientParams {
   bool connected = false;
   uint32_t server_protocol_version = IPC_PROTOCOL_VERSION;
   std::string server_product_version = Version::GetMozcVersion();
+  std::string last_request;
 };
 
 class TestIPCClient : public IPCClientInterface {
@@ -88,6 +97,7 @@ class TestIPCClient : public IPCClientInterface {
   bool Call(absl::string_view request, std::string* response,
             absl::Duration timeout) override {
     ++params_.counter;
+    params_.last_request = request;
     return true;
   }
 
@@ -308,6 +318,60 @@ TEST_F(RendererClientTest, LaunchTest) {
     EXPECT_TRUE(client->ExecCommand(command));
     EXPECT_FALSE(launcher_.is_start_renderer_called());
   }
+}
+
+TEST_F(RendererClientTest, VerboseRendererLogsContainOnlyMetadata) {
+#if defined(ABSL_MIN_LOG_LEVEL) && ABSL_MIN_LOG_LEVEL > 0
+  GTEST_SKIP() << "Build with INFO logging enabled to exercise this test.";
+#endif
+  class Sink : public absl::LogSink {
+   public:
+    void Send(const absl::LogEntry& entry) override {
+      output += entry.text_message();
+    }
+    std::string output;
+  } sink;
+  auto client = NewClient();
+  launcher_.set_can_connect(true);
+  client_params_.connected = true;
+  commands::RendererCommand command;
+  command.set_type(commands::RendererCommand::UPDATE);
+  command.set_visible(true);
+  auto* window = command.mutable_output()->mutable_candidate_window();
+  window->set_size(1);
+  window->set_position(0);
+  window->mutable_footer()->set_label("PRIVATE_READING");
+  auto* row = window->add_candidate();
+  row->set_index(0);
+  row->set_value("PRIVATE_SURFACE");
+  row->mutable_annotation()->set_description("PRIVATE_COMMENT");
+
+  const int verbosity = internal::GetVLogLevel();
+  internal::SetConfigVLogLevel(2);
+  absl::AddLogSink(&sink);
+  const bool sent = client->ExecCommand(command);
+#ifdef _WIN32
+  win32::Win32Server server(nullptr);
+  commands::RendererCommand received_command;
+  const bool parsed =
+      received_command.ParseFromString(client_params_.last_request);
+  // Keep the candidate payload and bypass window creation.
+  received_command.set_type(commands::RendererCommand::NOOP);
+  const bool received = server.ExecCommand(received_command);
+#endif
+  absl::RemoveLogSink(&sink);
+  internal::SetConfigVLogLevel(verbosity);
+
+  EXPECT_TRUE(sent);
+  EXPECT_NE(sink.output.find("Sending renderer command type="),
+            std::string::npos);
+#ifdef _WIN32
+  EXPECT_TRUE(parsed);
+  EXPECT_TRUE(received);
+  EXPECT_NE(sink.output.find("Received renderer command type="),
+            std::string::npos);
+#endif
+  EXPECT_EQ(sink.output.find("PRIVATE_"), std::string::npos);
 }
 
 TEST_F(RendererClientTest, ConnectionTest) {

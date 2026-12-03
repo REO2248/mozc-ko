@@ -94,14 +94,18 @@ mozc_cc_test(
         ":renderer_client",
         "//base:number_util",
         "//base:version",
+        "//base:vlog",
         "//ipc",
         "//protocol:commands_cc_proto",
         "//protocol:renderer_cc_proto",
         "//testing:gunit_main",
         "@com_google_absl//absl/log",
+        "@com_google_absl//absl/log:log_entry",
+        "@com_google_absl//absl/log:log_sink",
+        "@com_google_absl//absl/log:log_sink_registry",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/time",
-    ],
+    ] + mozc_select(windows = ["//renderer/win32:win32_server"]),
 )
 
 mozc_cc_library(

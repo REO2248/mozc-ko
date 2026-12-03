@@ -75,6 +75,12 @@ namespace mozc {
 
 class ProcessMutex;
 
+enum class UserDictionaryTextFormat { kTsv, kKoreanTwoColumn, kNalgaeset };
+
+inline constexpr size_t kMaxNalgaesetCompactCandidates = 4096;
+inline constexpr size_t kMaxDictionaryTextBytes = 8 << 20;
+inline constexpr size_t kMaxDictionaryLineBytes = 32 << 10;
+
 class UserDictionaryStorage {
  public:
   using UserDictionary = user_dictionary::UserDictionary;
@@ -113,10 +119,15 @@ class UserDictionaryStorage {
 
   // Returns the default user dictionary filename.
   static std::string GetDefaultUserDictionaryFileName();
+  static constexpr size_t kMaxSaveBytes = 256 << 20;
+  static absl::Status CheckSaveLimits(
+      const user_dictionary::UserDictionaryStorage& proto,
+      size_t max_bytes = kMaxSaveBytes);
 
-  // Export a dictionary to a file in TSV format.
-  absl::Status ExportDictionary(uint64_t dictionary_id,
-                                absl::string_view filename) const;
+  // Export a dictionary in UTF-8 TSV or one of the Korean UTF-16 formats.
+  absl::Status ExportDictionary(
+      uint64_t dictionary_id, absl::string_view filename,
+      UserDictionaryTextFormat format = UserDictionaryTextFormat::kTsv) const;
 
   // Returns true if the given storage hits the limit for the number of
   // dictionaries.
@@ -179,11 +190,12 @@ class UserDictionaryStorage {
   absl::Status IsValidDictionaryName(absl::string_view name) const;
 
   // Load the data from filename actually.
-  absl::Status LoadInternal();
+  absl::Status LoadInternal(user_dictionary::UserDictionaryStorage& loaded);
 
   user_dictionary::UserDictionaryStorage proto_;
   const std::string filename_;
   std::unique_ptr<ProcessMutex> process_mutex_;
+  bool load_failed_ = false;
 };
 
 }  // namespace mozc

@@ -19,10 +19,13 @@
 
 namespace mozc {
 
+class KoreanUserDictionary;
+
 struct KoreanSuggestion {
   std::string text;
   std::string annotation;
   bool completion = false;
+  bool from_user_dictionary = false;
 };
 
 struct KoreanSuggestionOptions {
@@ -41,6 +44,7 @@ struct KoreanSuggestionOptions {
   std::chrono::microseconds budget{1500};
   std::chrono::steady_clock::time_point (*now)() =
       std::chrono::steady_clock::now;
+  std::shared_ptr<KoreanUserDictionary> user_dictionary;
 };
 
 class KoreanSuggestionModel {

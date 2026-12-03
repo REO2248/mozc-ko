@@ -148,7 +148,6 @@ mozc_cc_qt_library(
         ":uic_import_dialog",
     ],
     deps = [
-        "//base:file_stream",
         "//base:file_util",
         "//base:port",
         "//base:process",
@@ -166,7 +165,6 @@ mozc_cc_qt_library(
         "//dictionary:user_dictionary",
         "//dictionary:user_dictionary_util",
         "//dictionary:user_pos",
-        "//gui/base:encoding_util",
         "//gui/base:gui_base",
         "//gui/base:msime_user_dictionary_importer",
         "//gui/base:singleton_window_helper",
@@ -195,7 +193,7 @@ mozc_cc_qt_library(
         "//base:init_mozc",
         "//gui/base:gui_base",
         "@com_google_absl//absl/flags:flag",
-    ],
+    ] + mozc_select(windows = ["//base/win32:winmain"]),
 )
 
 mozc_cc_qt_binary(

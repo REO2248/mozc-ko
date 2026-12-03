@@ -18,8 +18,8 @@ void PrepareHanjaContextModel();
 std::vector<std::string> HanjaContextWords(std::string_view left,
                                            std::string_view right);
 
-// Promote a uniquely supported spelling. Ties and absent cues leave the
-// incoming order (including any history preference) intact.
+// Promote a uniquely supported system spelling behind user dictionary rows.
+// Ties and absent cues leave the incoming order intact.
 // Returns whether any candidate matched a cue.
 bool RankHanjaByContext(std::string_view reading,
                         const std::vector<std::string>& words,

@@ -47,6 +47,7 @@
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "session/korean_session.h"
+#include "session/korean_user_dictionary.h"
 #include "win32/base/config_snapshot.h"
 #include "win32/base/deleter.h"
 #include "win32/base/input_state.h"
@@ -96,6 +97,7 @@ KoreanSuggestionOptions ReadKoreanSuggestions(
       .keyboard = ::GetKeyboardType(0) == 0x7
                       ? ko_typo::KeyboardGeometry::kJis
                       : ko_typo::KeyboardGeometry::kAnsi,
+      .user_dictionary = KoreanUserDictionary::ForCurrentProfile(),
   };
   std::array<wchar_t, 1024> joins{};
   DWORD size = sizeof(joins) - sizeof(wchar_t);

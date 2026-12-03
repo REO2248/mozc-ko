@@ -36,13 +36,32 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 #include "absl/strings/string_view.h"
 #include "protocol/user_dictionary_storage.pb.h"
 
 namespace mozc {
 namespace user_dictionary {
+
+// Bound an exact Hanja candidate list, including entries across dictionaries.
+inline constexpr size_t kMaxKoreanEntriesPerReading = 1024;
+
+std::span<const std::string_view> KoreanPosTags();
+bool IsKoreanPos(std::string_view tag);
+
+// Compose modern Hangul syllables. A reading can contain single ASCII spaces
+// between syllables to register a phrase for next-word suggestions.
+std::string NormalizeKoreanReading(std::string_view reading);
+
+// Update the editable columns of an existing row, retaining metadata such as
+// locale and unknown proto fields. An empty korean_pos selects japanese_pos.
+void ApplyEntryEdit(UserDictionary::Entry& entry, std::string reading,
+                    std::string value, std::string comment,
+                    std::string_view korean_pos,
+                    UserDictionary::PosType japanese_pos);
 
 // Extended error code stored in absl::Status. We use the absl's canonical
 // error code (absl::StatusCode) for general resource management. Extended

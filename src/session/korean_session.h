@@ -257,10 +257,13 @@ class KoreanSession {
   hangul::Engine engine_;
   std::optional<Conversion> conversion_;
   std::shared_ptr<const KoreanSuggestionModel> model_;
+  std::shared_ptr<KoreanUserDictionary> user_dictionary_;
   std::optional<Suggestions> suggestions_;
   std::string word_prefix_;
   std::string previous_word_;
   std::string accepted_word_;
+  bool accepted_user_word_ = false;
+  bool previous_user_word_ = false;
   std::vector<hangul::KeyStroke> strokes_;
   bool truncated_word_ = false;
   bool truncated_strokes_ = false;

@@ -200,7 +200,8 @@ bool RendererServer::ExecCommandInternal(
     return false;
   }
 
-  MOZC_VLOG(2) << command;
+  MOZC_VLOG(2) << "Received renderer command type=" << command.type()
+               << " visible=" << command.visible();
 
   // Check process info if update mode
   if (command.type() == commands::RendererCommand::UPDATE) {

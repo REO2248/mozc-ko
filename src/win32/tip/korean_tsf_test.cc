@@ -855,7 +855,9 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
-  void ShiftKey(UINT vk, UINT scan) { Key(vk, scan, true, true); }
+  void ShiftKey(UINT vk, UINT scan) {
+    Key(vk, scan, /*pump=*/true, /*shift=*/true);
+  }
   std::pair<bool, bool> Shortcut(UINT vk, std::initializer_list<UINT> mods,
                                  bool repeat = false) {
     std::array<BYTE, 256> actual{};

@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <ios>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/log/check.h"
@@ -73,6 +74,208 @@ TEST_F(UserDictionaryStorageTest, FileTest) {
   const UserDictionaryStorage storage(GetUserDictionaryFile());
   EXPECT_EQ(GetUserDictionaryFile(), storage.filename());
   EXPECT_NOT_OK(storage.Exists());
+}
+
+TEST_F(UserDictionaryStorageTest, KoreanEntriesPersistAndRoundTripInTsv) {
+  UserDictionaryStorage writer(GetUserDictionaryFile());
+  ASSERT_TRUE(writer.Lock());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, writer.CreateDictionary("내 사전"));
+  user_dictionary::StringTextLineIterator input(
+      "학교\t學校𠮷\tNNP\t설명\n"
+      "인사\tHello there!\tIC\t");
+  ASSERT_OK(user_dictionary::ImportFromTextLineIterator(
+      user_dictionary::KOREAN_TSV, &input, writer.GetUserDictionary(id)));
+  ASSERT_OK(writer.Save());
+
+  UserDictionaryStorage reader(GetUserDictionaryFile());
+  ASSERT_OK(reader.Load());
+  ASSERT_NE(reader.GetUserDictionary(id), nullptr);
+  EXPECT_EQ(reader.GetUserDictionary(id)->SerializeAsString(),
+            writer.GetUserDictionary(id)->SerializeAsString());
+
+  const std::string path = GetUserDictionaryFile() + ".tsv";
+  ASSERT_OK(reader.ExportDictionary(id, path));
+  ASSERT_OK_AND_ASSIGN(const std::string tsv, FileUtil::GetContents(path));
+  user_dictionary::StringTextLineIterator output(tsv);
+  UserDictionary imported;
+  ASSERT_OK(user_dictionary::ImportFromTextLineIterator(
+      user_dictionary::IME_AUTO_DETECT, &output, &imported));
+  ASSERT_EQ(imported.entries_size(), 2);
+  EXPECT_EQ(imported.entries(0).SerializeAsString(),
+            reader.GetUserDictionary(id)->entries(0).SerializeAsString());
+  EXPECT_EQ(imported.entries(1).SerializeAsString(),
+            reader.GetUserDictionary(id)->entries(1).SerializeAsString());
+}
+
+TEST_F(UserDictionaryStorageTest, RejectedSaveLeavesMixedDictionaryIntact) {
+  UserDictionaryStorage storage(GetUserDictionaryFile());
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, storage.CreateDictionary("Mixed"));
+  auto* dictionary = storage.GetUserDictionary(id);
+  auto* japanese = dictionary->add_entries();
+  japanese->set_key("とうきょう");
+  japanese->set_value("東京");
+  japanese->set_pos(UserDictionary::PLACE_NAME);
+  japanese->set_locale("ja");
+  auto* korean = dictionary->add_entries();
+  korean->set_key("학교");
+  korean->set_value("學校");
+  korean->set_korean_pos("NNG");
+  ASSERT_OK(storage.Save());
+
+  const auto& proto = storage.GetProto();
+  EXPECT_TRUE(absl::IsResourceExhausted(
+      UserDictionaryStorage::CheckSaveLimits(proto, proto.ByteSizeLong() - 1)));
+  EXPECT_OK(
+      UserDictionaryStorage::CheckSaveLimits(proto, proto.ByteSizeLong()));
+  korean->set_value("잘못\xc2\x85된");
+  EXPECT_TRUE(absl::IsInvalidArgument(storage.Save()));
+  korean->set_value("學校");
+  while (storage.GetProto().dictionaries_size() <=
+         UserDictionaryStorage::max_dictionary_size()) {
+    storage.GetProto().add_dictionaries();
+  }
+  EXPECT_TRUE(absl::IsResourceExhausted(storage.Save()));
+
+  UserDictionaryStorage loaded(GetUserDictionaryFile());
+  ASSERT_OK(loaded.Load());
+  ASSERT_EQ(loaded.GetUserDictionary(id)->entries_size(), 2);
+  EXPECT_EQ(loaded.GetUserDictionary(id)->entries(0).locale(), "ja");
+  EXPECT_EQ(loaded.GetUserDictionary(id)->entries(1).value(), "學校");
+  EXPECT_FALSE(FileUtil::FileExists(GetUserDictionaryFile() + ".tmp").ok());
+}
+
+TEST_F(UserDictionaryStorageTest, FailedLoadCannotReplaceCorruptFile) {
+  const auto path = GetUserDictionaryFile();
+  UserDictionaryStorage storage(path);
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const auto id, storage.CreateDictionary("Original"));
+  ASSERT_OK(storage.Save());
+  ASSERT_OK_AND_ASSIGN(std::string bytes, FileUtil::GetContents(path));
+  bytes += "\x12\x04\xff";
+  ASSERT_OK(FileUtil::SetContents(path, bytes));
+  EXPECT_TRUE(absl::IsDataLoss(storage.Load()));
+  EXPECT_NE(storage.GetUserDictionary(id), nullptr);
+  EXPECT_TRUE(absl::IsFailedPrecondition(storage.Save()));
+  ASSERT_OK_AND_ASSIGN(const auto persisted, FileUtil::GetContents(path));
+  EXPECT_EQ(bytes, persisted);
+}
+
+TEST_F(UserDictionaryStorageTest, KoreanUnicodeTextExports) {
+  UserDictionaryStorage storage(GetUserDictionaryFile());
+  ASSERT_OK_AND_ASSIGN(const uint64_t id, storage.CreateDictionary("소장"));
+  auto* dictionary = storage.GetUserDictionary(id);
+  auto* entry = dictionary->add_entries();
+  entry->set_key("학교");
+  entry->set_value("學校𠮷");
+  entry->set_korean_pos("NNG");
+  entry->set_comment("뜻");
+  const std::string path = GetUserDictionaryFile() + ".txt";
+  const auto expect_bytes = [&](std::u16string_view expected) {
+    std::string bytes;
+    for (const char16_t c : expected) {
+      bytes.push_back(static_cast<char>(c & 0xff));
+      bytes.push_back(static_cast<char>(c >> 8));
+    }
+    ASSERT_OK_AND_ASSIGN(const std::string actual, FileUtil::GetContents(path));
+    EXPECT_EQ(actual, bytes);
+  };
+  ASSERT_OK(storage.ExportDictionary(
+      id, path, UserDictionaryTextFormat::kKoreanTwoColumn));
+  expect_bytes(u"\ufeff학교\t學校𠮷\r\n");
+
+  user_dictionary::StringTextLineIterator ms("학교\t學校𠮷\r\n");
+  UserDictionary imported_ms;
+  ASSERT_OK(user_dictionary::ImportFromTextLineIterator(
+      user_dictionary::KOREAN_TWO_COLUMN, &ms, &imported_ms));
+  ASSERT_EQ(imported_ms.entries_size(), 1);
+  EXPECT_EQ(imported_ms.entries(0).key(), entry->key());
+  EXPECT_EQ(imported_ms.entries(0).value(), entry->value());
+  EXPECT_TRUE(imported_ms.entries(0).comment().empty());
+
+  ASSERT_OK(
+      storage.ExportDictionary(id, path, UserDictionaryTextFormat::kNalgaeset));
+  expect_bytes(u"\ufeff학교\r\n\t學校𠮷\t뜻\r\n");
+  user_dictionary::StringTextLineIterator nalgaeset("학교\r\n\t學校𠮷\t뜻\r\n");
+  UserDictionary imported_nalgaeset;
+  ASSERT_OK(user_dictionary::ImportFromTextLineIterator(
+      user_dictionary::NALGAESET, &nalgaeset, &imported_nalgaeset));
+  ASSERT_EQ(imported_nalgaeset.entries_size(), 1);
+  EXPECT_EQ(imported_nalgaeset.entries(0).SerializeAsString(),
+            entry->SerializeAsString());
+
+  entry->set_value("공백 포함");
+  EXPECT_FALSE(
+      storage.ExportDictionary(id, path, UserDictionaryTextFormat::kNalgaeset)
+          .ok());
+  expect_bytes(u"\ufeff학교\r\n\t學校𠮷\t뜻\r\n");
+
+  entry->set_value("韓");
+  entry->clear_comment();
+  for (size_t i = 0; i < user_dictionary::kMaxKoreanEntriesPerReading; ++i) {
+    *dictionary->add_entries() = *entry;
+  }
+  EXPECT_TRUE(absl::IsResourceExhausted(storage.ExportDictionary(
+      id, path, UserDictionaryTextFormat::kNalgaeset)));
+  expect_bytes(u"\ufeff학교\r\n\t學校𠮷\t뜻\r\n");
+}
+
+TEST_F(UserDictionaryStorageTest, LargeTsvRoundTripAndExportByteLimit) {
+  UserDictionaryStorage storage(GetUserDictionaryFile());
+  ASSERT_OK_AND_ASSIGN(const auto id, storage.CreateDictionary("Large"));
+  auto* dictionary = storage.GetUserDictionary(id);
+  constexpr int kRows = 50001;
+  for (int i = 0; i < kRows; ++i) {
+    auto* entry = dictionary->add_entries();
+    entry->set_key(absl::StrCat("よみ", i));
+    entry->set_value(absl::StrCat("語", i));
+    entry->set_pos(UserDictionary::NOUN);
+  }
+  const auto path = GetUserDictionaryFile() + ".tsv";
+  ASSERT_OK(storage.ExportDictionary(id, path));
+  ASSERT_OK_AND_ASSIGN(const auto decoded,
+                       user_dictionary::ReadDictionaryTextFile(
+                           path, user_dictionary::IME_AUTO_DETECT,
+                           user_dictionary::ENCODING_AUTO_DETECT));
+  user_dictionary::StringTextLineIterator lines(decoded.text);
+  UserDictionary imported;
+  ASSERT_OK(user_dictionary::ImportFromTextLineIterator(
+      user_dictionary::IME_AUTO_DETECT, &lines, &imported));
+  ASSERT_EQ(imported.entries_size(), kRows);
+  EXPECT_EQ(imported.entries(kRows - 1).value(), "語50000");
+
+  const std::string comment(256, 'x');
+  for (auto& entry : *dictionary->mutable_entries()) {
+    entry.set_comment(comment);
+  }
+  EXPECT_TRUE(absl::IsResourceExhausted(storage.ExportDictionary(id, path)));
+  ASSERT_OK_AND_ASSIGN(const auto original, FileUtil::GetContents(path));
+  EXPECT_EQ(original, decoded.text);
+}
+
+TEST_F(UserDictionaryStorageTest, KoreanReadingLimitAppliesAcrossDictionaries) {
+  UserDictionaryStorage storage(GetUserDictionaryFile());
+  ASSERT_TRUE(storage.Lock());
+  ASSERT_OK_AND_ASSIGN(const auto id, storage.CreateDictionary("First"));
+  auto* first = storage.GetUserDictionary(id);
+  for (size_t i = 0; i < user_dictionary::kMaxKoreanEntriesPerReading; ++i) {
+    auto* entry = first->add_entries();
+    entry->set_key("학교");
+    entry->set_value(absl::StrCat("후보", i));
+    entry->set_korean_pos("NNG");
+  }
+  ASSERT_OK(storage.Save());
+  ASSERT_OK_AND_ASSIGN(const auto other_id, storage.CreateDictionary("Second"));
+  auto* extra = storage.GetUserDictionary(other_id)->add_entries();
+  extra->set_key("학교");
+  extra->set_value("새 후보");
+  extra->set_korean_pos("NNG");
+  EXPECT_TRUE(absl::IsResourceExhausted(storage.Save()));
+  UserDictionaryStorage loaded(GetUserDictionaryFile());
+  ASSERT_OK(loaded.Load());
+  EXPECT_EQ(loaded.dictionaries_size(), 1);
+  EXPECT_EQ(loaded.dictionaries(0).entries_size(),
+            user_dictionary::kMaxKoreanEntriesPerReading);
 }
 
 TEST_F(UserDictionaryStorageTest, LockTest) {
