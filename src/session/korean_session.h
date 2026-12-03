@@ -126,7 +126,7 @@ class KoreanSession {
 
   static constexpr size_t kHanjaPageSize = 9;
   static constexpr size_t kMaxHanjaReading = 32;
-  static constexpr size_t kMaxNoSpaceSyllables = 64;
+  static constexpr size_t kMaxNoSpaceSyllables = 128;
 
   explicit KoreanSession(KoreanLayout layout);
   // Hosts can prewarm the immutable conversion models during activation.
