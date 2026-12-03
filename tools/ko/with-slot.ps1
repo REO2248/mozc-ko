@@ -38,6 +38,10 @@ foreach ($argument in $commandArgs) {
         if (Test-Path -LiteralPath $sharedLocation) {
             $storagePaths += (Get-Content -LiteralPath $sharedLocation -Raw).Trim()
             $hasOutputOverride = $true
+        } else {
+            # The setup default moved from C: to D: on 2026-12-04.
+            $storagePaths += 'D:/bz/mk'
+            $hasOutputOverride = $true
         }
     }
 }

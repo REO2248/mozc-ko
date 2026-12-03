@@ -189,3 +189,41 @@ output base の論理サイズを再走査したところ、以前の 8.16 GB �
 ドライブに置いているので、圧迫が続く場合は
 `%LOCALAPPDATA%\mozc-ko\cache-v2.location` を削除して空きの多いドライブで
 セットアップし直すか、上限を 8/10 GiB に下げる。空きが戻れば待機中のビルドは再開する。
+
+## 2026-12-04 D: への移設
+
+C: の空きが 3.7 GiB まで下がり、20 GiB の床で新規ビルドが待機していたため、
+共有 Bazel ストレージを `C:/bz/mk` から `D:/bz/mk` へ移した（D: は約 93.8 GiB 空き）。
+
+| 対象 | 移設量 |
+| --- | ---: |
+| CAS (`cas`) | 54,051 ファイル / **1.82 GiB** |
+| repository cache (`repository`) | 38,162 ファイル / **0.80 GiB** |
+| 展開済み repository (`out/cache`) | 18,339 ファイル / **0.43 GiB** |
+| bazel-remote バイナリ | 24,318,062 bytes |
+
+- bazel-remote を停止してから CAS と repository を D: へ移し、同じ 11 GiB / 12 GiB の
+  上限で再起動した。`/status` は 54,051 ファイル、CurrSize 2.14 GiB。
+- 旧 output base の external ジャンクションを壊さないよう、`C:/bz/mk/repository` と
+  `C:/bz/mk/out/cache` は D: へのジャンクションにした（旧 base から実ファイルを解決できることを確認）。
+- `C:/bz/mk/out` の output base のうち、15 分以上更新のない 8 個（7.63 GiB）を削除し、
+  直近の 1 個 (`euy3p2fu`) は残した。C: の空きは 3.7 → **14.8 GiB** になり、
+  その後他の消費が解放されて 30.8 GiB まで戻った。
+- `remote.bazelrc` は `--output_user_root=D:/bz/mk/out` と
+  `--repository_cache=D:/bz/mk/repository` を指す。`cache-v2.location` も `D:/bz/mk`。
+  `setup_bazel_cache.ps1` は新規セットアップで D: を優先する。
+
+移設後の確認として、`f0349ab85` の worktree で韓国語テスト 7 本を新しい出力ルートで実行した。
+
+```powershell
+pwsh -NoProfile D:/bz/with-slot.ps1 bazelisk `
+  "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" `
+  "--output_user_root=D:/bz/mk/out" `
+  test //hangul:all //hanja:dictionary_test //ko_predict:predictor_test `
+  --config=release_build --build_tests_only --nocache_test_results
+```
+
+**21.076 秒**、1,354 processes（remote cache hit **769**、internal 578、local 7）、
+7/7 通過。output base は `D:/bz/mk/out/iqfvza3r` に作られ、C: には増えなかった。
+C: を明示する古いコマンドも動くが、その場合は C: に output base が再作成されるため、
+各ワーカーは上のように `--output_user_root=D:/bz/mk/out` を指定する。

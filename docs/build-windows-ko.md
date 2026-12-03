@@ -65,7 +65,7 @@ PowerShell 7 で worktree のルートから実行する。既に旧制御スク
 ```powershell
 .\tools\ko\setup_worktree.ps1
 Set-Location src
-& D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" build //:package --config release_build
+& D:/bz/with-slot.ps1 bazelisk "--bazelrc=$env:LOCALAPPDATA\mozc-ko\remote.bazelrc" "--output_user_root=D:/bz/mk/out" build //:package --config release_build
 ```
 
 セットアップは `src/third_party` に共有依存関係へのジャンクションを作成し、そのシェルの
@@ -107,12 +107,18 @@ bazel-remote が停止していればラッパーが `tools/ko/setup_bazel_cache
   Phase 0 の output base (`%USERPROFILE%\_bazel_<user>\<hash>`) は約 1.9 GB。
 - 共有領域に取り込んだビルド済み依存関係は約 1.44 GiB。
   ソースから初回構築する場合は Qt ソースやダウンロードアーカイブの容量も必要。
-- 初回セットアップは 32 GiB 以上空いているローカルの C: または D: のうち、空きが多い方の
+- 初回セットアップは 32 GiB 以上空いているローカルの D: を優先し、無ければ C: の
   `bz/mk` を選ぶ。選択は `%LOCALAPPDATA%\mozc-ko\cache-v2.location` に保存して再利用する。
   bazel-remote は 11 GiB で削除を始め、削除待ちのファイルを含めた 12 GiB のハード上限で
   書き込みを拒否する。共有リポジトリキャッシュには同一ドライブのハードリンクを使う。
   上限はアクションキャッシュに適用される。リポジトリ展開、ローカルで生成した出力、
   必要なダウンロードには別途容量が必要になる。
+- 2026-12-04 に CAS、repository cache、output root を `C:/bz/mk` から `D:/bz/mk` へ移した
+  （C: はオーナーの Docker などが使うため）。`remote.bazelrc` の
+  `--output_user_root` と `--repository_cache` は D: を指す。旧 output base の external
+  参照を壊さないよう、`C:/bz/mk/repository` と `C:/bz/mk/out/cache` は D: への
+  ジャンクションとして残している。新しいビルドは
+  `--output_user_root=D:/bz/mk/out` を明示する。
 
 ```powershell
 .\tools\ko\clean_bazel_outputs.ps1         # 削除候補とサイズを表示
@@ -177,8 +183,8 @@ $bytes = (Get-ChildItem $base -Recurse -File -Force -ErrorAction SilentlyContinu
 ```
 
 空き容量が 20 GiB を下回るドライブでは `with-slot.ps1` がビルドを待機させる。
-output base を D: に置く場合も、共有 bazelrc は C: のキャッシュを確認するため、
-比較測定では上のようにキャッシュ設定を複製した一時 bazelrc を使う。
+共有 bazelrc はキャッシュのあるドライブ（現在は D:）も確認するため、output base を
+別のドライブに置いて比較するときは、上の一時 bazelrc のように設定を分ける。
 
 ## Anaconda と Qt
 

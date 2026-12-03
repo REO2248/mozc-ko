@@ -42,10 +42,12 @@ try {
         $storage = (Get-Content -LiteralPath $placement -Raw).Trim()
         if ($storage -cnotmatch '^[CD]:/bz/mk$') { throw "Invalid cache location in $placement" }
     } else {
-        $drive = 'C', 'D' | ForEach-Object { [IO.DriveInfo]::new($_) } |
+        # C: is shared with Docker and other owner data since 2026-12-04, so
+        # prefer D: when it has enough space and fall back to C: only then.
+        $drive = 'D', 'C' | ForEach-Object { [IO.DriveInfo]::new($_) } |
             Where-Object { $_.DriveType -eq 'Fixed' -and $_.AvailableFreeSpace -ge (($hardLimitGiB + 20) * 1GB) } |
-            Sort-Object AvailableFreeSpace -Descending | Select-Object -First 1
-        if (!$drive) { throw "Need $($hardLimitGiB + 20) GiB free on a local C: or D: drive to initialize the Bazel cache." }
+            Select-Object -First 1
+        if (!$drive) { throw "Need $($hardLimitGiB + 20) GiB free on a local D: or C: drive to initialize the Bazel cache." }
         $storage = "$($drive.Name.Substring(0, 2))/bz/mk"
     }
     $null = New-Item -ItemType Directory -Force $storage, "$storage/cas"
