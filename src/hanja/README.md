@@ -42,7 +42,8 @@ The ranker uses these priors only in the surrounding-text path. Neighbor
 words are used in memory for the conversion. Only the reading and selected
 spelling are eligible for history. See [context_NOTICE](context_NOTICE) for
 data provenance and [extract_nikl_frequency.py](extract_nikl_frequency.py) for
-the reproducible extraction.
+the reproducible extraction. Distributions that bundle the ranker data must
+include the Hanja context notice.
 
 TSF initializes the dictionary, conversion models, Windows grapheme data,
 and an immutable history snapshot at activation. It refreshes history
