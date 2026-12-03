@@ -953,6 +953,8 @@ TEST_F(KoreanTsfTest, NoSpaceShortcutsPreserveHostKeysAndFollowSettings) {
   EXPECT_TRUE(State().session.NoSpaceMode());
   Type("rksk");
   EXPECT_EQ(Shortcut(VK_F7, kChord), host);
+  EXPECT_EQ(Shortcut(VK_F9, kChord), host);
+  EXPECT_TRUE(State().session.HasNoSpacePreedit());
   EXPECT_EQ(Shortcut(VK_HOME, kChord), std::pair(true, true));
   EXPECT_EQ(Shortcut(VK_PRIOR, kChord), std::pair(true, true));
   EXPECT_EQ(State().session.Preedit(), "가 나");

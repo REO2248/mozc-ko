@@ -137,7 +137,7 @@ modifiers.
 | Left / Right | Focus the previous or next segment. |
 | Shift+Left / Shift+Right | Shrink or extend the focused segment by one syllable. |
 | Ctrl+Alt+Shift+F7 / F8 | Move the split caret left or right inside the focused segment. |
-| Ctrl+Alt+Shift+F9 / F10 | Split at the caret or join with the next segment. |
+| Ctrl+Alt+Shift+F10 / F12 | Split at the caret or join with the next segment. |
 | Space | Apply the proposed spaces and commit. |
 | Enter | Commit the displayed text. |
 | Esc | Remove the displayed spaces and keep the original Hangul in preedit. |

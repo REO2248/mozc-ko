@@ -152,7 +152,7 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
       {tr("Off"), tr("Ctrl+Alt+Shift+F6"), tr("Ctrl+Alt+Shift+Insert")});
   no_space_keys_ = AddChoice(
       spacing_layout, tr("Split caret, split and join"),
-      {tr("Ctrl+Alt+Shift with F7, F8, F9 and F10"),
+      {tr("Ctrl+Alt+Shift with F7, F8, F10 and F12"),
        tr("Ctrl+Alt+Shift with Home, End, Page Up and Page Down"), tr("Off")});
   auto* spacing_keys = new QLabel(
       tr("The switch shortcut applies to the current input field. The four "

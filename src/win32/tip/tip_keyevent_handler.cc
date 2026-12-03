@@ -125,6 +125,9 @@ KoreanSession::Key GetKoreanKey(
   if (control && shift && alt && !win &&
       (::GetKeyState(VK_RMENU) & 0x8000) == 0) {
     using Config = config::KoreanConfig;
+    if (vk == VK_F9) {
+      return {.kind = Kind::kHostShortcut};  // Excel full recalculation.
+    }
     if (vk == VK_F6 || vk == VK_INSERT) {
       const bool bound =
           (vk == VK_F6 && no_space_toggle == Config::NO_SPACE_TOGGLE_F6) ||
@@ -135,7 +138,7 @@ KoreanSession::Key GetKoreanKey(
     }
     constexpr Edit kActions[] = {Edit::kCaretLeft, Edit::kCaretRight,
                                  Edit::kSplit, Edit::kJoin};
-    constexpr UINT kFunctionKeys[] = {VK_F7, VK_F8, VK_F9, VK_F10};
+    constexpr UINT kFunctionKeys[] = {VK_F7, VK_F8, VK_F10, VK_F12};
     constexpr UINT kNavigationKeys[] = {VK_HOME, VK_END, VK_PRIOR, VK_NEXT};
     for (size_t i = 0; i < std::size(kActions); ++i) {
       if (vk == kFunctionKeys[i] || vk == kNavigationKeys[i]) {

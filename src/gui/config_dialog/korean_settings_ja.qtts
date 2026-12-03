@@ -29,8 +29,8 @@
         <translation>Ctrl+Alt+Shift+Insert</translation>
     </message>
     <message>
-        <source>Ctrl+Alt+Shift with F7, F8, F9 and F10</source>
-        <translation>Ctrl+Alt+Shift と F7、F8、F9、F10</translation>
+        <source>Ctrl+Alt+Shift with F7, F8, F10 and F12</source>
+        <translation>Ctrl+Alt+Shift と F7、F8、F10、F12</translation>
     </message>
     <message>
         <source>Ctrl+Alt+Shift with Home, End, Page Up and Page Down</source>
