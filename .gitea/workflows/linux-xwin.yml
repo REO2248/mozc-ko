@@ -1,0 +1,169 @@
+name: linux-xwin
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: x64
+    timeout-minutes: 150
+    container:
+      image: docker.gitea.com/runner-images:ubuntu-latest
+    env:
+      CC: clang
+      ANDROID_NDK_HOME: ''
+      BAZEL_JOBS: '4'
+      MOZC_XWIN_ROOT: /opt/mozc-xwin
+      XWIN_VERSION: '0.10.0'
+      XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+      XWIN_HTTP_RETRY: '3'
+      WINEARCH: win64
+      WINEDEBUG: '-all'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up LLVM, Wine, and Bazel
+        id: setup
+        run: |
+          bash .gitea/ci/pin-ipv4.sh pkgs.dev.azure.com download.visualstudio.microsoft.com \
+            aka.ms go.microsoft.com vsdownload.blob.core.windows.net api.nuget.org builds.dotnet.microsoft.com
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential clang clang-tools \
+            lld llvm curl file msitools pkgconf python3 unzip zip zstd wine wine64 xvfb xauth
+          bash .gitea/ci/install-bazel.sh
+          echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
+          digest=$( (printf '%s\n%s\n' "$XWIN_VERSION" "$XWIN_SHA256"
+            sha256sum .gitea/ci/install-bazel.sh .gitea/ci/xwin-case-aliases.sh \
+            src/.bazeliskrc src/.bazelrc src/MODULE.bazel* \
+            src/bazel/xwin/* src/bazel/windows_sdk* src/bazel/rules_cc_* \
+            src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+          echo "MOZC_XWIN_FINGERPRINT=${digest%% *}" >> "$GITHUB_ENV"
+
+      - name: Cache MSVC CRT, ATL, and Windows SDK
+        id: sysroot
+        uses: actions/cache@v4
+        with:
+          path: /opt/mozc-xwin
+          key: xwin-sysroot-${{ steps.setup.outputs.digest }}
+
+      - name: Splat MSVC sysroot
+        if: steps.sysroot.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          archive="xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl"
+          download=$(mktemp -d)
+          trap 'rm -rf -- "$download"' EXIT
+          curl -fsSL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/${archive}.tar.gz" \
+            -o "$download/xwin.tar.gz"
+          printf '%s  %s\n' "$XWIN_SHA256" "$download/xwin.tar.gz" | sha256sum -c
+          tar -xzf "$download/xwin.tar.gz" --strip-components=1 -C "$download" "${archive}/xwin"
+          "$download/xwin" --accept-license --include-atl --arch x86_64,x86 \
+            --cache-dir "$download/cache" splat --output "$MOZC_XWIN_ROOT"
+          du -sh "$MOZC_XWIN_ROOT"
+
+      - name: Alias the xwin import libraries for lld-link
+        run: bash .gitea/ci/xwin-case-aliases.sh "$MOZC_XWIN_ROOT"
+
+      - name: Cache Bazel actions and downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/mozc-bazel/disk
+            ~/.cache/mozc-bazel/repository
+          key: xwin-bazel-${{ steps.setup.outputs.digest }}-${{ github.sha }}
+          restore-keys: xwin-bazel-${{ steps.setup.outputs.digest }}-
+
+      - name: Cross-build Windows binaries
+        id: build
+        working-directory: src
+        run: |
+          set -o pipefail
+          out="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$out/windows" "$out/test-logs"
+          bazel --host_jvm_args=-Xmx3g build --config=xwin --config=release_build \
+            --jobs="$BAZEL_JOBS" --verbose_failures --keep_going \
+            --disk_cache="$HOME/.cache/mozc-bazel/disk" \
+            --repository_cache="$HOME/.cache/mozc-bazel/repository" \
+            //win32/tip:mozc_tip64 //win32/tip:mozc_tip32 //server:mozc_server_win \
+            //renderer/win32:win32_renderer_main //win32/broker:mozc_broker_main \
+            //win32/cache_service:mozc_cache_service //win32/custom_action \
+            //hanja:hanja_data //hanja:symbol_data //base:mozc_version_txt \
+            2>&1 | tee "$out/test-logs/build.log"
+          # The TIPs use a platform transition, so their outputs are not under
+          # bazel-bin but under a per-platform configuration directory.
+          for name in mozc_tip64.dll mozc_tip32.dll mozc_server_win.exe \
+              win32_renderer_main.exe mozc_broker_main.exe mozc_cache_service.exe \
+              custom_action.dll; do
+            path=$(find -L bazel-out -type f -name "$name" -print -quit)
+            if [[ -z "$path" ]]; then
+              echo "Missing build output: $name" >&2
+              exit 1
+            fi
+            cp -L -- "$path" "$out/windows/$name"
+          done
+          file "$out/windows/"*
+
+      - name: Run Korean Windows tests under Wine
+        continue-on-error: true
+        working-directory: src
+        run: |
+          set -o pipefail
+          logs="$GITHUB_WORKSPACE/dist/test-logs"
+          mkdir -p "$logs"
+          xvfb-run -a bazel --host_jvm_args=-Xmx3g test --config=xwin --config=release_build \
+            --jobs="$BAZEL_JOBS" --verbose_failures --test_output=all \
+            --features=static_link_msvcrt,-dynamic_link_msvcrt \
+            --test_env=DISPLAY --test_env=XAUTHORITY --test_env=WINEARCH --test_env=WINEDEBUG \
+            --test_env=WINEPREFIX=/tmp/mozc-wine --run_under=/usr/bin/wine \
+            --test_strategy=standalone --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
+            --disk_cache="$HOME/.cache/mozc-bazel/disk" \
+            --repository_cache="$HOME/.cache/mozc-bazel/repository" \
+            //hangul:all //hanja:dictionary_test //session:korean_session_test \
+            //session:korean_suggestions_test //win32/tip:korean_replay_keyboard_test \
+            //win32/tip:korean_tsf_test //win32/tip:tip_hanja_range_test \
+            2>&1 | tee "$logs/wine.log"
+
+      - name: Build and compare MSI with WiX under Wine
+        id: msi
+        env:
+          GITEA_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          bash .gitea/ci/package-windows.sh 2>&1 | tee dist/test-logs/msi.log
+
+      - name: Summarize tests and cap cache
+        if: always()
+        run: |
+          python3 .gitea/ci/report.py dist/test-logs "$HOME/.cache/mozc-bazel"
+          if [ -d "$MOZC_XWIN_ROOT" ]; then
+            du -sh "$MOZC_XWIN_ROOT" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-xwin-test-logs
+          path: dist/test-logs
+
+      - name: Upload Windows binaries
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mozc-ko-windows-binaries
+          path: dist/windows
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        if: steps.msi.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mozc-ko-msi
+          path: dist/mozc-ko.msi
+          if-no-files-found: error
