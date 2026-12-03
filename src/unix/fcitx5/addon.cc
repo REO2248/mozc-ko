@@ -3,7 +3,6 @@
 
 #include <bitset>
 #include <cerrno>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +24,7 @@
 #include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-utils/capabilityflags.h"
 #include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/event.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/fs.h"
 #include "fcitx-utils/log.h"
@@ -57,7 +57,7 @@ namespace mozc::fcitx5ko {
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
-using Clock = std::chrono::steady_clock;
+constexpr uint64_t kHealthProbeIntervalUs = 25'000;
 
 // An empty result means a file could not be opened or was not a regular file.
 // A successful result with no descriptor means that the path did not exist.
@@ -250,7 +250,7 @@ struct PendingLearning {
 
 struct State : fcitx::InputContextProperty {
   uint64_t id = 0;
-  uint64_t focus_out_count = 0;
+  uint64_t composition_exit_count = 0;
   bool active = true;
   bool offer_invalidated = false;
   std::string preedit;
@@ -296,6 +296,13 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
     proto_settings_ = settings_.ToProto();
     history_dispatcher_.attach(&instance_.eventLoop());
+    health_retry_ = instance_.eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
+        [this](fcitx::EventSourceTime*, uint64_t) {
+          ProbeServer();
+          return true;
+        });
+    health_retry_->setEnabled(false);
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
     capability_watch_ = instance_.watchEvent(
         fcitx::EventType::InputContextCapabilityAboutToChange,
@@ -413,9 +420,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     auto& ic = *event.inputContext();
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
-    if (event.type() == fcitx::EventType::InputContextFocusOut) {
-      ++state.focus_out_count;
-    }
+    const bool focus_out = event.type() == fcitx::EventType::InputContextFocusOut;
     // Fcitx can deactivate the old IM before the capability watcher runs.
     // The old flags in that callback do not describe the new field.
     const bool switching =
@@ -426,10 +431,13 @@ class Addon final : public fcitx::InputMethodEngineV2 {
         ic.hasFocus();
     // Fcitx commits client preedit at focus-out. Panel-only preedit is ours.
     const bool owns_focus_out_commit =
-        event.type() == fcitx::EventType::InputContextFocusOut &&
-        !flags.test(Capability::Preedit);
+        focus_out && !flags.test(Capability::Preedit);
+    const bool commit_on_exit = (focus_out || switching) && !DirectInput(ic);
+    if (commit_on_exit) {
+      ++state.composition_exit_count;
+    }
     std::string commit;
-    if ((switching || owns_focus_out_commit) && !DirectInput(ic) &&
+    if (commit_on_exit && (switching || owns_focus_out_commit) &&
         !state.preedit.empty()) {
       commit = std::exchange(state.preedit, {});
     }
@@ -601,29 +609,30 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
   }
 
-  bool ServerHealthy() {
-    if (server_healthy_) {
-      return true;
-    }
-    if (health_probe_.isValid()) {
-      // Only a server reply restores key IPC. A stalled server can still
-      // accept connections into its listen queue.
-      const auto ready = Endpoint::PollHealthProbe(health_probe_.fd());
-      if (!ready.has_value()) {
-        return false;
-      }
-      health_probe_.reset();
-      if (*ready) {
-        server_healthy_ = true;
-        return true;
+  bool PollServerHealth() {
+    if (!server_healthy_ && health_probe_.isValid()) {
+      // Connecting to the listen queue does not establish server health.
+      if (const auto ready = Endpoint::PollHealthProbe(health_probe_.fd())) {
+        server_healthy_ = *ready;
+        health_probe_.reset();
+        if (server_healthy_) {
+          health_retry_->setEnabled(false);
+        }
       }
     }
-    const auto now = Clock::now();
-    if (now >= probe_retry_after_) {
+    return server_healthy_;
+  }
+
+  void ProbeServer() {
+    if (PollServerHealth()) {
+      return;
+    }
+    // Keep at most one PING outstanding and retry even when no keys arrive.
+    if (!health_probe_.isValid()) {
       health_probe_.give(endpoint_->StartHealthProbe());
-      probe_retry_after_ = now + std::chrono::milliseconds(50);
     }
-    return false;
+    health_retry_->setNextInterval(kHealthProbeIntervalUs);
+    health_retry_->setOneShot();
   }
 
   bool Send(fcitx::InputContext& ic, Key key, char digit = 0) {
@@ -635,7 +644,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
       }
       return false;
     }
-    if (!ServerHealthy()) {
+    if (!PollServerHealth()) {
       if (state.id || !state.preedit.empty() || !state.commit_preedit.empty() ||
           state.offer) {
         FinishComposition(ic, state);
@@ -715,8 +724,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
       // The server might already have applied the key. Keep the last preedit
       // confirmed by the frontend and pass the current key through once.
       server_healthy_ = false;
-      probe_retry_after_ = Clock::time_point::min();
-      ServerHealthy();  // Queue one probe without waiting for its reply.
+      ProbeServer();
       FinishComposition(ic, state);
       return false;
     }
@@ -758,7 +766,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
     DropOffer(ic, state, false);
     const uint64_t session_id = response.session_id();
-    const uint64_t focus_out_count = state.focus_out_count;
+    const uint64_t composition_exit_count = state.composition_exit_count;
     state.id = session_id;
     state.learning.reset();
     const bool active_changed = state.active != response.active();
@@ -780,7 +788,10 @@ class Addon final : public fcitx::InputMethodEngineV2 {
       if (state.id == session_id) {
         Close(ic, state);
       }
-      if (state.focus_out_count != focus_out_count &&
+      // The old preedit was withdrawn before the host callback. A focus-out
+      // or explicit IM switch can only commit this remainder after the prefix.
+      if (state.composition_exit_count != composition_exit_count &&
+          !DirectInput(ic) &&
           !response.commit_preedit().empty()) {
         ic.commitString(response.commit_preedit());
       }
@@ -894,7 +905,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   const std::optional<Endpoint> endpoint_;
   bool server_healthy_ = true;
   fcitx::UnixFD health_probe_;
-  Clock::time_point probe_retry_after_ = Clock::time_point::min();
+  std::unique_ptr<fcitx::EventSourceTime> health_retry_;
   Settings settings_;
   config::Config proto_settings_;
   ClearHistorySettings clear_history_settings_;

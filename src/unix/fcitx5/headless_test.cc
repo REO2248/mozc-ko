@@ -39,6 +39,7 @@
 #include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-module/testfrontend/testfrontend_public.h"
 #include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/event.h"
 #include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/key.h"
 #include "fcitx/addonfactory.h"
@@ -351,7 +352,8 @@ class IpcRaceProxy {
 };
 
 void Run(fcitx::Instance& instance, bool& draw,
-         TestNotificationsFactory& notifications, IpcRaceProxy* proxy) {
+         TestNotificationsFactory& notifications, IpcRaceProxy* proxy,
+         std::unique_ptr<fcitx::EventSourceTime>& restart_timer) {
   auto* frontend = instance.addonManager().addon("testfrontend", true);
   Require(frontend, "Fcitx testfrontend could not be loaded");
   const auto uuid = frontend->call<TestFrontend::createInputContext>("test");
@@ -382,6 +384,40 @@ void Run(fcitx::Instance& instance, bool& draw,
     Require(value != nullptr, "missing config option: " + name);
     return value->value();
   };
+  const auto send = [frontend, uuid](
+                        fcitx::KeySym sym, unsigned evdev = 0,
+                        fcitx::KeyStates states = fcitx::KeyStates()) {
+    return frontend->call<TestFrontend::sendKeyEvent>(
+        uuid, fcitx::Key(sym, states, evdev ? evdev + 8 : 0), false);
+  };
+  if (const char* dir = std::getenv("MOZC_KO_TEST_RESTART_DIR")) {
+    Require(!send(FcitxKey_r, KEY_R), "key consumed with no server listening");
+    const std::filesystem::path control(dir);
+    Require(std::ofstream(control / "request").good(),
+            "could not request a server restart");
+    restart_timer = instance.eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
+        [&instance, frontend, uuid, ic, control, send, ready = false](
+            fcitx::EventSourceTime* timer, uint64_t) mutable {
+          Check(instance, [&] {
+            if (!ready) {
+              ready = std::filesystem::exists(control / "ready");
+              timer->setNextInterval(ready ? 150'000 : 10'000);
+              timer->setOneShot();
+              return;
+            }
+            Require(send(FcitxKey_r, KEY_R) &&
+                        ic->inputPanel().clientPreedit().toString() == "ㄱ",
+                    "first key 150 ms after server restart did not compose");
+            std::cout << "PASS first key after idle server restart composes\n";
+            frontend->call<TestFrontend::destroyInputContext>(uuid);
+            instance.exit(0);
+          });
+          return true;
+        });
+    restart_timer->setOneShot();
+    return;
+  }
   if (const char* legacy_layout = std::getenv("MOZC_KO_TEST_LEGACY_LAYOUT")) {
     Require(setting("Layout") == legacy_layout, "legacy layout was not imported");
     set_settings({{"Completion", "False"}});
@@ -421,11 +457,6 @@ void Run(fcitx::Instance& instance, bool& draw,
               setting("Learning") == "False",
           "legacy settings or conservative defaults were not loaded");
 
-  const auto send = [&](fcitx::KeySym sym, unsigned evdev = 0,
-                        fcitx::KeyStates states = fcitx::KeyStates()) {
-    return frontend->call<TestFrontend::sendKeyEvent>(
-        uuid, fcitx::Key(sym, states, evdev ? evdev + 8 : 0), false);
-  };
   if (std::getenv("MOZC_KO_TEST_KEY_DEADLINE")) {
     const auto started = Clock::now();
     const bool accepted = send(FcitxKey_r, KEY_R);
@@ -455,6 +486,31 @@ void Run(fcitx::Instance& instance, bool& draw,
     Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
             "Hangul syllable did not compose");
   };
+  if (std::getenv("MOZC_KO_TEST_SWITCH_COMMIT")) {
+    ga();
+    Require(send(FcitxKey_r, KEY_R) && preedit() == "각",
+            "could not form 각 before switching input methods");
+    expect_commit("가");
+    expect_commit("기");
+    std::vector<std::string> commits;
+    auto commit_conn = instance.connect<fcitx::Instance::CommitFilter>(
+        [&](fcitx::InputContext* target, std::string& text) {
+          if (target == ic) {
+            commits.push_back(text);
+            if (commits.size() == 1) {
+              instance.setCurrentInputMethod(ic, "mozc-ko-test-im", true);
+            }
+          }
+        });
+    Require(send(FcitxKey_l, KEY_L) && ic->hasFocus() && preedit().empty() &&
+                instance.inputMethod(ic) == "mozc-ko-test-im" &&
+                commits == std::vector<std::string>{"가", "기"},
+            "switch during split commit changed or lost 가기");
+    std::cout << "PASS input method switch during split commit delivers 가 before 기\n";
+    frontend->call<TestFrontend::destroyInputContext>(uuid);
+    instance.exit(0);
+    return;
+  }
   const auto recover = [&] {
     const auto deadline = Clock::now() + std::chrono::seconds(1);
     while (!send(FcitxKey_r, KEY_R)) {
@@ -1253,10 +1309,11 @@ int main(int argc, char** argv) {
   fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui},
                                       {"notifications", &notifications}};
   fcitx::Instance instance(argc, argv);
+  std::unique_ptr<fcitx::EventSourceTime> restart_timer;
   instance.addonManager().registerDefaultLoader(&registry);
   instance.eventDispatcher().schedule([&] {
     Check(instance,
-          [&] { Run(instance, ui.draw, notifications, proxy.get()); });
+          [&] { Run(instance, ui.draw, notifications, proxy.get(), restart_timer); });
   });
   return instance.exec();
 }
