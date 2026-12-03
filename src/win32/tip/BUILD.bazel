@@ -551,6 +551,7 @@ mozc_cc_test(
         "//base/win32:com_implements",
         "//base/win32:wide_char",
         "//config:config_handler",
+        "//config:korean_config",
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:config_cc_proto",
