@@ -359,6 +359,10 @@ int RunKoreanServer() {
     return 1;
   }
   KoreanServer server;
+  // Cold model loading can exceed the key IPC deadline. Prepare the
+  // shared resources for composition, suggestions and Hanja before listening.
+  Context(/*active=*/true).ApplySettings(config::Config::default_instance());
+  KoreanSession::PrepareHanjaModels();
   return endpoint->Serve([&](const Request& request, Response& response) {
     server.Dispatch(request, response);
   });
