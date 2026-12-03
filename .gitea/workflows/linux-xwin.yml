@@ -16,6 +16,7 @@ jobs:
       BAZEL_JOBS: '4'
       MOZC_XWIN_ROOT: /opt/mozc-xwin
       XWIN_VERSION: '0.10.0'
+      XWIN_SHA256: d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
       XWIN_HTTP_RETRY: '3'
       WINEARCH: win64
       WINEDEBUG: '-all'
@@ -56,7 +57,9 @@ jobs:
           download=$(mktemp -d)
           trap 'rm -rf -- "$download"' EXIT
           curl -fsSL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/${archive}.tar.gz" \
-            | tar -xz --strip-components=1 -C "$download" "${archive}/xwin"
+            -o "$download/xwin.tar.gz"
+          printf '%s  %s\n' "$XWIN_SHA256" "$download/xwin.tar.gz" | sha256sum -c
+          tar -xzf "$download/xwin.tar.gz" --strip-components=1 -C "$download" "${archive}/xwin"
           "$download/xwin" --accept-license --include-atl --arch x86_64,x86 \
             --cache-dir "$download/cache" splat --output "$MOZC_XWIN_ROOT"
           du -sh "$MOZC_XWIN_ROOT"
@@ -102,7 +105,7 @@ jobs:
             --features=static_link_msvcrt,-dynamic_link_msvcrt \
             --test_env=DISPLAY --test_env=XAUTHORITY --test_env=WINEARCH --test_env=WINEDEBUG \
             --test_env=WINEPREFIX=/tmp/mozc-wine --run_under=/usr/bin/wine \
-            --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
+            --test_strategy=local --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
             --disk_cache="$HOME/.cache/mozc-bazel/disk" \
             --repository_cache="$HOME/.cache/mozc-bazel/repository" \
             //hangul:all //hanja:dictionary_test //session:korean_session_test \

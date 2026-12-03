@@ -48,7 +48,7 @@ class Gitea:
         self.api = f"{url.scheme}://{url.netloc}/api/v1/repos{path}/actions"
 
     def request(self, path, method="GET"):
-        request = Request(self.api + path, method=method)
+        request = Request(self.api + path, headers={"User-Agent": "mozc-ko-ci/1.0"}, method=method)
         request.add_unredirected_header("Authorization", self.auth)
         return urlopen(request, timeout=60)
 
