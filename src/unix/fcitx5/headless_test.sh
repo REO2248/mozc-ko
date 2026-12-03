@@ -39,6 +39,13 @@ Type=StaticLibrary
 Library=mozc-ko-test-ui
 Category=UI
 EOF
+cat > "$temp/share/addon/notifications.conf" <<'EOF'
+[Addon]
+Name=Mozc Korean test notifications
+Type=StaticLibrary
+Library=notifications
+Category=Module
+EOF
 cat > "$temp/config/fcitx5/profile" <<'EOF'
 [Groups/0]
 Name=Default
@@ -77,8 +84,10 @@ fi
 echo 'PASS server starts with a fresh profile and missing parents'
 printf 'hanja_learning: false\nno_space_mode: true\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
-if timeout 20 "$temp/headless_test" -D --disable all \
-  --enable mozc-ko,testfrontend,mozc-ko-test-ui -u mozc-ko-test-ui > "$temp/headless.log" 2>&1; then
+headless=("$temp/headless_test" -D --disable all
+          --enable mozc-ko,testfrontend,mozc-ko-test-ui,notifications
+          -u mozc-ko-test-ui)
+if timeout 20 "${headless[@]}" > "$temp/headless.log" 2>&1; then
   mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
   if [[ "${deletions[*]}" != '0 1 -1 1 -10 10 -1 1 -1 1 -6 6' ]]; then
     cat "$temp/headless.log" >&2
@@ -88,5 +97,14 @@ if timeout 20 "$temp/headless_test" -D --disable all \
   grep -E '^(PASS |Warm key-to-Fcitx)' "$temp/headless.log"
 else
   cat "$temp/headless.log" >&2
+  exit 1
+fi
+
+mv "$temp/config/fcitx5/conf/mozc-ko.conf" "$temp/settings-backup.conf"
+mkdir "$temp/config/fcitx5/conf/mozc-ko.conf"
+if MOZC_KO_BAD_CONFIG_AT_STARTUP=1 timeout 20 "${headless[@]}" > "$temp/startup.log" 2>&1; then
+  grep '^PASS ' "$temp/startup.log"
+else
+  cat "$temp/startup.log" >&2
   exit 1
 fi

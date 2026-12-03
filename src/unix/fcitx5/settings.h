@@ -4,6 +4,10 @@
 #ifndef MOZC_UNIX_FCITX5_SETTINGS_H_
 #define MOZC_UNIX_FCITX5_SETTINGS_H_
 
+#include <array>
+#include <cstddef>
+#include <string>
+
 #include "fcitx-config/configuration.h"
 #include "fcitx-config/enum.h"
 #include "fcitx-config/option.h"
@@ -37,11 +41,42 @@ FCITX_CONFIG_ENUM_NAME(PreeditJamo, "Layout default", "Compatibility jamo (ㄱ)"
 FCITX_CONFIG_ENUM_NAME(CommitJamo, "Same as while typing",
                        "Compatibility jamo (ㄱ)",
                        "Conjoining jamo (with fillers)")
-FCITX_CONFIG_ENUM_NAME(HistoryPolicy, "Allow suggestions and learning",
-                       "Read existing Hanja history only",
-                       "Disable suggestions and history")
+FCITX_CONFIG_ENUM_NAME(HistoryPolicy, "enabled", "hanja-read-only", "disabled")
 enum class EngineSwitch { LayoutDefault, Off, On };
 FCITX_CONFIG_ENUM_NAME(EngineSwitch, "Layout default", "Off", "On")
+
+struct HistoryPolicyLabels : fcitx::NoAnnotation {
+  void dumpDescription(fcitx::RawConfig& config) const {
+    constexpr std::array labels = {"Enable suggestions and learning",
+                                    "Read existing Hanja history only",
+                                    "Disable suggestions and history"};
+    for (size_t i = 0; i < labels.size(); ++i) {
+      config.setValueByPath("EnumI18n/" + std::to_string(i), labels[i]);
+    }
+  }
+};
+
+struct HistoryPolicyMarshaller : fcitx::DefaultMarshaller<HistoryPolicy> {
+  bool unmarshall(HistoryPolicy& value, const fcitx::RawConfig& raw,
+                   bool partial) const {
+    if (fcitx::DefaultMarshaller<HistoryPolicy>::unmarshall(value, raw,
+                                                            partial)) {
+      return true;
+    }
+    // Accept the labels saved by the first version of the addon.
+    constexpr std::array legacy = {"Allow suggestions and learning",
+                                    "Read existing Hanja history only",
+                                    "Disable suggestions and history"};
+    for (size_t i = 0; i < legacy.size(); ++i) {
+      if (raw.value() == legacy[i]) {
+        value = static_cast<HistoryPolicy>(i);
+        return true;
+      }
+    }
+    value = HistoryPolicy::Disabled;
+    return true;
+  }
+};
 
 // Keep the editable options and their protobuf bindings in the same order.
 #define MOZC_FCITX_engine_switches(X)                                       \
@@ -106,8 +141,9 @@ class Settings : public fcitx::Configuration {
   MOZC_FCITX_engine_switches(MOZC_FCITX_engine_option)
   MOZC_FCITX_setting_switches(MOZC_FCITX_bool_option)
 
-  fcitx::Option<HistoryPolicy> history_policy{this, "HistoryPolicy",
-                                              "History policy"};
+  fcitx::Option<HistoryPolicy, fcitx::NoConstrain<HistoryPolicy>,
+                HistoryPolicyMarshaller, HistoryPolicyLabels>
+      history_policy{this, "HistoryPolicy", "History policy"};
   fcitx::Option<bool> incognito{this, "Incognito", "Incognito mode", false};
   fcitx::SubConfigOption clear_history{
       this, "ClearHistory", "Clear Korean history",

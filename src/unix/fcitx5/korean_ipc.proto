@@ -88,4 +88,6 @@ message Response {
   uint64 revision = 11;
   string candidate_original = 12;
   optional bool history_cleared = 13;
+  // Exact commit text for local recovery when subsequent IPC is unavailable.
+  string commit_preedit = 14;
 }

@@ -127,7 +127,7 @@ std::optional<Endpoint> Endpoint::ForProfile() {
   for (unsigned char byte : profile.string()) {
     hash = (hash ^ byte) * 1099511628211ULL;
   }
-  const std::string name = "mozc-ko-fcitx5-v3-" + std::to_string(geteuid()) +
+  const std::string name = "mozc-ko-fcitx5-v4-" + std::to_string(geteuid()) +
                            "-" + std::to_string(hash);
   Endpoint endpoint;
   endpoint.address_.sun_family = AF_UNIX;

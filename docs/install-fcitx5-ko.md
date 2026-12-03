@@ -7,13 +7,13 @@ Debian 13 と Fcitx5 5.1.12 を対象にした手順。入力メソッドの表�
 WSL では Linux 側のファイルシステム上のチェックアウトでビルドする。Bazelisk はリポジトリの設定で Bazel 9.0.2 を選ぶ。
 
 ```sh
-sudo apt install build-essential clang pkgconf libfcitx5core-dev libicu-dev python3 zip unzip
+sudo apt install build-essential clang pkgconf libfcitx5core-dev fcitx5-modules-dev libicu-dev python3 zip unzip
 cd src
 CC=clang bazelisk build -c opt //unix/fcitx5:fcitx5-mozc-ko.so //server:mozc_server
 CC=clang bazelisk test -c opt //session:all
 ```
 
-ヘッドレステストは Fcitx5 の testfrontend と描画を切り替えられるテスト用 UI を一時プロファイルで起動する。下記スクリプトでアドオンとサーバーのビルド、session とキー変換の Bazel テスト、ヘッドレス試験を実行する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を追加し、同じ `src/` から実行する。
+ヘッドレステストは Fcitx5 の testfrontend と描画を切り替えられるテスト用 UI を一時プロファイルで起動する。下記スクリプトでアドオンとサーバーのビルド、session とキー変換の Bazel テスト、ヘッドレス試験を実行する。Debian では `fcitx5 fcitx5-modules` を追加し、同じ `src/` から実行する。
 
 ```sh
 bash unix/fcitx5/test_linux.sh --nocache_test_results
@@ -43,7 +43,7 @@ sudo install -Dm644 ko_spacing/NOTICE /usr/local/share/doc/mozc-ko/ko-spacing-NO
 /usr/local/lib/mozc-ko/mozc_server --fcitx5_korean
 ```
 
-実行ファイルは任意のパスから起動できる。IPC は同じユーザーとプロファイルに属する Linux の抽象 UNIX ソケットを利用する。アドオンとサーバーは同じユーザー、同じ Mozc プロファイルの環境で実行する。Fcitx5 を再起動し、Fcitx5 の設定で **Mozc Korean** を入力メソッドに追加する。
+実行ファイルは任意のパスから起動できる。IPC は同じユーザーとプロファイルに属する Linux の抽象 UNIX ソケットを利用する。アドオンとサーバーは同じユーザー、同じ Mozc プロファイルの環境で実行する。更新時は同じビルドのアドオンとサーバーを入れ、両方を再起動する。初回は Fcitx5 の設定で **Mozc Korean** を入力メソッドに追加する。
 
 Fcitx fork のエンジンとファクトリに LGPL 表記があるため、このアドオンと Bazel 定義は BSD-3-Clause で新規実装した。Fcitx5 にはシステムの共有ライブラリとしてリンクする。組み込みの漢字と記号のテーブルは既存の BSD データを使う。 [比較対象の Fcitx5 ソース](https://github.com/fcitx/mozc/tree/a62e5979ba7ed185aec0d6bc8d3c3ea5c0f2eedb/src/unix/fcitx5)
 
@@ -58,6 +58,8 @@ Fcitx fork のエンジンとファクトリに LGPL 表記があるため、こ
 適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。
 
 履歴ポリシーの **Read existing Hanja history only** は既存の漢字順位を読み取り、学習と提案を停止する。**Disable suggestions and history** または **Incognito mode** では提案と漢字履歴を使わず、漢字キーによる辞書変換は使える。学習した候補と漢字の選択を削除するには、韓国語サーバーが動いている状態で **Clear Korean history** の設定を開き、確認項目をオンにして確定する。
+
+保存エラーと履歴削除の結果は Fcitx5 のデスクトップ通知に表示される。通知を受け取るには、Fcitx5 の Notifications アドオンとデスクトップの通知サービスを有効にする。設定を再読込できなければ現在の設定を保持し、起動時に読み込めなければシークレットモードで開始する。
 
 Fcitx5 は設定を `${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/mozc-ko.conf` に保存する。このファイルがない場合は、Mozc プロファイルの `korean-fcitx5.textproto` から対応する項目を読み込む。最初の適用で Fcitx5 の設定に移行する。Mozc プロファイルには `${XDG_CONFIG_HOME:-$HOME/.config}/mozc`、または既存の `$HOME/.mozc` を使う。別のプロファイルを使う場合は、その絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。
 

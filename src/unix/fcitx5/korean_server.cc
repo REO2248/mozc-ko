@@ -238,6 +238,7 @@ class KoreanServer {
       response.set_revision(++context.revision);
       response.set_active(context.active);
       response.set_preedit(session.Preedit());
+      response.set_commit_preedit(session.CommitPreedit());
       return;
     }
 
@@ -316,6 +317,7 @@ class KoreanServer {
     response.set_consumed(output.consumed || output.toggle);
     response.set_commit(std::move(output.commit));
     response.set_preedit(std::move(output.preedit));
+    response.set_commit_preedit(session.CommitPreedit());
     if (output.hanja_commit) {
       response.set_original(output.hanja_commit->original);
       if (!output.hanja_commit->choices.empty()) {

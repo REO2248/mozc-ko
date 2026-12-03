@@ -88,6 +88,7 @@ class Engine {
   void Reset();
 
   std::string Preedit() const;
+  std::string CommitPreedit() const;
   bool IsComposing() const { return !cur_.empty(); }
   const CompiledLayout& layout() const { return *layout_; }
 
