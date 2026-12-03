@@ -283,6 +283,10 @@ windows_sdk_repository(
     name = "windows_sdk",
 )
 
+xwin_repository = use_repo_rule("//bazel/xwin:repository.bzl", "xwin_repository")
+
+xwin_repository(name = "mozc_xwin")
+
 # dotnet tool repository (to load "wix")
 dotnet_tool_repository = use_repo_rule(
     "//bazel:dotnet_tool_repository.bzl",
