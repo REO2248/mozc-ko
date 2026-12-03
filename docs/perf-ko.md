@@ -4,6 +4,13 @@
 韓国語機能の追加常駐・ピークメモリの目安は約 20 MiB。
 研究メモの `roadmap.md` と `predict-mozc-internals.md` を参照。
 
+**マージ判定は保留。** 旧バンドルでの高負荷測定は 5 回中 2 回で打鍵予算を超過した。
+同期キーの追加 p99 の最大は 16.6 ms、同期拒否後の非同期完了と遅延読み取り込みでは
+44.1 ms だった。別の反復では 5 回中 2 回で打鍵後の本文も一致しなかった。
+別プロセスで最初の候補窓が可視になるまでの中央値は 1,519 ms だったが、
+5 回とも 4 秒以内に有効な受領がなく、Tab による確定を検証できなかった。
+これらの観測は `a60333d17` のもの。比較結果と残件は末尾に記録する。
+
 ## 再現手順
 
 Windows x64 のデスクトップセッションで、PowerShell 7 を使う。
@@ -13,40 +20,59 @@ TIP は DLL のクラスファクトリから直接生成するため、MSI や 
 ```powershell
 .\tools\ko\setup_worktree.ps1
 Push-Location src
-bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx4g build --config release_build --jobs=6 `
+pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk `
+  --output_user_root=D:/bz/perf --host_jvm_args=-Xmx3g build --config release_build --jobs=4 `
   --disk_cache=D:/bz/shared-disk --repository_cache=D:/bz/shared-repository `
-  //win32/tip:korean_tsf_test //win32/tip:mozc_tip64 `
+  //win32/tip:korean_tsf_test //win32/tip:korean_model_probe //win32/tip:mozc_tip64 `
   //renderer/win32:win32_renderer_main //server:mozc_server_win
-$perfBin = bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx4g info bazel-bin --config release_build
+$perfBin = bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx3g info bazel-bin --config release_build
+bazelisk --output_user_root=D:/bz/perf --host_jvm_args=-Xmx3g shutdown
 Pop-Location
-pwsh -NoProfile -File .\tools\ko\measure_perf.ps1 -Bin $perfBin -Runs 5
+pwsh -NoProfile -File D:/bz/with-slot.ps1 pwsh -NoProfile -File .\tools\ko\measure_perf.ps1 `
+  -Bin $perfBin -Runs 5 -ContentionPercent 50 *> D:/bz/perf/feature.log
 ```
 
 スクリプトは許可された論理 CPU のうち番号の小さい 2 個を使い、優先度を
 Below Normal に設定して子プロセスに継承させる。各測定は別プロセスで起動する。
 CPU クロック、RAM 容量、ストレージには制限を加えない。
 共有の Windows ファイルキャッシュは消去しない。初回値はプロセス内の初期化前から測る。
+再レビュー用の `-ContentionPercent 50` は計測と同じ 2 論理 CPU に Normal 優先度の
+ジョブを 1 個ずつ固定する。各ジョブは約 20 ms ごとに 10 ms のビジー待ちと 10 ms の
+待機を繰り返す。これは再現用の負荷で、旧測定の 97.6–99.8% は並行ビルド時の
+システム全体の実測値。負荷を加えないときはオプションを省く。
 
 - TIP 起動は、フォーカス中の文書を持たない TSF マネージャーを用意した後の
   `ActivateEx` と、DLL ロードから同じ時点までの両方を測る。
 - 打鍵は実 TSF コンテキストとテスト用テキストストアを使用する。二ボル式の
-  `gkrry rkdy 123 ` を候補オン／オフで交互に送り、同じ位置の所要時間の差を取る。
+  `gkrry rkdy 123 ` を候補オン／オフで送り、同じ位置の所要時間の差を取る。
+  同期と同期拒否を別々に数え、各経路で先行する設定を交互に切り替える。
+  両腕は同じ空文書とキャレット位置から開始し、描画の測定は打鍵比較を終えてから行う。
   各起動につき同期 1,050 対、同期ロック拒否後に非同期で完了する経路は 150 対。
   それぞれの起動内で nearest-rank パーセンタイルを求める。
 - 候補窓は `학교` の直後の Space で候補を要求し、その要求で起動したレンダラーの
   トップレベル候補窓を約 10 ms 間隔で確認する。可視になった時点を測り、
-  TSF の表示受領と Tab での確定も検証する。
+  通知の送信要求、描画後のウィンドウプロパティ、受信時の照合トークン、
+  Tab による確定を別々に記録する。描画後プロパティの時刻はホストが観測した時刻。
 - 漢字キーは選択した `학교` の初回変換と、周辺文脈あり／なしの温間各 200 回を測る。
-  初回のキー時間には辞書の mmap と検証が入る。候補窓の描画は別測定。
-  辞書検証を個別に測る回では `hanja.bin` のマッピングも含める。
+  初回のキー時間は試験ホストで両テーブルの mmap と検証を含む。
+  直後に `ㄱ` の記号変換も行い、`symbols.bin` が欠落または破損していれば試験は失敗する。
+  既定では WiX へ渡すものと同じ Bazel の生成物を読み、展開済みの配布ディレクトリは
+  `-HanjaDataDirectory` で指定する。実 DLL の計測は起動まで。実 DLL での初回変換と
+  受領は未検証。
 - 予測と形態素の単体値は、試験データを mmap した後からモデルの検証と
   初期化が終わるまで。分かち書きは埋め込みモデルの初回チェックサムと最初の
   クエリを含む。予測は所有コピーと共有ビューを別プロセスで交互に測る。
 - 常駐は Windows の Working Set、Private Commit はプロセスの私有コミット量。
-  サーバーは起動後 5 秒のアイドル時、レンダラーは最初の候補窓を検出した直後。
+  サーバーは `-Runs` の回数だけ別プロセスを起動して各 5 秒後に測る。
+  レンダラーは最初の候補窓を検出した直後に測る。
   これらの絶対量と韓国語機能の追加分は別の指標。
 
-## モデル単体の測定
+単体プローブのソースは [korean_model_probe.cc](../src/win32/tip/korean_model_probe.cc)。
+`korean_model_probe.exe owned|view hanja.bin symbols.bin predictor.bin morph.bin` に
+それぞれのファイルのパスを渡すと、両テーブルの mmap と検証の内訳も出力する。
+スクリプトは所有版と共有版の先行順を交互にして各 `-Runs` 回を起動する。
+
+## 旧バンドルでのモデル単体の測定
 
 Windows 11 Pro 26300、Core Ultra 7 265KF、約 64 GiB の開発機で、
 論理 CPU 0 と 1、Below Normal を使用した。並行ビルドがある状態で、
@@ -65,7 +91,7 @@ Windows 11 Pro 26300、Core Ultra 7 265KF、約 64 GiB の開発機で、
 
 予測モデルのコピーを省くと、このプローブで 5 回とも Working Set の増分が
 304 KiB から 180 KiB に、Private Commit の増分が 120 KiB から 0 KiB になった。
-現在のモデルのサイズは約 116 KiB。初期化の時間差は試行間の変動より小さい。
+この時点のモデルのサイズは約 116 KiB。初期化の時間差は試行間の変動より小さい。
 Windows release の TSF プローブでも各方式 5 回で私有コミットの差は 120 KiB。
 同プローブでのロード中央値は所有コピー 5.859 ms、共有ビュー 1.116 ms、
 分かち書きの初回処理 0.755 ms、形態素 3.089 ms。時間差は実行が重なる

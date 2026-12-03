@@ -4,10 +4,14 @@
 [CmdletBinding()]
 param(
     [string]$Bin = (Join-Path $PSScriptRoot '../../src/bazel-bin'),
-    [ValidateRange(1, 100)][int]$Runs = 5
+    [ValidateRange(1, 100)][int]$Runs = 5,
+    [string]$HanjaDataDirectory,
+    [switch]$ComparisonOnly,
+    [ValidateRange(0, 75)][int]$ContentionPercent = 0
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $binDirectory = Get-Item -LiteralPath $Bin
 $binDirectory = $binDirectory.ResolveLinkTarget($true) ?? $binDirectory
 $Bin = $binDirectory.FullName
@@ -24,12 +28,27 @@ $second = $remaining -band (-$remaining)
 $affinity = [IntPtr]($first -bor $second)
 
 function Invoke-Probe {
-    param([string]$Path, [string[]]$Arguments)
+    param([string]$Path, [string]$Test, [string[]]$Markers)
 
-    & $Path @Arguments
-    if ($LASTEXITCODE -ne 0) {
+    $lines = & $Path "--gtest_filter=$Test" --gtest_color=no 2>&1 |
+        ForEach-Object { $_.ToString() }
+    $code = $LASTEXITCODE
+    $lines | Write-Output
+    $started = @($lines -cmatch '^\[ RUN      \] ')
+    if ($started.Count -ne 1 -or $started[0] -cne "[ RUN      ] $Test" -or
+        $lines -cmatch '^\[  SKIPPED \]') {
         $script:failed = $true
-        Write-Warning "$Path exited with code $LASTEXITCODE"
+        Write-Warning "$Test must execute exactly once without skipping."
+    }
+    foreach ($marker in $Markers) {
+        if (!($lines -cmatch "^$([regex]::Escape($marker))")) {
+            $script:failed = $true
+            Write-Warning "$Test did not emit '$marker'."
+        }
+    }
+    if ($code -ne 0) {
+        $script:failed = $true
+        Write-Warning "$Test exited with code $code."
     }
 }
 
@@ -50,6 +69,7 @@ function Resolve-Product {
 }
 
 $failed = $false
+$loadJobs = @()
 try {
     $runner.ProcessorAffinity = $affinity
     $runner.PriorityClass = 'BelowNormal'
@@ -61,51 +81,113 @@ try {
     $env:MOZC_KO_PERF_TIP = Resolve-Product 'win32/tip/mozc_tip64.dll'
     $serverPath = Resolve-Product 'server/mozc_server_win.exe'
     $env:MOZC_KO_PERF_AFFINITY = $affinity.ToInt64().ToString()
-    $probes = @(
-        'KoreanTipPerf.ActivateUnregisteredTip'
-        'KoreanTsfTest.ReportsAddedComAndRendererLatency'
-        'KoreanTsfTest.ReportsHanjaColdKeyLatency'
-        'KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText'
-        'KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow'
-    )
-    foreach ($probe in $probes) {
-        for ($run = 1; $run -le $Runs; $run++) {
-            Write-Output "$probe run $run/$Runs"
-            Invoke-Probe $test @("--gtest_filter=$probe")
+    if (!$HanjaDataDirectory) { $HanjaDataDirectory = Join-Path $Bin 'hanja' }
+    $env:MOZC_KO_PERF_HANJA_DIR = (Resolve-Path -LiteralPath $HanjaDataDirectory).Path
+    $hanja = Join-Path $env:MOZC_KO_PERF_HANJA_DIR 'hanja.bin'
+    $symbols = Join-Path $env:MOZC_KO_PERF_HANJA_DIR 'symbols.bin'
+    foreach ($table in @($hanja, $symbols)) {
+        if (!(Test-Path -LiteralPath $table -PathType Leaf)) {
+            throw "Missing packaged Hanja table: $table"
         }
     }
-    for ($run = 1; $run -le $Runs; $run++) {
-        foreach ($owned in @(($run % 2), (1 - $run % 2))) {
-            if ($owned) {
-                $env:MOZC_KO_PERF_OWNED_PREDICTOR = '1'
-            } else {
-                Remove-Item Env:MOZC_KO_PERF_OWNED_PREDICTOR -ErrorAction SilentlyContinue
+    $predictor = Join-Path $PSScriptRoot '../../src/ko_predict/korean_prediction_bundle.bin'
+    $morph = Join-Path $Bin 'ko_morph/morph.bin'
+    $modelProbe = Join-Path $Bin 'win32/tip/korean_model_probe.exe'
+    $revision = git -C (Join-Path $PSScriptRoot '../..') rev-parse HEAD
+    Write-Output "Perf revision=$revision runs=$Runs affinity=$($affinity.ToInt64()) priority=BelowNormal contention_percent=$ContentionPercent comparison_only=$ComparisonOnly"
+    if ($ContentionPercent) {
+        foreach ($cpu in @($first, $second)) {
+            $loadJobs += Start-Job -ArgumentList $cpu, $ContentionPercent -ScriptBlock {
+                param([long]$CpuMask, [int]$Percent)
+                $ErrorActionPreference = 'Stop'
+                $p = Get-Process -Id $PID
+                $p.ProcessorAffinity = [IntPtr]$CpuMask
+                $p.PriorityClass = 'Normal'
+                "load_ready affinity=$CpuMask priority=Normal duty_percent=$Percent"
+                $busyMs = 20.0 * $Percent / 100
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                while ($true) {
+                    $clock.Restart()
+                    while ($clock.Elapsed.TotalMilliseconds -lt $busyMs) {}
+                    Start-Sleep -Milliseconds ([int](20 - $busyMs))
+                }
             }
-            Write-Output "KoreanModelsPerf.FirstUse run $run/$Runs owned=$owned"
-            Invoke-Probe $test @('--gtest_filter=KoreanModelsPerf.FirstUse')
+        }
+        foreach ($job in $loadJobs) {
+            $startup = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $ready = Receive-Job $job
+                if ($job.State -in @('Failed', 'Stopped', 'Completed') -or
+                    $startup.Elapsed.TotalSeconds -gt 30) {
+                    throw 'Contention worker did not start.'
+                }
+                if (!$ready) { Start-Sleep -Milliseconds 100 }
+            } until ($ready)
+            Write-Output $ready
+        }
+    }
+    $probes = [ordered]@{
+        'KoreanTipPerf.ActivateUnregisteredTip' = @('TIP activate_ms=')
+        'KoreanTsfTest.ReportsAddedComAndRendererLatency' = @(
+            'TSF first key ms', 'TSF sync added ms',
+            'TSF refused sync then async through deferred read added ms'
+        )
+        'KoreanTsfTest.ReportsHanjaColdKeyLatency' = @('Hanja cold_key_ms=', 'Hanja symbol_key=1')
+        'KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText' = @('Hanja warm with_context')
+        'KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow' = @(
+            'renderer first_window_from_first_key_ms=', 'renderer tab_commit=1'
+        )
+    }
+    foreach ($probe in $probes.Keys) {
+        for ($run = 1; $run -le $Runs; $run++) {
+            Write-Output "$probe run $run/$Runs"
+            Invoke-Probe $test $probe $probes[$probe]
+        }
+    }
+    if (!$ComparisonOnly) {
+        for ($run = 1; $run -le $Runs; $run++) {
+            $modes = if ($run % 2) { 'owned', 'view' } else { 'view', 'owned' }
+            foreach ($mode in $modes) {
+                Write-Output "korean_model_probe run $run/$Runs mode=$mode"
+                & $modelProbe $mode $hanja $symbols $predictor $morph
+                if ($LASTEXITCODE) {
+                    $failed = $true
+                    Write-Warning "korean_model_probe exited with code $LASTEXITCODE."
+                }
+            }
         }
     }
 
-    $server = Start-Process -FilePath $serverPath -PassThru -WindowStyle Hidden
-    try {
-        if ($server.WaitForExit(5000)) {
-            throw "Server exited before sampling. Exit code $($server.ExitCode)."
+    for ($run = 1; $run -le $Runs; $run++) {
+        $server = Start-Process -FilePath $serverPath -PassThru -WindowStyle Hidden
+        try {
+            if ($server.WaitForExit(5000)) {
+                throw "Server exited before sampling. Exit code $($server.ExitCode)."
+            }
+            $server.Refresh()
+            if ($server.ProcessorAffinity -ne $affinity -or $server.PriorityClass -ne 'BelowNormal') {
+                throw "Server did not inherit the CPU mask and priority."
+            }
+            "server run=$run/$Runs working_set_mib=$($server.WorkingSet64 / 1MB) peak_working_set_mib=$($server.PeakWorkingSet64 / 1MB) private_commit_mib=$($server.PrivateMemorySize64 / 1MB)"
+        } finally {
+            if (!$server.HasExited) { $server.Kill(); $server.WaitForExit() }
+            $server.Dispose()
         }
-        $server.Refresh()
-        if ($server.ProcessorAffinity -ne $affinity -or $server.PriorityClass -ne 'BelowNormal') {
-            throw "Server did not inherit the CPU mask and priority."
+    }
+    foreach ($file in @($test, $env:MOZC_KO_TSF_TEST_RENDERER_PATH,
+                        $env:MOZC_KO_PERF_TIP, $serverPath, $hanja, $symbols,
+                        $predictor, $morph)) {
+        if (Test-Path -LiteralPath $file) {
+            "SHA256 $((Get-FileHash -LiteralPath $file).Hash) $file"
         }
-        [pscustomobject]@{
-            Process = 'server (idle)'
-            WorkingSetMiB = [math]::Round($server.WorkingSet64 / 1MB, 2)
-            PeakWorkingSetMiB = [math]::Round($server.PeakWorkingSet64 / 1MB, 2)
-            PrivateCommitMiB = [math]::Round($server.PrivateMemorySize64 / 1MB, 2)
-        } | Format-List
-    } finally {
-        if (!$server.HasExited) { $server.Kill() }
-        $server.Dispose()
+    }
+    if (!$ComparisonOnly) {
+        if (Test-Path -LiteralPath $modelProbe) {
+            "SHA256 $((Get-FileHash -LiteralPath $modelProbe).Hash) $modelProbe"
+        }
     }
 } finally {
+    if ($loadJobs) { $loadJobs | Remove-Job -Force }
     $runner.ProcessorAffinity = $savedAffinity
     $runner.PriorityClass = $savedPriority
 }
