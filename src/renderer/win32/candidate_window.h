@@ -33,11 +33,14 @@
 #include <atlbase.h>
 #include <atltypes.h>
 #include <atlwin.h>
+#include <uiautomationcore.h>
+#include <wil/com.h>
 #include <wil/resource.h>
 #include <windows.h>
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "base/const.h"
 #include "base/coordinates.h"
@@ -51,6 +54,8 @@
 namespace mozc {
 namespace renderer {
 namespace win32 {
+
+class CandidateProvider;
 
 // As Discussed in b/2317702, UI windows are disabled by default because it is
 // hard for a user to find out what caused the problem than finding that the
@@ -74,14 +79,17 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   BEGIN_MSG_MAP(CandidateWindow)
   MESSAGE_HANDLER(WM_CREATE, OnCreate)
   MESSAGE_HANDLER(WM_DESTROY, OnDestroy)
+  MESSAGE_HANDLER(WM_GETOBJECT, OnGetObject)
   MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
   MESSAGE_HANDLER(WM_GETMINMAXINFO, OnGetMinMaxInfo)
   MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
   MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
   MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)
   MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
+  MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnSystemColorChange)
   MESSAGE_HANDLER(WM_PAINT, OnPaint)
   MESSAGE_HANDLER(WM_PRINTCLIENT, OnPrintClient)
+  MESSAGE_HANDLER(WM_WINDOWPOSCHANGED, OnWindowPosChanged)
   END_MSG_MAP()
 
   // Does not take ownership of |text_renderer|, which must outlive this window.
@@ -108,6 +116,7 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   void UpdateDpi(uint32_t dpi);
 
   void UpdateLayout(const commands::CandidateWindow& candidate_window);
+  void PublishAccessibility();
   void SetSendCommandInterface(
       client::SendCommandInterface* send_command_interface);
 
@@ -118,6 +127,14 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   Rect GetFirstRowInClientCord() const;
 
  private:
+  friend class CandidateProvider;
+  LRESULT OnGetObject(UINT, WPARAM, LPARAM, BOOL&);
+  LRESULT OnWindowPosChanged(UINT, WPARAM, LPARAM, BOOL&);
+  LRESULT OnSystemColorChange(UINT, WPARAM, LPARAM, BOOL&);
+  void DisconnectAccessibility();
+  std::wstring AccessibleCandidateName(int row) const;
+  int FocusedRow() const;
+
   void DoPaint(HDC dc);
 
   void DrawCells(HDC dc);
@@ -128,6 +145,8 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   void DrawInformationIcon(HDC dc);
   void DrawBackground(HDC dc);
   void DrawFrame(HDC dc);
+  COLORREF PaintColor(int system_color,
+                      const RendererStyle::RGBAColor& normal_color) const;
 
   // Recomputes DPI-dependent cached resources (footer logo and indicator
   // width) for the current |dpi_|.
@@ -206,7 +225,13 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   int indicator_width_;
   bool metrics_changed_;
   bool mouse_moving_;
+  bool high_contrast_ = false;
+  bool accessibility_disconnected_ = false;
   RendererStyle style_;
+  wil::com_ptr_nothrow<IRawElementProviderSimple> accessibility_;
+  int accessibility_generation_ = 0;
+  int announced_generation_ = -1;
+  int announced_row_ = -1;
 };
 
 }  // namespace win32

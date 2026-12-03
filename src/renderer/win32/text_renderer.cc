@@ -273,9 +273,10 @@ class DirectWriteTextRenderer : public TextRenderer {
   }
 
   void RenderText(HDC dc, const std::wstring_view text, const Rect& rect,
-                  FONT_TYPE font_type) const override {
+                  FONT_TYPE font_type,
+                  std::optional<COLORREF> color) const override {
     std::vector<TextRenderingInfo> infolist;
-    infolist.emplace_back(std::wstring(text), rect);
+    infolist.emplace_back(std::wstring(text), rect).color = color;
     RenderTextList(dc, infolist, font_type);
   }
 
@@ -323,12 +324,12 @@ class DirectWriteTextRenderer : public TextRenderer {
     if (FAILED(hr)) {
       return hr;
     }
-    constexpr D2D1_DRAW_TEXT_OPTIONS option =
-        D2D1_DRAW_TEXT_OPTIONS_NONE | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
     dc_render_target_->BeginDraw();
     dc_render_target_->SetTransform(D2D1::Matrix3x2F::Identity());
     for (size_t i = 0; i < display_list.size(); ++i) {
       const auto& item = display_list[i];
+      brush->SetColor(
+          ToD2DColor(item.color.value_or(render_info_[font_type].color)));
       const D2D1_RECT_F render_rect = {
           static_cast<float>(item.rect.Left()),
           static_cast<float>(item.rect.Top()),
@@ -338,7 +339,9 @@ class DirectWriteTextRenderer : public TextRenderer {
       dc_render_target_->DrawText(
           item.text.data(), item.text.size(),
           render_info_[font_type].format_to_render.get(), render_rect,
-          brush.get(), option);
+          brush.get(),
+          item.color ? D2D1_DRAW_TEXT_OPTIONS_NONE
+                     : D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
     }
     return dc_render_target_->EndDraw();
   }

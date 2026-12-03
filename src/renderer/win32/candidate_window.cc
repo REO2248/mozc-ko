@@ -35,8 +35,10 @@
 #include <wil/resource.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -233,6 +235,12 @@ CandidateWindow::CandidateWindow(TextRenderer* text_renderer)
 
 CandidateWindow::~CandidateWindow() = default;
 
+COLORREF CandidateWindow::PaintColor(
+    int system_color, const RendererStyle::RGBAColor& normal_color) const {
+  return high_contrast_ ? ::GetSysColor(system_color)
+                        : ToColorRef(normal_color);
+}
+
 void CandidateWindow::UpdateDpiDependentResources() {
   style_ = GetScaledRendererStyle(dpi_);
   const double scale_factor = GetDPIScalingFactor(dpi_);
@@ -294,6 +302,7 @@ void CandidateWindow::EnableOrDisableWindowForWorkaround() {
 }
 
 void CandidateWindow::OnDestroy() {
+  DisconnectAccessibility();
   // PostQuitMessage may stop the message loop even though other
   // windows are not closed. WindowManager should close these windows
   // before process termination.
@@ -413,6 +422,12 @@ void CandidateWindow::DoPaint(HDC dc) {
 
   ::SetBkMode(dc, TRANSPARENT);
 
+  HIGHCONTRAST contrast{};
+  contrast.cbSize = sizeof(contrast);
+  high_contrast_ = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(contrast),
+                                          &contrast, 0) &&
+                   (contrast.dwFlags & HCF_HIGHCONTRASTON);
+
   DrawBackground(dc);
   DrawShortcutBackground(dc);
   DrawSelectedRect(dc);
@@ -435,6 +450,9 @@ void CandidateWindow::OnSettingChange(UINT uFlags, LPCTSTR /*lpszSection*/) {
     case SPI_SETNONCLIENTMETRICS:
       metrics_changed_ = true;
       break;
+    case SPI_SETHIGHCONTRAST:
+      Invalidate();
+      break;
     case SPI_SETACTIVEWINDOWTRACKING:
       EnableOrDisableWindowForWorkaround();
       [[fallthrough]];
@@ -444,8 +462,27 @@ void CandidateWindow::OnSettingChange(UINT uFlags, LPCTSTR /*lpszSection*/) {
   }
 }
 
+LRESULT CandidateWindow::OnSystemColorChange(UINT, WPARAM, LPARAM,
+                                             BOOL& handled) {
+  Invalidate();
+  handled = FALSE;
+  return 0;
+}
+
 void CandidateWindow::UpdateLayout(
     const commands::CandidateWindow& candidates) {
+  if (accessibility_) {
+    const auto same_candidate = [](const auto& old_row, const auto& new_row) {
+      return old_row.SerializeAsString() == new_row.SerializeAsString();
+    };
+    if (candidate_window_->size() != candidates.size() ||
+        !std::equal(candidate_window_->candidate().begin(),
+                    candidate_window_->candidate().end(),
+                    candidates.candidate().begin(),
+                    candidates.candidate().end(), same_candidate)) {
+      ++accessibility_generation_;
+    }
+  }
   *candidate_window_ = candidates;
 
   // If we detect any change of font parameters, update text renderer
@@ -635,6 +672,22 @@ Rect CandidateWindow::GetSelectionRectInScreenCord() const {
   return Rect();
 }
 
+int CandidateWindow::FocusedRow() const {
+  const int row = GetFocusedArrayIndex(*candidate_window_);
+  return row < candidate_window_->candidate_size() ? row : -1;
+}
+
+std::wstring CandidateWindow::AccessibleCandidateName(int row) const {
+  const auto& candidate = candidate_window_->candidate(row);
+  std::wstring name = GetDisplayStringByColumn(candidate, COLUMN_CANDIDATE);
+  const std::wstring description =
+      GetDisplayStringByColumn(candidate, COLUMN_DESCRIPTION);
+  if (!description.empty()) {
+    name += L", " + description;
+  }
+  return name;
+}
+
 Rect CandidateWindow::GetCandidateColumnInClientCord() const {
   DCHECK(table_layout_->IsLayoutFrozen()) << "Table layout is not frozen.";
 
@@ -656,6 +709,7 @@ void CandidateWindow::DrawCells(HDC dc) {
                                           TextRenderer::FONTSET_DESCRIPTION};
 
   DCHECK_EQ(std::size(kColumnTypes), std::size(kFontTypes));
+  const int focused_row = FocusedRow();
   for (size_t type_index = 0; type_index < std::size(kColumnTypes);
        ++type_index) {
     const COLUMN_TYPE column_type = kColumnTypes[type_index];
@@ -668,7 +722,11 @@ void CandidateWindow::DrawCells(HDC dc) {
       const std::wstring display_string =
           GetDisplayStringByColumn(candidate, column_type);
       const Rect text_rect = table_layout_->GetCellRect(i, column_type);
-      display_list.push_back(TextRenderingInfo(display_string, text_rect));
+      auto& item = display_list.emplace_back(display_string, text_rect);
+      if (high_contrast_) {
+        item.color = ::GetSysColor(i == focused_row ? COLOR_HIGHLIGHTTEXT
+                                                    : COLOR_WINDOWTEXT);
+      }
     }
     text_renderer_->RenderTextList(dc, display_list, font_type);
   }
@@ -685,15 +743,17 @@ void CandidateWindow::DrawVScrollBar(HDC dc) {
         candidate_window_->candidate(candidates_in_page - 1).index();
 
     const CRect background_crect = ToCRect(vscroll_rect);
-    FillSolidRect(dc, &background_crect,
-                  ToColorRef(style_.scrollbar_background_color()));
+    FillSolidRect(
+        dc, &background_crect,
+        PaintColor(COLOR_WINDOW, style_.scrollbar_background_color()));
 
     const mozc::Rect& indicator_rect = table_layout_->GetVScrollIndicatorRect(
         begin_index, end_index, candidates_total);
 
     const CRect indicator_crect = ToCRect(indicator_rect);
-    FillSolidRect(dc, &indicator_crect,
-                  ToColorRef(style_.scrollbar_indicator_color()));
+    FillSolidRect(
+        dc, &indicator_crect,
+        PaintColor(COLOR_WINDOWTEXT, style_.scrollbar_indicator_color()));
   }
 }
 
@@ -711,8 +771,9 @@ void CandidateWindow::DrawShortcutBackground(HDC dc) {
       shortcut_colmun_rect.origin.x = row_rect.Left();
       shortcut_colmun_rect.size.width = width;
       const CRect shortcut_colmun_crect = ToCRect(shortcut_colmun_rect);
-      FillSolidRect(dc, &shortcut_colmun_crect,
-                    ToColorRef(style_.shortcut_style().background_color()));
+      FillSolidRect(
+          dc, &shortcut_colmun_crect,
+          PaintColor(COLOR_WINDOW, style_.shortcut_style().background_color()));
     }
   }
 }
@@ -731,7 +792,8 @@ void CandidateWindow::DrawFooter(HDC dc) {
         wil::SelectObject(dc, static_cast<HPEN>(::GetStockObject(DC_PEN)));
     for (size_t i = 0, y = footer_rect.Top(); i < footer_separator_height;
          y++, i++) {
-      ::SetDCPenColor(dc, ToColorRef(style_.footer_border_colors(i)));
+      ::SetDCPenColor(
+          dc, PaintColor(COLOR_WINDOWTEXT, style_.footer_border_colors(i)));
       ::MoveToEx(dc, footer_rect.Left(), y, nullptr);
       ::LineTo(dc, footer_rect.Right(), y);
     }
@@ -741,8 +803,10 @@ void CandidateWindow::DrawFooter(HDC dc) {
       footer_rect.Left(), footer_rect.Top() + footer_separator_height,
       footer_rect.Width(), footer_rect.Height() - footer_separator_height);
 
-  // Draw gradient rect in the footer area
-  {
+  if (high_contrast_) {
+    const CRect rect = ToCRect(footer_content_rect);
+    FillSolidRect(dc, &rect, ::GetSysColor(COLOR_WINDOW));
+  } else {
     const RendererStyle::RGBAColor& footer_top_color =
         style_.footer_top_color();
     const RendererStyle::RGBAColor& footer_bottom_color =
@@ -770,7 +834,8 @@ void CandidateWindow::DrawFooter(HDC dc) {
 
   int left_used = 0;
 
-  if (candidate_window_->footer().logo_visible() && footer_logo_.is_valid()) {
+  if (!high_contrast_ && candidate_window_->footer().logo_visible() &&
+      footer_logo_.is_valid()) {
     const int top_offset =
         (footer_content_rect.Height() - footer_logo_display_size_.height) / 2;
     wil::unique_hdc src_dc(::CreateCompatibleDC(dc));
@@ -791,6 +856,9 @@ void CandidateWindow::DrawFooter(HDC dc) {
     left_used = footer_content_rect.Left() + footer_logo_display_size_.width;
   }
 
+  const std::optional<COLORREF> text_color =
+      high_contrast_ ? std::optional(::GetSysColor(COLOR_WINDOWTEXT))
+                     : std::nullopt;
   int right_used = 0;
   if (candidate_window_->footer().index_visible()) {
     const std::wstring index_guide_string =
@@ -801,7 +869,7 @@ void CandidateWindow::DrawFooter(HDC dc) {
                           footer_content_rect.Top(), index_guide_size.width,
                           footer_content_rect.Height());
     text_renderer_->RenderText(dc, index_guide_string, index_rect,
-                               TextRenderer::FONTSET_FOOTER_INDEX);
+                               TextRenderer::FONTSET_FOOTER_INDEX, text_color);
     right_used = index_guide_size.width;
   }
 
@@ -812,7 +880,7 @@ void CandidateWindow::DrawFooter(HDC dc) {
     const std::wstring footer_label =
         mozc::win32::Utf8ToWide(candidate_window_->footer().label());
     text_renderer_->RenderText(dc, L" " + footer_label + L" ", label_rect,
-                               TextRenderer::FONTSET_FOOTER_LABEL);
+                               TextRenderer::FONTSET_FOOTER_LABEL, text_color);
   } else if (candidate_window_->footer().has_sub_label()) {
     const std::wstring footer_sub_label =
         mozc::win32::Utf8ToWide(candidate_window_->footer().sub_label());
@@ -821,7 +889,8 @@ void CandidateWindow::DrawFooter(HDC dc) {
                           footer_content_rect.Height());
     const std::wstring text = L" " + footer_sub_label + L" ";
     text_renderer_->RenderText(dc, text, label_rect,
-                               TextRenderer::FONTSET_FOOTER_SUBLABEL);
+                               TextRenderer::FONTSET_FOOTER_SUBLABEL,
+                               text_color);
   }
 }
 
@@ -836,10 +905,12 @@ void CandidateWindow::DrawSelectedRect(HDC dc) {
 
     const CRect selected_rect =
         ToCRect(table_layout_->GetRowRect(focused_array_index));
-    FillSolidRect(dc, &selected_rect,
-                  ToColorRef(style_.focused_background_color()));
+    FillSolidRect(
+        dc, &selected_rect,
+        PaintColor(COLOR_HIGHLIGHT, style_.focused_background_color()));
 
-    ::SetDCBrushColor(dc, ToColorRef(style_.focused_border_color()));
+    ::SetDCBrushColor(
+        dc, PaintColor(COLOR_HIGHLIGHTTEXT, style_.focused_border_color()));
     ::FrameRect(dc, &selected_rect,
                 static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
   }
@@ -847,6 +918,7 @@ void CandidateWindow::DrawSelectedRect(HDC dc) {
 
 void CandidateWindow::DrawInformationIcon(HDC dc) {
   DCHECK(table_layout_->IsLayoutFrozen()) << "Table layout is not frozen.";
+  const int focused_row = FocusedRow();
   const double scale_factor = GetDPIScalingFactor(dpi_);
   for (size_t i = 0; i < candidate_window_->candidate_size(); ++i) {
     if (candidate_window_->candidate(i).has_information_id()) {
@@ -855,9 +927,10 @@ void CandidateWindow::DrawInformationIcon(HDC dc) {
       rect.right = rect.right - (2.0 * scale_factor);
       rect.top += (2.0 * scale_factor);
       rect.bottom -= (2.0 * scale_factor);
-      FillSolidRect(dc, &rect, ToColorRef(style_.scrollbar_indicator_color()));
-      ::SetDCBrushColor(dc, ToColorRef(style_.scrollbar_indicator_color()));
-      ::FrameRect(dc, &rect, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
+      FillSolidRect(
+          dc, &rect,
+          PaintColor(i == focused_row ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT,
+                     style_.scrollbar_indicator_color()));
     }
   }
 }
@@ -865,8 +938,9 @@ void CandidateWindow::DrawInformationIcon(HDC dc) {
 void CandidateWindow::DrawBackground(HDC dc) {
   const Rect client_rect(Point(0, 0), table_layout_->GetTotalSize());
   const CRect client_crect = ToCRect(client_rect);
-  FillSolidRect(dc, &client_crect,
-                ToColorRef(style_.candidate_style().background_color()));
+  FillSolidRect(
+      dc, &client_crect,
+      PaintColor(COLOR_WINDOW, style_.candidate_style().background_color()));
 }
 
 void CandidateWindow::DrawFrame(HDC dc) {
@@ -874,7 +948,7 @@ void CandidateWindow::DrawFrame(HDC dc) {
   const CRect client_crect = ToCRect(client_rect);
 
   // DC brush is available in Windows 2000 and later.
-  ::SetDCBrushColor(dc, ToColorRef(style_.border_color()));
+  ::SetDCBrushColor(dc, PaintColor(COLOR_WINDOWTEXT, style_.border_color()));
   ::FrameRect(dc, &client_crect,
               static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
 }

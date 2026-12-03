@@ -34,6 +34,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,6 +53,7 @@ struct TextRenderingInfo {
 
   std::wstring text;
   Rect rect;
+  std::optional<COLORREF> color;
 };
 
 // An interface which manages text rendering for Windows. This class
@@ -95,8 +97,9 @@ class TextRenderer {
                                       std::wstring_view str,
                                       int width) const = 0;
   // Renders the given |text|.
-  virtual void RenderText(HDC dc, std::wstring_view text, const Rect& rect,
-                          FONT_TYPE font_type) const = 0;
+  virtual void RenderText(
+      HDC dc, std::wstring_view text, const Rect& rect, FONT_TYPE font_type,
+      std::optional<COLORREF> color = std::nullopt) const = 0;
   virtual void RenderTextList(HDC dc,
                               absl::Span<const TextRenderingInfo> display_list,
                               FONT_TYPE font_type) const = 0;

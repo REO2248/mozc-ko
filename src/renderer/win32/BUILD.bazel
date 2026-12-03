@@ -118,7 +118,10 @@ mozc_cc_library(
 
 mozc_cc_library(
     name = "candidate_window",
-    srcs = ["candidate_window.cc"],
+    srcs = [
+        "candidate_accessibility.cc",
+        "candidate_window.cc",
+    ],
     hdrs = ["candidate_window.h"],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
@@ -131,6 +134,8 @@ mozc_cc_library(
         "//base/win32:wide_char",
         "//bazel/win32:gdi32",
         "//bazel/win32:msimg32",
+        "//bazel/win32:oleaut32",
+        "//bazel/win32:uiautomationcore",
         "//bazel/win32:user32",
         "//client:client_interface",
         "//protocol:candidate_window_cc_proto",
@@ -140,6 +145,24 @@ mozc_cc_library(
         "//renderer:table_layout",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
+        "@com_microsoft_wil//:wil",
+    ],
+)
+
+mozc_cc_test(
+    name = "candidate_accessibility_test",
+    srcs = ["candidate_accessibility_test.cc"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":candidate_window",
+        ":text_renderer",
+        "//base/win32:scoped_com",
+        "//bazel/win32:ole32",
+        "//bazel/win32:oleaut32",
+        "//bazel/win32:uiautomationcore",
+        "//protocol:candidate_window_cc_proto",
+        "//testing:gunit_main",
         "@com_microsoft_wil//:wil",
     ],
 )

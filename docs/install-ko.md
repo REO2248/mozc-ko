@@ -124,6 +124,8 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
   ユーザーの既定入力方式の切替か入力方式の削除を失敗させた場合は、MSI がエラーを表示し、
   登録とユーザーの有効入力方式がロールバックされることを確認します。
 
+候補ウィンドウ・韓国語設定・辞書ツールの Narrator、キーボード操作、表示倍率の確認には、[Windows のアクセシビリティ確認](windows-accessibility-ko.md)を参照してください。
+
 ## アンインストール
 
 1. `Win+Space` で別の入力方式に切り替え、mozc-ko を使ったアプリを閉じます。

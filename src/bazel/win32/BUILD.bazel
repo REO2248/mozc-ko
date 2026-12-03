@@ -110,11 +110,19 @@ mozc_win32_lib(
 )
 
 mozc_win32_lib(
+    name = "oleaut32",
+)
+
+mozc_win32_lib(
     name = "pathcch",
 )
 
 mozc_win32_lib(
     name = "shcore",
+)
+
+mozc_win32_lib(
+    name = "uiautomationcore",
 )
 
 mozc_win32_lib(

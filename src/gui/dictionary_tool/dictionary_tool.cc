@@ -223,6 +223,13 @@ DictionaryTool::DictionaryTool(QWidget* parent)
     dic_content_->setShowGrid(false);
   }
 
+  dic_list_->setAccessibleName(tr("Dictionary list"));
+  dic_content_->setAccessibleName(tr("Dictionary entries"));
+  setTabOrder(dic_menu_button_, new_word_button_);
+  setTabOrder(new_word_button_, delete_word_button_);
+  setTabOrder(delete_word_button_, dic_list_);
+  setTabOrder(dic_list_, dic_content_);
+  dic_content_->setTabKeyNavigation(false);
   dic_content_->setWordWrap(false);
   dic_content_->verticalHeader()->hide();
   dic_content_->horizontalHeader()->setStretchLastSection(true);
@@ -272,6 +279,7 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   } else {
     QShortcut* shortcut =
         new QShortcut(QKeySequence(QKeySequence::Delete), dic_content_);
+    shortcut->setContext(Qt::WidgetShortcut);
     connect(shortcut, SIGNAL(activated()), this, SLOT(DeleteWord()));
   }
 
@@ -285,11 +293,35 @@ DictionaryTool::DictionaryTool(QWidget* parent)
   connect(dic_list_, SIGNAL(customContextMenuRequested(const QPoint&)), this,
           SLOT(OnContextMenuRequestedForList(const QPoint&)));
 
+  // Anchor keyboard menus to the current item.
+  auto* entry_menu = new QShortcut(dic_content_);
+  entry_menu->setKeys(
+      {QKeySequence(Qt::Key_Menu), QKeySequence(Qt::SHIFT | Qt::Key_F10)});
+  entry_menu->setContext(Qt::WidgetShortcut);
+  connect(entry_menu, &QShortcut::activated, this, [this] {
+    if (auto* item = dic_content_->currentItem()) {
+      dic_content_->scrollToItem(item);
+      OnContextMenuRequestedForContent(
+          dic_content_->visualItemRect(item).center());
+    }
+  });
+  auto* dictionary_menu = new QShortcut(dic_list_);
+  dictionary_menu->setKeys(entry_menu->keys());
+  dictionary_menu->setContext(Qt::WidgetShortcut);
+  connect(dictionary_menu, &QShortcut::activated, this, [this] {
+    if (auto* item = dic_list_->currentItem()) {
+      dic_list_->scrollToItem(item);
+      OnContextMenuRequestedForList(dic_list_->visualItemRect(item).center());
+    }
+  });
+
   // Set up the menu for dictionary related operations.
   new_action_ = dic_menu_->addAction(tr("New dictionary..."));
   rename_action_ = dic_menu_->addAction(tr("Rename dictionary..."));
   delete_action_ = dic_menu_->addAction(tr("Delete dictionary"));
   find_action_ = dic_menu_->addAction(tr("Find..."));
+  find_action_->setShortcut(QKeySequence::Find);
+  addAction(find_action_);
   dic_menu_->addSeparator();
   import_create_action_ =
       dic_menu_->addAction(tr("Import as new dictionary..."));
@@ -1179,7 +1211,8 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
     return;
   }
 
-  QMenu* menu = new QMenu(this);
+  QMenu context_menu(this);
+  QMenu* menu = &context_menu;
   QAction* add_action = menu->addAction(tr("Add a word"));
 
   // Count the number of selected words and create delete menu with an
@@ -1230,7 +1263,8 @@ void DictionaryTool::OnContextMenuRequestedForContent(const QPoint& pos) {
   }
   QAction* edit_comment_action = menu->addAction(tr("Edit comment"));
 
-  QAction* selected_action = menu->exec(QCursor::pos());
+  QAction* selected_action =
+      menu->exec(dic_content_->viewport()->mapToGlobal(pos));
 
   if (selected_action == add_action) {
     AddWord();
@@ -1265,13 +1299,15 @@ void DictionaryTool::OnContextMenuRequestedForList(const QPoint& pos) {
     return;
   }
 
-  QMenu* menu = new QMenu(this);
+  QMenu context_menu(this);
+  QMenu* menu = &context_menu;
 
   QAction* rename_action = menu->addAction(tr("Rename..."));
   QAction* delete_action = menu->addAction(tr("Delete"));
   QAction* import_action = menu->addAction(tr("Import to this dictionary..."));
   QAction* export_action = menu->addAction(tr("Export this dictionary..."));
-  QAction* selected_action = menu->exec(QCursor::pos());
+  QAction* selected_action =
+      menu->exec(dic_list_->viewport()->mapToGlobal(pos));
 
   if ((rename_action != nullptr) && (selected_action == rename_action)) {
     RenameDictionary();
