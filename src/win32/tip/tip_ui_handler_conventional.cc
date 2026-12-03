@@ -289,7 +289,8 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
                                target_range.get(), &text_rect, &clipped);
   bool use_view_anchor = false;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  if (korean->session.HasHanja() && (FAILED(hr) || ::IsRectEmpty(&text_rect))) {
+  const bool has_hanja = korean->session.HasHanja();
+  if (has_hanja && (FAILED(hr) || ::IsRectEmpty(&text_rect))) {
     // Chromium can reject geometry before its composition start even though
     // that part of the text store is readable and writable. Ask for geometry
     // at the selection end first, then use the visible view if needed.
@@ -298,9 +299,19 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
       hr = TipRangeUtil::GetTextExt(context_view.get(), read_cookie,
                                     caret.get(), &text_rect, &clipped);
     }
-    use_view_anchor = !::IsRectEmpty(&document_rect) &&
-                      (FAILED(hr) || ::IsRectEmpty(&text_rect));
   }
+  // Chromium can update the composition in TSF before the new character
+  // bounds arrive from the page. Use the visible edit view while the caret
+  // has no geometry. A later layout notification restores the caret anchor.
+  // A zero-width caret with a valid height still provides a usable anchor.
+  const bool missing_bounds =
+      SUCCEEDED(hr) && text_rect.left == text_rect.right &&
+      text_rect.top == text_rect.bottom;
+  const bool missing_hanja_bounds =
+      has_hanja && (FAILED(hr) || ::IsRectEmpty(&text_rect));
+  use_view_anchor = !::IsRectEmpty(&document_rect) &&
+                    (hr == TF_E_NOLAYOUT || missing_bounds ||
+                     missing_hanja_bounds);
   if (use_view_anchor) {
     text_rect = {document_rect.left, document_rect.top, document_rect.left + 1,
                  document_rect.top + 1};
