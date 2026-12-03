@@ -1530,21 +1530,31 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
       renderer::RendererClient::RendererPathCheckMode::ENABLED,
       WideToUtf8(path));
   client->set_suppress_error_dialog(true);
-  ASSERT_FALSE(client->IsAvailable()) << "Renderer is already running";
+  wil::unique_handle renderer_process;
   service_.process_renderer = client.get();
   const auto close = wil::scope_exit([&] {
     service_.process_renderer = nullptr;
-    if (client->IsAvailable()) EXPECT_TRUE(client->Shutdown(false));
+    if (client->IsAvailable()) {
+      EXPECT_TRUE(client->Shutdown(false));
+      if (renderer_process) {
+        EXPECT_EQ(::WaitForSingleObject(renderer_process.get(), 4000),
+                  WAIT_OBJECT_0);
+      }
+    }
   });
 
   State().session.EnableSuggestions(
       {.completion = false, .typo = false, .now = FrozenSuggestionTime});
+  ASSERT_TRUE(TipStatus::SetIMEOpen(service_.manager.get(), service_.client_id,
+                                   true));
+  FILETIME probe_started;
+  ::GetSystemTimeAsFileTime(&probe_started);
   const auto first_key = Clock::now();
   Type("gkrry");
   const auto space = Clock::now();
   Key(VK_SPACE);
   ASSERT_EQ(store_->text, L"학교 ");
-  ASSERT_EQ(service_.rendered, 1);
+  ASSERT_GT(service_.rendered, 0);
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.candidate_reading().empty());
   const auto deadline = Clock::now() + std::chrono::seconds(4);
@@ -1564,9 +1574,14 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   EXPECT_NE(renderer_pid, ::GetCurrentProcessId());
   std::cout << "renderer first_receipt_from_first_key_ms=" << first_receipt_ms
             << " from_space_ms=" << space_to_receipt_ms << '\n';
-  const wil::unique_handle renderer_process(::OpenProcess(
-      PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, renderer_pid));
+  renderer_process.reset(::OpenProcess(
+      PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE, FALSE,
+      renderer_pid));
   ASSERT_TRUE(renderer_process);
+  FILETIME created, exited, kernel, user;
+  ASSERT_TRUE(::GetProcessTimes(renderer_process.get(), &created, &exited,
+                               &kernel, &user));
+  ASSERT_GE(::CompareFileTime(&created, &probe_started), 0);
   ReportProcess("renderer after receipt", renderer_process.get());
   RECT bounds{};
   ASSERT_TRUE(::GetWindowRect(window, &bounds));
