@@ -81,10 +81,12 @@ TEST(KeyboardEditsTest, ModelsFiveSingleKeyErrors) {
   EXPECT_FALSE(seen[Edit::kSubstitute].contains("zk"));
   EXPECT_TRUE(seen[Edit::kInsert].contains("rks"));
   EXPECT_TRUE(seen[Edit::kInsert].contains("ark"));
+  EXPECT_FALSE(seen[Edit::kInsert].contains("Ark"));  // Same jamo as A alone.
   EXPECT_TRUE(seen[Edit::kDelete].contains("k"));
   EXPECT_TRUE(seen[Edit::kDelete].contains("r"));
   EXPECT_TRUE(seen[Edit::kTranspose].contains("kr"));
   EXPECT_TRUE(seen[Edit::kShift].contains("Rk"));
+  EXPECT_FALSE(seen[Edit::kShift].contains("rK"));  // Same jamo as K alone.
 
   int visits = 0;
   EXPECT_FALSE(edits.Visit(Keys("rk"), [&](auto, Edit, size_t) {
@@ -287,6 +289,21 @@ TEST(CorrectorTest, AdjustableMarginProtectsWinterByDefault) {
   const auto candidates = SuggestWithFixedClock(permissive, Keys("rudnf"));
   ASSERT_EQ(candidates.size(), 1);
   EXPECT_EQ(candidates.front().word, "겨우");
+}
+
+TEST(CorrectorTest, TouchTypingCostPrefersSameFingerWithoutNewProposals) {
+  const auto layout = hangul::LoadBuiltinLayout("dubeolsik").value();
+  const auto vocabulary = Vocabulary::FromTsv("나\t10\n바\t10\n");
+  const auto keys = Keys("ak");  // 마: A is above Z and below Q; S is beside A.
+  const Corrector flat(layout, vocabulary, hangul::Options(),
+                       {.use_touch_typing_costs = false});
+  const Corrector touch(layout, vocabulary);
+  const auto baseline = SuggestWithFixedClock(flat, keys);
+  ASSERT_EQ(baseline.size(), 2);
+  EXPECT_EQ(baseline.front().word, "나");
+  const auto ranked = SuggestWithFixedClock(touch, keys);
+  ASSERT_EQ(ranked.size(), 2);
+  EXPECT_EQ(ranked.front().word, "바");
 }
 
 TEST(CorrectorTest, MixedTextStaysOutOfCorrection) {

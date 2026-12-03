@@ -1,0 +1,10 @@
+Korean typing evaluation for mozc-ko
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent any contributor holds rights in this evaluation data,
+they dedicate them to the public domain under CC0 1.0 Universal.
+The intended words in typos.tsv come from the project's authored CC0 corpus
+(src/ko_predict/corpus/cc0/authored/NOTICE). The simulated key sequences and
+new clean controls were prepared for mozc-ko. No participant data or source
+examples from the research papers are included.

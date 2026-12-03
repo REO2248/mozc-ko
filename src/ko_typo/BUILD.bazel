@@ -12,6 +12,14 @@ py_binary(
     srcs = ["build_vocabulary.py"],
 )
 
+py_binary(
+    name = "build_typing_cases",
+    srcs = [
+        "build_typing_cases.py",
+        "build_vocabulary.py",
+    ],
+)
+
 mozc_run_build_tool(
     name = "generate_vocabulary",
     srcs = {"--notice": ["//ko_predict:cc0_authored_notice"]},
@@ -123,6 +131,40 @@ cc_binary(
         ":replay",
         "//hangul:engine",
         "//hangul:jamo",
+        "//hangul:keycode",
+        "//hangul:layout",
+        "@rules_cc//cc/runfiles",
+    ],
+)
+
+mozc_run_build_tool(
+    name = "generate_typing_pool",
+    testonly = True,
+    srcs = {"--controls": ["typing_data/clean.txt"]},
+    outs = {"--pool": "typing_pool.tsv"},
+    positional_srcs = ["//ko_predict:cc0_authored_domains"],
+    tool = ":build_typing_cases",
+)
+
+cc_binary(
+    name = "evaluate_typing",
+    testonly = True,
+    srcs = ["evaluate_typing.cc"],
+    args = [
+        "$(rlocationpath :data)",
+        "$(rlocationpath :generate_typing_pool)",
+        "$(rlocationpath typing_data/typos.tsv)",
+    ],
+    data = [
+        ":data",
+        ":generate_typing_pool",
+        "typing_data/NOTICE",
+        "typing_data/typos.tsv",
+    ],
+    deps = [
+        ":corrector",
+        ":replay",
+        "//hangul:engine",
         "//hangul:keycode",
         "//hangul:layout",
         "@rules_cc//cc/runfiles",

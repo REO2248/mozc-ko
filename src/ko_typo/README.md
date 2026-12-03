@@ -30,6 +30,14 @@ syllables, a candidate's score must reach
 `CorrectorOptions::original_margin_bits` to tune the protection. The default
 is 2.25 bits.
 
+For ANSI 두벌식, the touch-typing model adjusts the ranking of eligible
+candidates. It favors same-finger substitutions, across-hand transpositions
+and restoring Shift on tense consonants. The margin still uses the flat
+penalties above. By default the ranking uses this model. Set
+`CorrectorOptions::use_touch_typing_costs` to false for flat ranking.
+When bindings and combination rules have constant conditions, search also
+elides equivalent Shift toggles and redundant shifted insertions.
+
 The API allows up to 32 strokes and retains at most eight candidates during
 search. Each replay is capped at 96 bytes of UTF-8. A layout with any larger
 text binding is rejected during corrector construction, before the composer
@@ -113,3 +121,7 @@ names, honorifics, dialect, and alphanumeric words, plus real typing data,
 is still needed before enabling normal display. See [evaluation.csv](evaluation.csv)
 for candidate precision and separate clean and typo latency by domain and
 error class.
+
+See [the ANSI 두벌식 typing benchmark](typing_data/README.md) for
+literature-informed keystroke patterns, clean stress cases and measurements
+using the live suggestion budget.
