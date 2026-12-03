@@ -127,7 +127,7 @@ if ! start_server "$temp/replacement.log"; then
   echo 'Replacement Korean server did not become ready' >&2
   exit 1
 fi
-touch "$MOZC_KO_TEST_RESTART_DIR/ready"
+: > "$MOZC_KO_TEST_RESTART_DIR/ready"
 wait "$test_pid"
 test_pid=
 mapfile -t deletions < <(sed -nE 's/.*DeleteSurrounding: (-?[0-9]+ [0-9]+)$/\1/p' "$temp/headless.log")
