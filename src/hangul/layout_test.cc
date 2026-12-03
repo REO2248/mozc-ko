@@ -29,6 +29,8 @@
 
 #include "hangul/layout.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <random>
@@ -47,11 +49,62 @@ namespace {
 
 void ExpectSameCondition(const Condition& expected, const Condition& actual) {
   EXPECT_EQ(actual.constant(), expected.constant());
-  // The built-in conditional rules distinguish fresh and repeated strokes.
-  for (bool repeat : {false, true}) {
-    for (bool last_repeat : {false, true}) {
-      const ConditionInput input{.repeat = repeat, .last_repeat = last_repeat};
-      EXPECT_EQ(actual.Eval(input), expected.Eval(input));
+  if (expected.constant().has_value() && actual.constant().has_value()) {
+    return;
+  }
+  // Conditions read any of the three slots, the previous role and key, the two
+  // repeat flags, and the final-combination flag. Sweep every dimension with
+  // representative values so a difference in any operator is observable, not
+  // only in the two repeat flags the built-in rules happen to use today.
+  constexpr char32_t kEmpty = 0;
+  constexpr std::array<char32_t, 12> kJamo = {
+      U'ᄀ', U'ㄱ', U'ㅏ', U'ㅗ', U'ㅜ', U'ㅡ',
+      U'ㅣ', U'ᆨ', U'ᇂ', U'ᆞ', U'ᅡ', U'ᅵ'};
+  constexpr std::array<Role, 4> kLast = {Role::kNone, Role::kL, Role::kV,
+                                        Role::kT};
+  constexpr std::array<std::optional<uint32_t>, 3> kLastKey = {
+      std::nullopt, 0u, 42u};
+  constexpr std::array<std::array<char32_t, 3>, 4> kFilled = {{
+      {kEmpty, kEmpty, kEmpty},
+      {U'ᄀ', kEmpty, kEmpty},
+      {U'ᄀ', U'ㅏ', kEmpty},
+      {U'ᄀ', U'ㅏ', U'ᆨ'},
+  }};
+  const auto same = [&](const ConditionInput& input) {
+    EXPECT_EQ(actual.Eval(input), expected.Eval(input))
+        << "slot=" << static_cast<uint32_t>(input.slot[0]) << ","
+        << static_cast<uint32_t>(input.slot[1]) << ","
+        << static_cast<uint32_t>(input.slot[2])
+        << " last=" << static_cast<int>(input.last)
+        << " last_key="
+        << (input.last_key ? std::to_string(*input.last_key) : "none")
+        << " repeat=" << input.repeat
+        << " last_repeat=" << input.last_repeat
+        << " final_combined=" << input.final_combined;
+  };
+  for (const auto& slots : kFilled) {
+    for (const Role last : kLast) {
+      for (const auto& last_key : kLastKey) {
+        for (const bool repeat : {false, true}) {
+          for (const bool last_repeat : {false, true}) {
+            for (const bool final_combined : {false, true}) {
+              for (int index = 0; index < 3; ++index) {
+                for (const char32_t jamo : kJamo) {
+                  ConditionInput input;
+                  std::copy(slots.begin(), slots.end(), input.slot);
+                  input.slot[index] = jamo;
+                  input.last = last;
+                  input.last_key = last_key;
+                  input.repeat = repeat;
+                  input.last_repeat = last_repeat;
+                  input.final_combined = final_combined;
+                  same(input);
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

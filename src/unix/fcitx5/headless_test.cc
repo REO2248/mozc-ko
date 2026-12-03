@@ -393,6 +393,8 @@ void Run(fcitx::Instance& instance, bool& draw,
   if (const char* dir = std::getenv("MOZC_KO_TEST_RESTART_DIR")) {
     const std::filesystem::path control(dir);
     if (std::getenv("MOZC_KO_TEST_RESTART_DURING_COMPOSITION")) {
+      Require(proxy != nullptr,
+              "restart during composition needs the IPC race proxy");
       const auto preedit = [&] {
         return ic->inputPanel().clientPreedit().toString();
       };
@@ -406,48 +408,109 @@ void Run(fcitx::Instance& instance, bool& draw,
               "restart check could not compose a syllable");
       Require(std::ofstream(control / "request").good(),
               "could not request a server restart");
-      // The shell publishes "ready" once the replacement listener accepts
-      // connections. Session creation still happens on the first key, so wait
-      // with a deadline generous enough to absorb process startup.
-      const auto startup_deadline = Clock::now() + std::chrono::seconds(20);
-      while (!std::filesystem::exists(control / "ready")) {
-        Require(Clock::now() < startup_deadline,
-                "replacement converter did not start");
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      }
-      Require(preedit() == "가",
-              "restart changed frontend preedit without a key");
-      // Exactly one silenced key: the stale session commits its preedit and
-      // Space passes through instead of reaching the new session.
-      expect_commit("가");
-      Require(!send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
-              "stale session must commit cached preedit and forward Space");
-      // Distinguish a transient first-key timeout from a broken session: retry
-      // only from the empty state, within the same input context and with the
-      // normal production IPC deadline for every attempt.
-      const auto recovery_deadline = Clock::now() + std::chrono::seconds(15);
-      int retries = 0;
-      for (;;) {
-        if (send(FcitxKey_x, KEY_R)) {
-          Require(preedit() == "ㄱ", "replacement converter lost the onset");
-          if (send(FcitxKey_k, KEY_K)) {
-            Require(preedit() == "가",
-                    "replacement converter lost the syllable");
-            break;
-          }
-        }
-        Require(preedit().empty(), "timed-out key left stale preedit");
-        Require(Clock::now() < recovery_deadline,
-                "replacement converter did not recover in the same context");
-        ++retries;
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-      }
-      ic->reset();
-      std::cout
-          << "PASS converter restart during composition recovers in place ("
-          << retries << " retries)\n";
-      frontend->call<TestFrontend::destroyInputContext>(uuid);
-      instance.exit(0);
+      // Keep the Fcitx event loop running while waiting for the replacement
+      // listener. The addon answers a lost exchange with an asynchronous PING
+      // polled from a timer, so blocking this thread would stall recovery.
+      struct RestartState {
+        int phase = 0;  // 0: wait for ready, 1: first key, 2: normal key
+        int retries = 0;
+        Clock::time_point deadline = Clock::now() + std::chrono::seconds(30);
+      };
+      auto state = std::make_shared<RestartState>();
+      restart_timer = instance.eventLoop().addTimeEvent(
+          CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
+          [&instance, frontend, uuid, ic, control, send, preedit,
+           expect_commit, proxy, state](fcitx::EventSourceTime* timer,
+                                        uint64_t) {
+            Check(instance, [&] {
+              if (state->phase == 0) {
+                if (!std::filesystem::exists(control / "ready")) {
+                  Require(Clock::now() < state->deadline,
+                          "replacement converter did not start");
+                  timer->setNextInterval(5'000);
+                  timer->setOneShot();
+                  return;
+                }
+                // Session creation still happens on the first key, so give
+                // recovery its own generous ceiling from the moment the
+                // listener accepts connections.
+                state->deadline =
+                    Clock::now() + std::chrono::seconds(20);
+                Require(preedit() == "가",
+                        "restart changed frontend preedit without a key");
+                // Exactly one silenced key: the stale session commits its
+                // preedit and Space passes through instead of reaching the new
+                // session.
+                expect_commit("가");
+                Require(!send(FcitxKey_space, KEY_SPACE) && preedit().empty(),
+                        "stale session must commit cached preedit and forward "
+                        "Space");
+                state->phase = 1;
+                timer->setNextInterval(1'000);
+                timer->setOneShot();
+                return;
+              }
+              if (state->phase == 1) {
+                // Retry only the first key of a fresh session. It pays for
+                // session creation, so under the production IPC deadline it may
+                // pass through once. A timed-out first key has no cached
+                // preedit to commit, so retrying cannot surprise the frontend.
+                if (!send(FcitxKey_x, KEY_R)) {
+                  Require(preedit().empty(),
+                          "timed-out first key left stale preedit");
+                  ++state->retries;
+                  Require(Clock::now() < state->deadline,
+                          "replacement converter did not recover in the same "
+                          "context");
+                  timer->setNextInterval(5'000);
+                  timer->setOneShot();
+                  return;
+                }
+                Require(preedit() == "ㄱ",
+                        "replacement converter lost the onset");
+                // A normal key must fit the production budget, but a spike
+                // still recovers in place by committing the cached onset once.
+                // Hold the reply to reproduce that path deterministically and
+                // register the commit the addon will emit.
+                auto held = proxy->HoldNextReply();
+                expect_commit("ㄱ");
+                Require(!send(FcitxKey_k, KEY_K) && preedit().empty(),
+                        "held normal key did not commit the cached onset once");
+                Require(held->reply_applied_on_server.wait_for(
+                            std::chrono::seconds(1)) ==
+                            std::future_status::ready,
+                        "server did not apply the held normal key");
+                held->release.set_value();
+                state->phase = 2;
+                timer->setNextInterval(1'000);
+                timer->setOneShot();
+                return;
+              }
+              if (!send(FcitxKey_x, KEY_R)) {
+                Require(preedit().empty(),
+                        "timed-out first key left stale preedit");
+                ++state->retries;
+                Require(Clock::now() < state->deadline,
+                        "replacement converter did not recover in the same "
+                        "context");
+                timer->setNextInterval(5'000);
+                timer->setOneShot();
+                return;
+              }
+              Require(preedit() == "ㄱ", "replacement converter lost the onset");
+              Require(send(FcitxKey_k, KEY_K) && preedit() == "가",
+                      "replacement converter lost the syllable");
+              ic->reset();
+              std::cout
+                  << "PASS converter restart during composition recovers in "
+                     "place ("
+                  << state->retries << " retries)\n";
+              frontend->call<TestFrontend::destroyInputContext>(uuid);
+              instance.exit(0);
+            });
+            return true;
+          });
+      restart_timer->setOneShot();
       return;
     }
     Require(!send(FcitxKey_r, KEY_R), "key consumed with no server listening");

@@ -107,7 +107,7 @@ start_server() {
   # under load, so wait against a wall-clock deadline instead of a fixed count.
   local deadline=$((SECONDS + 20))
   while ((SECONDS < deadline)); do
-    kill -0 "$server_pid"
+    kill -0 "$server_pid" 2>/dev/null || return 1
     if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" &&
        [[ -d "$MOZC_KO_PROFILE_DIR" ]]; then
       return 0
@@ -115,6 +115,27 @@ start_server() {
     sleep 0.02
   done
   echo 'Korean server failed to create a fresh profile and listen' >&2
+  return 1
+}
+# Wait for the headless client to publish its restart request. Under load the
+# client's own startup and 가 composition can take longer than a fixed count of
+# polls, so use a generous wall-clock ceiling like start_server and only stop
+# early when the client has already exited.
+wait_for_restart_request() {
+  local log=$1
+  local what=$2
+  local deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
+    if [[ -f "$temp/restart/request" ]]; then
+      return 0
+    fi
+    if ! kill -0 "$restart_client_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.02
+  done
+  cat "$log" >&2
+  echo "Headless client did not request $what" >&2
   return 1
 }
 start_server
@@ -209,20 +230,7 @@ stop_server
 mkdir "$temp/restart"
 MOZC_KO_TEST_RESTART_DIR="$temp/restart" timeout 20 "${headless[@]}" > "$temp/restart.log" 2>&1 &
 restart_client_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
-  if [[ -f "$temp/restart/request" ]]; then
-    break
-  fi
-  if ! kill -0 "$restart_client_pid" 2>/dev/null; then
-    break
-  fi
-  sleep 0.02
-done
-if [[ ! -f "$temp/restart/request" ]]; then
-  cat "$temp/restart.log" >&2
-  echo 'Headless client did not request a server restart' >&2
-  exit 1
-fi
+wait_for_restart_request "$temp/restart.log" a server restart
 start_server
 : > "$temp/restart/ready"
 if wait "$restart_client_pid"; then
@@ -235,26 +243,17 @@ restart_client_pid=
 
 # Restart while a composition is live. The stale session must commit exactly
 # once and pass Space, then the same input context must recover even if the
-# replacement server is not scheduled for the first few keys.
+# replacement server is not scheduled for the first few keys. The IPC race
+# proxy injects the timeout deterministically so the test can run under the
+# production key deadline instead of the relaxed one.
 rm -f -- "$temp/restart/request" "$temp/restart/ready"
 MOZC_KO_TEST_RESTART_DIR="$temp/restart" \
 MOZC_KO_TEST_RESTART_DURING_COMPOSITION=1 \
+MOZC_KO_TEST_IPC_RACE=1 \
+MOZC_KO_TEST_RELAXED_TIMING=0 \
   timeout 75 "${headless[@]}" > "$temp/restart_composition.log" 2>&1 &
 restart_client_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
-  if [[ -f "$temp/restart/request" ]]; then
-    break
-  fi
-  if ! kill -0 "$restart_client_pid" 2>/dev/null; then
-    break
-  fi
-  sleep 0.02
-done
-if [[ ! -f "$temp/restart/request" ]]; then
-  cat "$temp/restart_composition.log" >&2
-  echo 'Headless client did not request a restart during composition' >&2
-  exit 1
-fi
+wait_for_restart_request "$temp/restart_composition.log" a restart during composition
 stop_server
 start_server
 : > "$temp/restart/ready"
