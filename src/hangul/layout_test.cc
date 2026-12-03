@@ -65,8 +65,8 @@ bool Has(const std::string& error, std::string_view part) {
 }
 
 TEST(LayoutTest, BuiltinsLoad) {
-  EXPECT_EQ(BuiltinIds(DataKind::kKeymap).size(), 5);
-  EXPECT_EQ(BuiltinIds(DataKind::kAutomaton).size(), 4);
+  EXPECT_EQ(BuiltinIds(DataKind::kKeymap).size(), 8);
+  EXPECT_EQ(BuiltinIds(DataKind::kAutomaton).size(), 6);
   for (const std::string& id : BuiltinIds(DataKind::kKeymap)) {
     const auto layout = LoadBuiltinLayout(id);
     ASSERT_TRUE(layout.ok()) << id << ": " << layout.status();
