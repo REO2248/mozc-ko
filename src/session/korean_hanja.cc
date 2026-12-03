@@ -175,7 +175,8 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
       request.reading.size() > kMaxHanjaReading * kSyllableBytes * 3) {
     return false;
   }
-  auto& conversion = conversion_.emplace();
+  conversion_.emplace(Conversion{});
+  auto& conversion = *conversion_;
   conversion.original = request.reading;
   conversion.dictionary = request.dictionary;
   conversion.history = request.history;

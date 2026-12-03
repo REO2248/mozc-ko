@@ -1,0 +1,84 @@
+// Copyright 2026, mozc-ko contributors.
+// SPDX-License-Identifier: BSD-3-Clause
+
+syntax = "proto3";
+
+package mozc.fcitx5ko;
+
+// Only the Korean IPC endpoint accepts these messages.
+message Request {
+  enum Operation {
+    UNSPECIFIED = 0;
+    reserved 4;
+    CLOSE = 1;
+    KEY = 2;
+    ACKNOWLEDGE = 3;
+  }
+  Operation operation = 1;
+  uint64 session_id = 2;
+  Key key = 3;
+  uint64 revision = 4;
+  bool active = 5;
+}
+
+message Key {
+  enum Kind {
+    BOUNDARY = 0;
+    PHYSICAL = 1;
+    BACKSPACE = 2;
+    SPACE = 3;
+    ENTER = 4;
+    TOGGLE = 5;
+    HANJA = 6;
+    REPAIR = 7;
+    RIGHT_ALT = 8;
+    RIGHT_CTRL = 9;
+  }
+  enum Action {
+    NONE = 0;
+    CANCEL = 1;
+    PREVIOUS = 2;
+    NEXT = 3;
+    PREVIOUS_PAGE = 4;
+    NEXT_PAGE = 5;
+    SELECT_NUMBER = 6;
+    TAB = 7;
+  }
+  Kind kind = 1;
+  string physical_code = 2;
+  bool shift = 3;
+  bool repeat = 4;
+  Action action = 5;
+  uint32 candidate_number = 6;
+  bool horizontal_arrow = 7;
+  // A bounded document selection or suffix, excluding the IME's preedit.
+  string document_text = 8;
+  bool selected = 9;
+  reserved 10, 13;
+  bool show_suggestions = 11;
+  // The revision the frontend verified and handed to its UI.
+  uint64 candidate_revision = 12;
+  // Document token including the digit this raw key will insert if passed on.
+  string number_token = 14;
+  bool clicked = 15;
+}
+
+message Response {
+  message Candidate {
+    string text = 1;
+    string annotation = 2;
+  }
+  uint64 session_id = 1;
+  bool consumed = 2;
+  bool active = 3;
+  string commit = 4;
+  string preedit = 5;
+  // Presence means the frontend must validate and replace the original text.
+  optional string original = 6;
+  repeated Candidate candidates = 7;
+  uint32 cursor = 8;
+  bool hanja = 9;
+  bool acknowledge = 10;
+  uint64 revision = 11;
+  string candidate_original = 12;
+}

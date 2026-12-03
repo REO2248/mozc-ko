@@ -95,7 +95,10 @@ mozc_cc_library(
     hdrs = [
         "mozc_server.h",
     ],
-    copts = ["$(STACK_FRAME_UNLIMITED)"],  # mozc_server.cc
+    copts = ["$(STACK_FRAME_UNLIMITED)"] + mozc_select(
+        linux = ["-DMOZC_ENABLE_FCITX5_KOREAN"],
+        wasm = [],
+    ),
     deps = [
         "//base:init_mozc",
         "//base:port",
@@ -109,6 +112,8 @@ mozc_cc_library(
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
     ] + mozc_select(
+        linux = ["//unix/fcitx5:korean_server"],
+        wasm = [],
         windows = ["//base/win32:winmain"],
     ),
 )

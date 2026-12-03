@@ -39,6 +39,7 @@ Build Instructions
 
 * [How to build Mozc for Android](docs/build_mozc_for_android.md): for Android library (`libmozc.so`)
 * [How to build Mozc for Linux](docs/build_mozc_for_linux.md): for Linux desktop
+* [Mozc Korean for Fcitx5](docs/install-fcitx5-ko.md)
 * [How to build Mozc for macOS](docs/build_mozc_in_osx.md): for macOS build
 * [How to build Mozc for Windows](docs/build_mozc_in_windows.md): for Windows
 
