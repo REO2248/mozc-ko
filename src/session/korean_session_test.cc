@@ -1013,8 +1013,7 @@ TEST_F(KoreanHanjaTest, MeasuresDocumentHoldoutRanking) {
     // promotion counts. A changed but still incorrect top row counts as wrong.
     std::cout << "hanja_eval\t" << document << '\t' << source_line << '\t'
               << reading << '\t' << HasHanjaSurfaceCue(reading, words, false)
-              << '\t'
-              << (rows.front().text == spelling) << '\t'
+              << '\t' << (rows.front().text == spelling) << '\t'
               << (frequency.front().text == spelling) << '\t'
               << (ranked.front().text == spelling) << '\t'
               << (rows.front().text != ranked.front().text) << '\t'

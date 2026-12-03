@@ -393,10 +393,10 @@ Analysis Segmenter::AnalyzeWord(std::string_view word, size_t byte_offset,
   }
 
   Pos pos = Pos::UNK;
-  int best = allow_unknown ? lattice[last][Index(pos)].cost +
-                                 Connection(pos, Pos::Boundary) +
-                                 kWholeUnknownPenalty
-                           : kUnreachable;
+  int best = allow_unknown
+                 ? lattice[last][Index(pos)].cost +
+                       Connection(pos, Pos::Boundary) + kWholeUnknownPenalty
+                 : kUnreachable;
   for (size_t i = 1; i < kPosCount; ++i) {
     if (i == Index(Pos::UNK) || lattice[last][i].cost == kUnreachable ||
         (require_hanja_noun && (i == Index(Pos::VCP) || i == Index(Pos::EP)))) {
