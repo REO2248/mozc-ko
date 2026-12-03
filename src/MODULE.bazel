@@ -231,6 +231,13 @@ pkg_config_repository(
     ],
 )
 
+# Fcitx5 is a system library used by the Korean Linux addon.
+pkg_config_repository(
+    name = "fcitx5_core",
+    exec_os = ["linux"],
+    packages = ["Fcitx5Core"],
+)
+
 # Qt for Linux
 pkg_config_repository(
     name = "qt_linux",

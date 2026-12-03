@@ -11,7 +11,7 @@ py_binary(
 
 mozc_run_build_tool(
     name = "hanja_data",
-    visibility = ["//session:__pkg__", "//win32/installer:__pkg__"],
+    visibility = ["//session:__pkg__", "//unix/fcitx5:__pkg__", "//win32/installer:__pkg__"],
     args = ["hanja"],
     srcs = {"--input": ["//data/libhangul:hanja.txt"]},
     outs = {"--output": "hanja.bin"},
@@ -20,7 +20,7 @@ mozc_run_build_tool(
 
 mozc_run_build_tool(
     name = "symbol_data",
-    visibility = ["//session:__pkg__", "//win32/installer:__pkg__"],
+    visibility = ["//session:__pkg__", "//unix/fcitx5:__pkg__", "//win32/installer:__pkg__"],
     args = ["symbols"],
     srcs = {"--input": ["//data/libhangul:mssymbol.txt"]},
     outs = {"--output": "symbols.bin"},
@@ -49,7 +49,7 @@ cc_library(
     name = "history",
     srcs = ["history.cc"],
     hdrs = ["history.h"],
-    visibility = ["//gui/config_dialog:__pkg__", "//session:__pkg__", "//win32/tip:__pkg__"],
+    visibility = ["//gui/config_dialog:__pkg__", "//session:__pkg__", "//unix/fcitx5:__pkg__", "//win32/tip:__pkg__"],
     deps = [
         "//base:file_util",
         "//base:process_mutex",

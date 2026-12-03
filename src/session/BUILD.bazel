@@ -73,7 +73,7 @@ mozc_cc_library(
         "korean_session.h",
         "korean_suggestions.h",
     ],
-    visibility = ["//win32/tip:__pkg__"],
+    visibility = ["//unix/fcitx5:__pkg__", "//win32/tip:__pkg__"],
     deps = [
         "//base:embedded_file",
         "//base/strings:unicode",

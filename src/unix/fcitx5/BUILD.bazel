@@ -1,0 +1,96 @@
+# Copyright 2026, mozc-ko contributors.
+# SPDX-License-Identifier: BSD-3-Clause
+
+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//build_tools:embed_file.bzl", "mozc_embed_file")
+
+cc_library(
+    name = "endpoint",
+    srcs = ["korean_ipc.cc"],
+    hdrs = ["korean_ipc.h"],
+    deps = [
+        "//base:file_util",
+        "//base:system_util",
+        "@com_google_absl//absl/log",
+    ],
+)
+
+proto_library(
+    name = "korean_ipc_proto",
+    srcs = ["korean_ipc.proto"],
+)
+
+cc_proto_library(
+    name = "korean_ipc_cc_proto",
+    deps = [":korean_ipc_proto"],
+)
+
+cc_binary(
+    name = "fcitx5-mozc-ko.so",
+    srcs = [
+        "addon.cc",
+        "key_event.cc",
+        "key_event.h",
+    ],
+    additional_linker_inputs = ["addon.lds"],
+    linkopts = [
+        "-Wl,--version-script=$(location addon.lds)",
+        "-Wl,-z,start-stop-visibility=hidden",
+    ],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_ipc_cc_proto",
+        "//hangul:keycode",
+        "//ipc",
+        "@com_google_absl//absl/time",
+        "@fcitx5_core",
+    ],
+)
+
+mozc_embed_file(
+    name = "hanja_table",
+    srcs = ["//hanja:hanja_data"],
+    out = "hanja_table.inc",
+    var_name = "kHanjaTable",
+)
+
+mozc_embed_file(
+    name = "symbol_table",
+    srcs = ["//hanja:symbol_data"],
+    out = "symbol_table.inc",
+    var_name = "kSymbolTable",
+)
+
+cc_library(
+    name = "korean_server",
+    srcs = [
+        "korean_server.cc",
+        ":hanja_table",
+        ":symbol_table",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//server:__pkg__"],
+    deps = [
+        ":endpoint",
+        ":korean_ipc_cc_proto",
+        "//base:embedded_file",
+        "//base:process_mutex",
+        "//base:random",
+        "//base:system_util",
+        "//hangul:keycode",
+        "//hanja:dictionary",
+        "//hanja:history",
+        "//ipc",
+        "//protocol:config_cc_proto",
+        "//session:korean_session",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_absl//absl/time",
+        "@com_google_protobuf//:protobuf",
+    ],
+)

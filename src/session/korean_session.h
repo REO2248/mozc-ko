@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "hangul/engine.h"
+#include "hangul/keycode.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "session/korean_suggestions.h"
@@ -58,6 +59,13 @@ class KoreanSession {
     bool horizontal_arrow = false;
     CandidateAction candidate_action = CandidateAction::kNone;
     uint8_t candidate_number = 0;
+    // Stable KeyboardEvent.code from hosts with native physical key mapping.
+    std::string_view physical_code;
+    std::string_view PhysicalCode() const {
+      return physical_code.empty()
+                 ? hangul::CodeFromWindowsScanCode(scan_code, extended)
+                 : physical_code;
+    }
   };
 
   struct HanjaRequest {
