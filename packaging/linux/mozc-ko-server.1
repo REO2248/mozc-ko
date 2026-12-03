@@ -1,0 +1,32 @@
+.\" Copyright 2026, mozc-ko contributors.
+.\" SPDX-License-Identifier: BSD-3-Clause
+.TH MOZC-KO-SERVER 1 "December 2026" "mozc-ko"
+.SH NAME
+mozc-ko-server \- serve the Mozc Korean input method for Fcitx 5
+.SH SYNOPSIS
+.B mozc-ko-server
+.SH DESCRIPTION
+.B mozc-ko-server
+provides Hangul composition, Hanja conversion and Korean suggestions for
+the Mozc Korean Fcitx 5 addon.
+Run it as the desktop session user, then select Mozc Korean in Fcitx 5.
+The server stays in the foreground and can be stopped with Ctrl+C.
+Run one Korean server for each user and profile.
+.SH ENVIRONMENT
+.TP
+.B MOZC_KO_PROFILE_DIR
+Absolute path to a dedicated Mozc profile directory.
+Set the same value for the server and Fcitx 5.
+The default is
+.I $XDG_CONFIG_HOME/mozc
+(or
+.I $HOME/.config/mozc
+if XDG_CONFIG_HOME is unset), with an existing
+.I $HOME/.mozc
+taking precedence.
+.SH FILES
+.TP
+.I korean-fcitx5.textproto
+Korean settings in the Mozc profile directory.
+.SH SEE ALSO
+.BR fcitx5 (1)

@@ -77,6 +77,21 @@ TEST(SpacingTest, Accepts64SyllablesWithSpacesAndIsDeterministic) {
   EXPECT_FALSE(SuggestBoundaries(text + ".가"));
 }
 
+TEST(SpacingTest, LongerCompositionWindowRequiresOptIn) {
+  std::string text;
+  for (size_t i = 0; i < kMaxCompositionSyllables / 2; ++i) text += "오늘";
+  EXPECT_FALSE(SuggestBoundaries(text));
+  for (const auto mode : {SpacingMode::kComplete, SpacingMode::kPreview}) {
+    const SpacingOptions options{.mode = mode,
+                                 .max_syllables = kMaxCompositionSyllables};
+    const auto boundaries = SuggestBoundaries(text, options);
+    ASSERT_TRUE(boundaries);
+    ASSERT_FALSE(boundaries->empty());
+    EXPECT_GT(boundaries->back().byte_offset, kMaxSyllables * 3);
+    EXPECT_FALSE(SuggestBoundaries(text + "가", options));
+  }
+}
+
 TEST(SpacingTest, RejectsInvalidUtf8AndOversizedByteInput) {
   EXPECT_FALSE(SuggestBoundaries("\xed\xa0\x80"));
   EXPECT_FALSE(SuggestBoundaries("학교\xe1"));

@@ -129,7 +129,8 @@ struct KoreanSuggestionModel::Impl {
       if (vocabulary) {
         corrector = std::make_unique<ko_typo::Corrector>(
             std::move(layout), vocabulary, hangul::Options(),
-            ko_typo::CorrectorOptions{.keyboard = options.keyboard});
+            ko_typo::CorrectorOptions{.keyboard = options.keyboard,
+                                      .original_margin_bits = 3.0});
       }
     }
     if (options.spacing) {

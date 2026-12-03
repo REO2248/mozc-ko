@@ -144,9 +144,11 @@ modifiers.
 | 한자 | Open Hanja candidates for the focused segment. Selecting one commits the preedit with that segment converted. |
 
 Edits pin split and join decisions while the affected text is still in
-preedit. At 64 complete syllables the IME commits a prefix and keeps the rest
-editable. It prefers a pinned split near the cut, then a stable model
-boundary. Already-stable gaps keep their displayed decisions across the cut.
+preedit. At 128 complete syllables the IME commits a prefix of 24–48
+syllables, leaving at least 80 syllables editable. Within that cut range it
+prefers the last pinned split, then the last stable model boundary. If neither
+is available, it cuts after 24 syllables without adding a separator.
+Already-stable gaps keep their displayed decisions across the cut.
 If the host refuses to reopen the composition, the tail stays in the IME
 until it can be displayed again or explicitly committed. Esc applies to the
 editable remainder. Space restores and accepts the proposal after Esc. Enter
@@ -176,8 +178,10 @@ synchronous key path against a test TSF text store.
 | Held-out replay | Lines | Longest run | Partial commits | Final boundary differences per line | Editing / navigation keys | Remaining committed errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Original sentences | 836 | 53 | 0 | 0.7428 | 510 / 3,395 | 0 |
-| Concatenated stress paragraphs | 164 | 200 | 490 | 6.2866 | 367 / 1,459 | 655 |
+| Concatenated stress paragraphs, 64-syllable baseline | 164 | 200 | 490 | 6.2866 | 367 / 1,459 | 655 |
+| Concatenated stress paragraphs, 128-syllable window | 164 | 200 | 264 | 6.2866 | 607 / 6,575 | 291 |
 
-Unassisted typing in the stress run had 824 errors in committed prefixes.
-The edit counts include only actions the simulated user could take while
-the relevant text remained editable.
+The longer window reduced unassisted errors in committed prefixes from 824
+to 443. Total unassisted boundary differences stayed the same. The simulated
+editor could reach more errors before commit and used more navigation keys
+to reach them from the end of the editable text.

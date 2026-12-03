@@ -27,7 +27,12 @@ using Segment = commands::Preedit::Segment;
 constexpr size_t kSyllableBytes = 3;
 constexpr size_t kPreviewBytes =
     kSyllableBytes * ko_spacing::kPreviewRightSyllables;
-static_assert(KoreanSession::kMaxNoSpaceSyllables == ko_spacing::kMaxSyllables);
+constexpr size_t kMinCommitBytes = 24 * kSyllableBytes;
+constexpr size_t kMaxCommitBytes = 48 * kSyllableBytes;
+static_assert(KoreanSession::kMaxNoSpaceSyllables <=
+              ko_spacing::kMaxCompositionSyllables);
+static_assert(kMaxCommitBytes + kPreviewBytes <
+              KoreanSession::kMaxNoSpaceSyllables * kSyllableBytes);
 
 size_t InitialHangulBytes(std::string_view text) {
   size_t bytes = 0;
@@ -131,7 +136,9 @@ void KoreanSession::ProposeNoSpaceBoundaries(std::string_view raw) {
                         std::min(no_space_prefix_.size(), kPreviewBytes);
   const auto append = [&](ko_spacing::SpacingMode mode, bool stable_part) {
     const auto proposals = ko_spacing::SuggestBoundaries(
-        constrained, {.fixed_joins = joins, .mode = mode});
+        constrained, {.fixed_joins = joins,
+                      .mode = mode,
+                      .max_syllables = kMaxNoSpaceSyllables});
     if (!proposals) return;
     for (const auto& proposal : *proposals) {
       const auto count =
@@ -230,18 +237,16 @@ KoreanSession::Output KoreanSession::ShowNoSpacePreedit(std::string commit,
           : std::string_view(raw);
   ProposeNoSpaceBoundaries(sample);
   if (InitialHangulBytes(raw) >= kMaxBytes) {
-    // Keep ample right context and prefer a word boundary. A run of joins
-    // also needs a bounded TSF composition, so cut it without inserting space.
-    const size_t preferred = (kMaxNoSpaceSyllables - 16) * kSyllableBytes;
-    const auto next = std::ranges::upper_bound(no_space_gaps_, preferred);
-    const size_t minimum = preferred / 2;
+    // Keep most of the long composition editable. Prefer a word boundary
+    // within the cut range, or cut a run of joins without inserting space.
+    const auto next = std::ranges::upper_bound(no_space_gaps_, kMaxCommitBytes);
     size_t cut = next == no_space_gaps_.begin()
-                     ? minimum
-                     : std::max(minimum, *std::prev(next));
-    for (auto pin = no_space_pins_.upper_bound(preferred);
+                     ? kMinCommitBytes
+                     : std::max(kMinCommitBytes, *std::prev(next));
+    for (auto pin = no_space_pins_.upper_bound(kMaxCommitBytes);
          pin != no_space_pins_.begin();) {
       --pin;
-      if (pin->first < minimum) break;
+      if (pin->first < kMinCommitBytes) break;
       if (pin->second) {
         cut = pin->first;
         break;

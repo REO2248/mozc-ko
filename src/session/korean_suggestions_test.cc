@@ -420,7 +420,7 @@ TEST(KoreanSuggestionsTest, ShiftTabPassesThroughWithOriginalText) {
 TEST(KoreanSuggestionsTest, CorrectorHasCapacityAlongsideLearnedCompletion) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions(
-      {.learning = true, .now = FrozenSuggestionTime});
+      {.typo = true, .learning = true, .now = FrozenSuggestionTime});
   ASSERT_TRUE(KoreanSuggestionModel::ClearHistory());
   session.suggestion_model()->Learn(
       {.word = "있습니자다", .accepted_completion = true});
@@ -476,9 +476,23 @@ TEST(KoreanSuggestionsTest, ProtectedContextCannotAcceptOrLearn) {
           .consumed);
 }
 
-TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginal) {
+TEST(KoreanSuggestionsTest, TypoCandidatesAreOptIn) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.completion = false, .now = FrozenSuggestionTime});
+  Type(session, "dlTtmqslwk");
+  EXPECT_FALSE(HasRow(session, "있습니다"));
+  EXPECT_FALSE(HasAnnotation(session, "오타 수정"));
+}
+
+TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginalAndMargin) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions(
+      {.completion = false, .typo = true, .now = FrozenSuggestionTime});
+  Type(session, "ap");
+  EXPECT_EQ(session.Preedit(), "메");
+  // The embedded frequency of 네 is 11, giving a flat score of about 2.46.
+  EXPECT_FALSE(HasRow(session, "네"));
+  session.Reset();
   Type(session, "dlTtmqslek");
   EXPECT_FALSE(HasAnnotation(session, "오타 수정"));
   session.Reset();
@@ -552,7 +566,7 @@ TEST(KoreanSuggestionsTest, ReportsAddedSessionKeystrokeLatency) {
   using Clock = std::chrono::steady_clock;
   KoreanSession baseline(KoreanLayout::kDubeolsik);
   KoreanSession enabled(KoreanLayout::kDubeolsik);
-  enabled.EnableSuggestions({});
+  enabled.EnableSuggestions({.typo = true});
   constexpr std::array words{"gkrry", "dksudgktpdy", "dPQmsrhdiddltkwls",
                              "dhsmf", "rhdiddl",     "akssktj",
                              "gkrgy"};
