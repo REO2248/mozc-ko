@@ -357,39 +357,42 @@ bool ReadHanjaTarget(ITfRange* range, TfEditCookie cookie, std::wstring* text) {
          !text->empty() && HasHanjaBoundaries(range, cookie, *text);
 }
 
-// On an explicit Hanja key, include adjacent Hangul before the caret or
-// preedit even if the host replaced the saved commit range. Check scope
-// before every read and stop at the first non-Hangul unit.
-bool ExtendToHanjaWordStart(ITfRange* range, TfEditCookie cookie,
-                            size_t known_units) {
-  wil::com_ptr_nothrow<ITfRange> preceding;
-  if (FAILED(range->Clone(&preceding)) ||
-      FAILED(preceding->Collapse(cookie, TF_ANCHOR_START))) {
+// Scan adjacent text only for the explicit Hanja key. Check scope before every
+// read and stop at the first non-Hangul unit.
+bool ExtendHanjaWord(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
+                     size_t known_units) {
+  const bool before = edge == TF_ANCHOR_START;
+  const LONG direction = before ? -1 : 1;
+  wil::com_ptr_nothrow<ITfRange> adjacent;
+  if (FAILED(range->Clone(&adjacent)) ||
+      FAILED(adjacent->Collapse(cookie, edge))) {
     return false;
   }
   for (size_t units = known_units;; ++units) {
     LONG shifted = 0;
-    if (FAILED(preceding->ShiftStart(cookie, -1, &shifted, nullptr))) {
-      return false;
-    }
+    const HRESULT move =
+        before ? adjacent->ShiftStart(cookie, direction, &shifted, nullptr)
+               : adjacent->ShiftEnd(cookie, direction, &shifted, nullptr);
+    if (FAILED(move)) return false;
     if (shifted == 0) break;
     wchar_t character = 0;
     ULONG read = 0;
-    if (shifted != -1 || !AllowsHanjaAt(preceding.get(), cookie) ||
-        FAILED(preceding->GetText(cookie, 0, &character, 1, &read)) ||
+    if (shifted != direction || !AllowsHanjaAt(adjacent.get(), cookie) ||
+        FAILED(adjacent->GetText(cookie, 0, &character, 1, &read)) ||
         read != 1) {
       return false;
     }
-    const bool symbol = units == 0 && IsCompatibilityConsonant(character);
+    const bool symbol =
+        before && units == 0 && IsCompatibilityConsonant(character);
     if (!symbol && !IsHangulReadingUnit(character)) break;
-    if (units == kMaxHanjaUnits ||
-        FAILED(preceding->Collapse(cookie, TF_ANCHOR_START))) {
+    if (units == kMaxHanjaUnits || FAILED(adjacent->Collapse(cookie, edge))) {
       return false;
     }
     if (symbol) break;
   }
   return SUCCEEDED(
-      range->ShiftStartToRange(cookie, preceding.get(), TF_ANCHOR_END));
+      before ? range->ShiftStartToRange(cookie, adjacent.get(), TF_ANCHOR_END)
+             : range->ShiftEndToRange(cookie, adjacent.get(), TF_ANCHOR_START));
 }
 
 // Record the exact range when the store accepts a commit. An external edit
@@ -476,7 +479,8 @@ bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
       return false;
     }
     if ((!IsCompatibilityConsonant(preedit.front()) &&
-         !ExtendToHanjaWordStart(range.get(), cookie, preedit.size())) ||
+         !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_START,
+                          preedit.size())) ||
         !ReadHanjaTarget(range.get(), cookie, original) ||
         !original->ends_with(preedit)) {
       return false;
@@ -493,9 +497,22 @@ bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
       known.clear();
       if (FAILED(selection->Clone(&range))) return false;
     }
-    if ((!(known.size() == 1 && IsCompatibilityConsonant(known.front())) &&
-         !ExtendToHanjaWordStart(range.get(), cookie, known.size())) ||
-        !ReadHanjaTarget(range.get(), cookie, original)) {
+    if (!(known.size() == 1 && IsCompatibilityConsonant(known.front())) &&
+        !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_START, known.size())) {
+      return false;
+    }
+    if (known.empty()) {
+      // An ordinary caret may be inside an existing word. A recent commit
+      // already defines its right edge, including when followed by Space.
+      std::wstring left;
+      if (!AllowsHanjaAt(range.get(), cookie) ||
+          !ReadHanjaRange(range.get(), cookie, &left) ||
+          (!(left.size() == 1 && IsCompatibilityConsonant(left.front())) &&
+           !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_END, left.size()))) {
+        return false;
+      }
+    }
+    if (!ReadHanjaTarget(range.get(), cookie, original)) {
       return false;
     }
   }
@@ -1693,6 +1710,13 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       state->CancelHanja();
       UpdateUI(service, context, cookie);
       if (!is_current()) {
+        return S_OK;
+      }
+      if (key.candidate_action ==
+          KoreanSession::Key::CandidateAction::kCancel) {
+        // Escape can cancel an explicit Hanja request before the renderer
+        // acknowledges it. Keep the underlying Hangul composition live.
+        *eaten = TRUE;
         return S_OK;
       }
       if (invalid_personalization &&

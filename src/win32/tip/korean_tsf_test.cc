@@ -28,6 +28,7 @@
 #include "base/system_util.h"
 #include "base/win32/com_implements.h"
 #include "base/win32/wide_char.h"
+#include "client/user_dictionary/user_dictionary_storage.h"
 #include "config/config_handler.h"
 #include "config/korean_config.h"
 #include "hanja/dictionary.h"
@@ -38,6 +39,7 @@
 #include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
+#include "session/korean_user_dictionary.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "win32/tip/tip_edit_session.h"
@@ -1792,13 +1794,14 @@ TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
 }
 
 TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
+  store_->layout_from_caret = true;
   store_->SetDocument(L"학교");
   store_->Select(0, 2);
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
-  ASSERT_EQ(store_->text, L"學校");
+  EXPECT_EQ(store_->text, L"學校");
 
   store_->SetDocument(L"이전 ");
   store_->PlaceCaret(3);
@@ -1808,25 +1811,98 @@ TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   ASSERT_EQ(store_->text, L"이전 학교");
   // A host may refresh its ACP positions after the composition ends.
   State().ClearRecentHangul();
-  store_->no_layout = true;
   Key(VK_RCONTROL);
-  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"이전 學校");
 }
 
-TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
-  Type("gkrry");
-  ASSERT_EQ(store_->text, L"학교");
-  State().ClearCommittedPrefix();
-  Key(VK_HANJA);
-  EXPECT_EQ(State().session.candidate_reading(), "학교");
-  Key(VK_ESCAPE);
+TEST_F(KoreanTsfTest, HanjaReopensWholeWordAtAnInteriorCaret) {
+  store_->SetDocument(L"앞 학교 뒤");
+  store_->PlaceCaret(3);
+  store_->no_layout = true;
+  Key(VK_RCONTROL);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
   FinishQueuedKeys();
-  EXPECT_EQ(store_->text, L"학교");
-  EXPECT_EQ(State().session.Preedit(), "교");
-  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"앞 學校 뒤");
+}
+
+TEST_F(KoreanTsfTest, HanjaUsesSavedAndUpdatedExactUserEntries) {
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  const auto id = storage.CreateDictionary("개인");
+  ASSERT_TRUE(id.ok()) << id.status();
+  auto* dictionary = storage.GetUserDictionary(*id);
+  ASSERT_NE(dictionary, nullptr);
+  auto* entry = dictionary->add_entries();
+  entry->set_key("테스트");
+  entry->set_value("시험");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+
+  auto lookup =
+      std::make_shared<KoreanUserDictionary>(std::string(storage.filename()));
+  State().session.EnableSuggestions({.user_dictionary = lookup});
+  const auto wait_for_entry = [&](std::string_view reading,
+                                  std::string_view expected) {
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    do {
+      const auto rows =
+          lookup->Lookup(KoreanUserDictionary::Match::kExact, reading, 1);
+      if (!rows.empty() && rows.front().text == expected) return true;
+      ::Sleep(10);
+    } while (Clock::now() < deadline);
+    return false;
+  };
+  ASSERT_TRUE(wait_for_entry("테스트", "시험"));
+  Type("xptmxm");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "테스트");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"시험");
+
+  // The registered reading explicitly includes the particle.
+  entry = dictionary->add_entries();
+  entry->set_key("학교에서");
+  entry->set_value("學校에서요");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+  ASSERT_TRUE(wait_for_entry("학교에서", "學校에서요"));
+  store_->SetDocument(L"학교에서");
+  store_->Select(0, 4);
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교에서");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校에서요");
+}
+
+TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
+  for (const bool defer_render : {false, true}) {
+    SCOPED_TRACE(defer_render);
+    store_->SetDocument(L"");
+    store_->PlaceCaret(0);
+    Type("gkrry");
+    ASSERT_EQ(store_->text, L"학교");
+    State().ClearCommittedPrefix();
+    service_.defer_render = defer_render;
+    Key(VK_HANJA);
+    EXPECT_EQ(State().session.candidate_reading(), "학교");
+    Key(VK_ESCAPE);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_EQ(State().session.Preedit(), "교");
+    EXPECT_FALSE(State().session.HasHanja());
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_FALSE(State().session.IsComposing());
+  }
 }
 
 TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {
