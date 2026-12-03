@@ -74,6 +74,7 @@ Role Engine::Syllable::last() const {
 ConditionInput Engine::Syllable::AsInput() const {
   ConditionInput in;
   for (int i = 0; i < 3; ++i) in.slot[i] = slot[i].value();
+  in.final_combined = slot[kT].parts.size() > 1;
   in.last = last();
   if (in.last != Role::kNone) {
     const KeyOrigin& origin =

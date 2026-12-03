@@ -115,7 +115,9 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   keyboard_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
   layout_ = AddChoice(keyboard_form, tr("H&angul layout"),
                       {tr("두벌식"), tr("세벌식 390"), tr("세벌식 최종"),
-                       tr("두벌식 옛한글"), tr("세벌식 최종 옛한글")});
+                       tr("두벌식 옛한글"), tr("세벌식 최종 옛한글"),
+                       tr("신세벌식 P2"), tr("신세벌식 2012"),
+                       tr("갈마들이 공세벌식 3-2014")});
   setFocusProxy(layout_);
   auto* keys = new QLabel(
       tr("한/영 switches Korean/English. 한자 opens Hanja conversion."));

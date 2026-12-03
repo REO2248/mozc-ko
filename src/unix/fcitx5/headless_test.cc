@@ -360,6 +360,28 @@ void Run(fcitx::Instance& instance, bool& draw,
     Require(value != nullptr, "missing config option: " + name);
     return value->value();
   };
+  if (const char* legacy_layout = std::getenv("MOZC_KO_TEST_LEGACY_LAYOUT")) {
+    Require(setting("Layout") == legacy_layout, "legacy layout was not imported");
+    set_settings({{"Completion", "False"}});
+    fcitx::RawConfig saved;
+    fcitx::readAsIni(saved, "conf/mozc-ko.conf");
+    const auto saved_layout = saved.get("Layout");
+    Require(saved_layout && saved_layout->value() == legacy_layout,
+            "imported layout was not written to INI");
+    const auto legacy_path =
+        std::filesystem::path(std::getenv("MOZC_KO_PROFILE_DIR")) /
+        "korean-fcitx5.textproto";
+    Require(std::filesystem::remove(legacy_path), "missing legacy test file");
+    addon->reloadConfig();
+    Require(setting("Layout") == legacy_layout && setting("Completion") == "False" &&
+                notifications.messages.empty(),
+            "imported layout did not reload from INI");
+    std::cout << "PASS legacy layout migrated and reloaded from INI: "
+              << legacy_layout << '\n';
+    frontend->call<TestFrontend::destroyInputContext>(uuid);
+    instance.exit(0);
+    return;
+  }
   if (const char* bad_config = std::getenv("MOZC_KO_BAD_CONFIG_AT_STARTUP")) {
     Require(setting("Incognito") == "True" &&
                 setting("HanjaLearning") == "False" &&
@@ -779,7 +801,24 @@ void Run(fcitx::Instance& instance, bool& draw,
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
   ic->reset();
-  set_settings({{"Layout", "두벌식 옛한글"}});
+  set_settings({{"Layout", "신세벌식 P2"}});
+  Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_t, KEY_T) &&
+              send(FcitxKey_e, KEY_E) && preedit() == "엽",
+          "Shin Sebeolsik P2 layout setting ignored");
+  ic->reset();
+  set_settings({{"Layout", "신세벌식 2012"}});
+  Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_e, KEY_E) &&
+              send(FcitxKey_e, KEY_E) && preedit() == "엽",
+          "Shin Sebeolsik 2012 layout setting ignored");
+  ic->reset();
+  set_settings({{"Layout", "갈마들이 공세벌식 3-2014"},
+                {"Order", "Fill empty positions (모아치기)"}});
+  Require(send(FcitxKey_f, KEY_F) && send(FcitxKey_s, KEY_S) &&
+              send(FcitxKey_m, KEY_M) && preedit() == "한",
+          "Sebeolsik 3-2014 or FILL layout setting ignored");
+  ic->reset();
+  std::cout << "PASS all three alternating layouts activate through INI settings\n";
+  set_settings({{"Layout", "두벌식 옛한글"}, {"Order", "Layout default"}});
   Require(send(FcitxKey_K, KEY_K, fcitx::KeyState::Shift) && preedit() == "ᅟᆞ",
           "old-Hangul Dubeolsik did not produce araea");
   ic->reset();

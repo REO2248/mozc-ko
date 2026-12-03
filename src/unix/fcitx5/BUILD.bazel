@@ -94,6 +94,23 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "settings_test",
+    size = "small",
+    srcs = [
+        "settings.h",
+        "settings_test.cc",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//hangul:layout_cc_proto",
+        "//protocol:config_cc_proto",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@fcitx5_core",
+    ],
+)
+
 mozc_embed_file(
     name = "hanja_table",
     srcs = ["//hanja:hanja_data"],

@@ -47,6 +47,12 @@ KoreanLayout ToLayout(config::KoreanConfig::Layout layout) {
       return KoreanLayout::kDubeolsikOld;
     case config::KoreanConfig::SEBEOLSIK_OLD:
       return KoreanLayout::kSebeolsikOld;
+    case config::KoreanConfig::SHIN_SEBEOLSIK_P2:
+      return KoreanLayout::kShinSebeolsikP2;
+    case config::KoreanConfig::SHIN_SEBEOLSIK_2012:
+      return KoreanLayout::kShinSebeolsik2012;
+    case config::KoreanConfig::SEBEOLSIK_2014:
+      return KoreanLayout::kSebeolsik2014;
     default:
       return KoreanLayout::kDubeolsik;
   }
