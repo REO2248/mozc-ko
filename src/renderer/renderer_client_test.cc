@@ -346,12 +346,15 @@ TEST_F(RendererClientTest, VerboseRendererLogsContainOnlyMetadata) {
   row->set_value("PRIVATE_SURFACE");
   row->mutable_annotation()->set_description("PRIVATE_COMMENT");
 
+#ifdef _WIN32
+  // Renderer initialization can load the profile and set its log level.
+  win32::Win32Server server(nullptr);
+#endif
   const int verbosity = internal::GetVLogLevel();
   internal::SetConfigVLogLevel(2);
   absl::AddLogSink(&sink);
   const bool sent = client->ExecCommand(command);
 #ifdef _WIN32
-  win32::Win32Server server(nullptr);
   commands::RendererCommand received_command;
   const bool parsed =
       received_command.ParseFromString(client_params_.last_request);
