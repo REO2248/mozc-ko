@@ -131,6 +131,6 @@ Windows の単体テストは Wine で実行し、失敗してもジョブは継
 
 参照 MSI のピンが null の間は、MSI の作成と比較をスキップする。
 ピンの作り方は [Gitea CI の設定](../.gitea/ci/README.md) に従い、
-Windows で `//:package` をビルドして `mozc-ko.msi` をリリースに置き、
-`windows-inputs.json` にタグと SHA-256 を記入する。リリースへの
-公開は Windows 実機を持つ作業者が行う。
+Windows で `//:package` をビルドして `mozc-ko.msi` を `ci-ref-<短い SHA>`
+のプレリリースに置き、`windows-inputs.json` にタグと SHA-256 を記入する。
+リリースへの公開は Windows 実機を持つ作業者が行う。

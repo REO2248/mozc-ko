@@ -12,7 +12,7 @@ if pin is None:
     sys.exit(0)
 if not re.fullmatch(r"[a-fA-F0-9]{64}", pin["sha256"]):
     raise ValueError("Invalid Windows input SHA-256")
-if not re.fullmatch(r"native-deps/[A-Za-z0-9._-]+", pin["tag"]):
+if not re.fullmatch(r"(?:native-deps/[A-Za-z0-9._-]+|ci-ref-[0-9a-f]{7,40})", pin["tag"]):
     raise ValueError("Invalid Windows input release tag")
 print(pin["tag"], pin["sha256"])
 ')
