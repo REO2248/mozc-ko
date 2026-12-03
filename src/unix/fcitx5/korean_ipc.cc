@@ -28,7 +28,6 @@ namespace mozc::fcitx5ko {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-constexpr auto kTimeout = std::chrono::milliseconds(5);
 constexpr int kMaxRequest = 4096;
 constexpr int kMaxResponse = 16384;
 
@@ -76,7 +75,9 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
     if (result < 0 && errno == EINTR) {
       continue;
     }
-    if (result <= 0 || !(ready.revents & POLLIN) || Clock::now() >= deadline) {
+    // Honor readiness reported by ppoll. The thread may have resumed after
+    // the deadline even though the packet was already waiting in the socket.
+    if (result <= 0 || !(ready.revents & POLLIN)) {
       return false;
     }
     const ssize_t length =
@@ -90,6 +91,11 @@ bool Receive(int fd, Clock::time_point deadline, Message& message) {
 }
 
 }  // namespace
+
+bool UseRelaxedTestTiming() {
+  const char* value = std::getenv("MOZC_KO_TEST_RELAXED_TIMING");
+  return value && std::string_view(value) == "1";
+}
 
 std::optional<Endpoint> Endpoint::ForProfile() {
   std::error_code error;
@@ -127,9 +133,12 @@ std::optional<Endpoint> Endpoint::ForProfile() {
   for (unsigned char byte : profile.string()) {
     hash = (hash ^ byte) * 1099511628211ULL;
   }
-  const std::string name = "mozc-ko-fcitx5-v2-" + std::to_string(geteuid()) +
+  const std::string name = "mozc-ko-fcitx5-v4-" + std::to_string(geteuid()) +
                            "-" + std::to_string(hash);
   Endpoint endpoint;
+  if (UseRelaxedTestTiming()) {
+    endpoint.key_timeout_ = std::chrono::milliseconds(50);
+  }
   endpoint.address_.sun_family = AF_UNIX;
   std::memcpy(endpoint.address_.sun_path + 1, name.data(), name.size());
   endpoint.address_size_ = offsetof(sockaddr_un, sun_path) + 1 + name.size();
@@ -137,7 +146,10 @@ std::optional<Endpoint> Endpoint::ForProfile() {
 }
 
 bool Endpoint::Exchange(const Request& request, Response* response) const {
-  const auto deadline = Clock::now() + kTimeout;
+  const bool clearing = request.operation() == Request::CLEAR_HISTORY;
+  // History writes are explicitly requested from the config dialog.
+  const auto timeout = clearing ? std::chrono::milliseconds(500) : key_timeout_;
+  const auto deadline = Clock::now() + timeout;
   const Socket socket_fd(
       socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
   const int fd = socket_fd.get();
@@ -149,10 +161,16 @@ bool Endpoint::Exchange(const Request& request, Response* response) const {
       !SameUser(fd) || Clock::now() >= deadline || !Send(fd, bytes)) {
     return false;
   }
-  return !response || (Receive<kMaxResponse>(fd, deadline, *response) &&
-                       Clock::now() < deadline && response->session_id() != 0 &&
-                       (request.session_id() == 0 ||
-                        request.session_id() == response->session_id()));
+  if (!response) {
+    return true;
+  }
+  if (!Receive<kMaxResponse>(fd, deadline, *response)) {
+    return false;
+  }
+  return clearing ? response->has_history_cleared()
+                  : response->session_id() != 0 &&
+                        (request.session_id() == 0 ||
+                         request.session_id() == response->session_id());
 }
 
 int Endpoint::Serve(
@@ -190,18 +208,20 @@ int Endpoint::Serve(
     }
     Request request;
     if (!SameUser(client.get()) ||
-        !Receive<kMaxRequest>(client.get(), Clock::now() + kTimeout, request)) {
+        !Receive<kMaxRequest>(client.get(), Clock::now() + key_timeout_, request)) {
       continue;
     }
-    if (request.operation() == Request::KEY) {
+    const bool reply = request.operation() == Request::KEY ||
+                       request.operation() == Request::CLEAR_HISTORY;
+    if (reply) {
       pollfd peer{client.get(), 0, 0};
       if (poll(&peer, 1, 0) > 0 && (peer.revents & POLLHUP)) {
-        continue;  // The caller timed out before we could start this edit.
+        continue;  // The caller timed out before we could start this request.
       }
     }
     Response response;
     dispatch(request, response);
-    if (request.operation() == Request::KEY) {
+    if (reply) {
       std::string bytes;
       if (response.SerializeToString(&bytes) && bytes.size() <= kMaxResponse) {
         Send(client.get(), bytes);

@@ -7,12 +7,12 @@ Debian 13 と Fcitx5 5.1.12 を対象にした手順。入力メソッドの表�
 WSL では Linux 側のファイルシステム上のチェックアウトでビルドする。Bazelisk はリポジトリの設定で Bazel 9.0.2 を選ぶ。以下のコマンドはリポジトリのルートから実行する。
 
 ```sh
-sudo apt install build-essential clang pkgconf libfcitx5core-dev libicu-dev python3 zip unzip fcitx5 hicolor-icon-theme
+sudo apt install build-essential clang pkgconf libfcitx5core-dev fcitx5-modules-dev libicu-dev python3 zip unzip fcitx5 hicolor-icon-theme
 make -C packaging/linux build
 sudo make -C packaging/linux install
 ```
 
-`make install` はビルド済みのファイルをインストールする。`DESTDIR` を使うと他のディレクトリにインストールできる。Fcitx5 のアドオンとデータのパスは `Fcitx5Core.pc` の `libdir` と `prefix` から取得する。システムの Fcitx5 と、使用するアプリ用のフロントエンドをインストールしておく。 [Fcitx5 のアドオン配置](https://fcitx-im.org/wiki/Develop_an_simple_input_method)
+`fcitx5-modules-dev` はアドオンの通知処理に必要な `Fcitx5Module.pc` とヘッダーを提供する。`make install` はビルド済みのファイルをインストールする。`DESTDIR` を使うと他のディレクトリにインストールできる。Fcitx5 のアドオンとデータのパスは `Fcitx5Core.pc` の `libdir` と `prefix` から取得する。システムの Fcitx5 と、使用するアプリ用のフロントエンドをインストールしておく。 [Fcitx5 のアドオン配置](https://fcitx-im.org/wiki/Develop_an_simple_input_method)
 
 ## Debian / Ubuntu
 
@@ -51,9 +51,9 @@ sudo make -C packaging/linux uninstall
 
 ## 起動と確認
 
-セッションの通常ユーザーとして `mozc-ko-server` を起動したままにする。常用する場合はデスクトップの自動起動に `mozc-ko-server` を追加できる。サーバーとアドオンは同じユーザーと Mozc プロファイルの環境で実行する。Fcitx5 を再起動し、設定で **Mozc Korean** を入力メソッドに追加する。 [Fcitx5 の入力メソッド追加手順](https://fcitx-im.org/wiki/Input_method_engines)
+セッションの通常ユーザーとして `mozc-ko-server` を起動したままにする。常用する場合はデスクトップの自動起動に `mozc-ko-server` を追加できる。サーバーとアドオンは同じユーザーと Mozc プロファイルの環境で実行する。直接インストール・パッケージのどちらで更新する場合も、アドオンとサーバーを同じビルドから更新し、両方を再起動する。初回は Fcitx5 を再起動し、設定で **Mozc Korean** を入力メソッドに追加する。 [Fcitx5 の入力メソッド追加手順](https://fcitx-im.org/wiki/Input_method_engines)
 
-ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
+ヘッドレス試験は一時プロファイルで Fcitx5 の testfrontend とテスト用 UI を起動し、物理キーイベント、候補 UI、IPC、commit を検証する。機能試験では処理時間に余裕を持たせ、通常の 5 ms の IPC 期限は停止したサーバーを使う専用試験で確認する。2벌식の `r`、`k` で合成した「가」は最初の Enter で確定し、次の Enter はアプリに届く。漢字変換を明示的に開始すると、Enter は画面の候補を確定する。Debian では `fcitx5 fcitx5-modules fcitx5-modules-dev` を入れて実行する。 [Fcitx5 testfrontend](https://github.com/fcitx/fcitx5/blob/5.1.12/testing/testfrontend/testfrontend.cpp)
 
 ```sh
 bash src/unix/fcitx5/test_linux.sh --nocache_test_results
@@ -76,33 +76,20 @@ bash src/unix/fcitx5/headless_test.sh "$stage"
 - 漢字キーまたは右 Ctrl で読みを変換する。Fcitx5 の候補一覧で矢印、`PageUp`、`PageDown`、数字、クリックが使える。`Enter` で確定し、`Esc` で候補を閉じる。「가」の変換を、未確定の状態と確定後の選択範囲の両方で確認できる。
 - 韓国語の補完は `Tab` で採用できる。英数モードで誤って入力した `gksrmf` を直すときは、その語の末尾で `Ctrl+Shift+F12` を押し、候補の「한글」を選ぶ。
 
-設定ファイルは `${XDG_CONFIG_HOME:-$HOME/.config}/mozc/korean-fcitx5.textproto`。既存の `$HOME/.mozc` ディレクトリがある場合はそちらを使う。別のプロファイルを使う場合は、プロファイル用ディレクトリの絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。形式は [`KoreanConfig`](../src/protocol/config.proto) の protobuf テキスト形式。サンプルの値に変えたい項目だけ記載し、保存後に別の入力メソッドへ切り替えてから **Mozc Korean** に戻す。
+`fcitx5-configtool` の **アドオン → Mozc Korean → 設定** で変更できる。配列は 두벌식、세벌식 390、세벌식 최종 と 옛한글 用の 2 配列。字母順、単独字母の表示・確定形式、合成の各スイッチを調整できる。右 Alt と右 Ctrl の代替キーを個別に無効化しても、専用の 한/영 と 한자 キーは使える。誤打訂正と候補学習は既定でオフ。漢字の選択学習は独立した設定で、既定でオン。
 
-```textproto
-layout: SEBEOLSIK_390
-right_alt_toggles: false
-right_ctrl_converts: true
-engine_options {
-  tense_by_double_stroke: true
-}
-completion: true
-next_word: true
-typo: false
-number: true
-date: true
-emoji: true
-repair: true
-spacing: true
-learning: false
-hanja_learning: true
-```
+適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。
 
-配列は `DUBEOLSIK`、`SEBEOLSIK_390`、`SEBEOLSIK_FINAL`。設定を省略するとプロトコルの既定値を使う。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。漢字履歴の `hanja_learning` と候補学習の `learning` は独立している。候補学習のメモリ内履歴を消すには `clear_history_token` を別の文字列に変えるか、韓国語サーバーを再起動する。
+履歴ポリシーの **Read existing Hanja history only** は既存の漢字順位を読み取り、学習と提案を停止する。**Disable suggestions and history** または **Incognito mode** では提案と漢字履歴を使わず、漢字キーによる辞書変換は使える。学習した候補と漢字の選択を削除するには、韓国語サーバーが動いている状態で **Clear Korean history** の設定を開き、確認項目をオンにして確定する。
+
+保存エラーと履歴削除の結果は Fcitx5 のデスクトップ通知に表示される。通知を受け取るには、Fcitx5 の Notifications アドオンとデスクトップの通知サービスを有効にする。設定を再読込できなければ現在の設定を保持し、起動時に読み込めなければシークレットモードで開始する。
+
+Fcitx5 は設定を `${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/mozc-ko.conf` に保存する。このファイルがない場合は、Mozc プロファイルの `korean-fcitx5.textproto` から対応する項目を読み込む。最初の適用で Fcitx5 の設定に移行する。Mozc プロファイルには `${XDG_CONFIG_HOME:-$HOME/.config}/mozc`、または既存の `$HOME/.mozc` を使う。別のプロファイルを使う場合は、その絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。
 
 ## フロントエンドごとの確認点
 
-Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `KeyboardEvent.code` に変換する。キーボード配列に左右されず、同じ物理位置が同じ韓国語キーになる。キーコードを送らないフロントエンドでは、ASCII キーシンボルから US 配列の位置を補う。AltGr が必要な配列では `right_alt_toggles: false` を指定できる。
+Fcitx5 の XKB キーコードから 8 を引いた evdev コードを `KeyboardEvent.code` に変換する。キーボード配列に左右されず、同じ物理位置が同じ韓国語キーになる。キーコードを送らないフロントエンドでは、ASCII キーシンボルから US 配列の位置を補う。AltGr が必要な配列では右 Alt による韓英切り替えを無効にできる。
 
 確定済みテキストの漢字変換、数字・日付の書き換え、入力モード修復には、フロントエンドの周辺テキスト取得と削除機能が必要になる。アドオンは ICU で対象の両端が書記素境界かを調べ、Fcitx5 の削除単位である Unicode コードポイントに換算する。候補の選択には表示した世代と同じ本文・キャレット・選択が必要になる。文字の確定や数字入力で本文が変わる候補はクライアントの更新を待ち、学習も更新後の本文を確認できた場合に行う。サーバーが 5 ms の IPC 期限内に応答しなければ、そのキーをアプリに渡す。Space と Tab では、先に画面の未確定文字をそのまま確定する。候補が選べないときの Tab も、未確定文字を確定してからアプリに渡す。未確定文字だけの変換や補完は周辺テキストがなくても使える。パスワードや機密入力として通知された入力欄では候補と未確定を即時に取り下げ、直接入力にする。Fcitx5 が URL、メール、電話、数字用と通知した欄も直接入力にする。用途を通知しないフロントエンドでは通常の欄として扱う。
 
-Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。Windows の設定画面、レジストリのユーザー定義連結語、JIS 用の誤字距離設定に対応する Linux UI と設定は今後の作業。
+Fcitx5 のサーバー側 UI が同期更新中に対象の候補行を読み取った世代に限り、その候補を選択できる。クライアント側 UI は表示確認ができないため候補を出さない。表示ウィンドウの実際の描画と周辺テキストの通知精度については、利用する GTK、Qt、Wayland、X11 のアプリで確認する。ユーザー定義連結語と JIS 用の誤字距離設定は今後の作業。
