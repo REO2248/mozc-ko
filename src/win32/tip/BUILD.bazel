@@ -389,6 +389,7 @@ mozc_cc_library(
         ":tip_thread_context",
         "//base/win32:wide_char",
         "//client:client_interface",
+        "//config:korean_config",
         "//protocol:commands_cc_proto",
         "//session:korean_session",
         "//win32/base:conversion_mode_util",
