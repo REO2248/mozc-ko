@@ -20,9 +20,10 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 ## 配列と代替キー
 
 入力モードメニューの「韓国語設定」から変更できます。保存した配列と合成設定は
-進行中の合成や漢字変換が終わってから反映されます。以下のレジストリ値は、
-対応する項目を設定画面で変更して適用するまで参照されます。システムタブだけを
-適用しても、韓国語設定のレジストリ参照は継続します。
+進行中の合成や漢字変換が終わってから反映されます。配列は設定画面と
+`reg add` が同じ `KoreanLayout` の値を更新し、値が未設定または無効な場合は
+従来の設定ファイルを参照します。代替キーのレジストリ値は、対応する項目を
+設定画面で変更して適用するまで参照されます。
 
 既定は 두벌식 で、右 Alt でも入力モードを切り替えられます。次の DWORD 値は
 現在のユーザーに適用されます。`KoreanLayout` の変更は進行中の合成や漢字変換が
@@ -32,6 +33,7 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 | `HKCU\Software\mozc-ko` の値名 | 値 |
 | --- | --- |
 | `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종、`3` 두벌식 옛한글、`4` 세벌식 최종 옛한글。[旧ハングルのキー表](old-hangul.md) |
+| `KoreanEnterPassThrough` | `0`（既定）は未確定のハングルを確定します。`1` は確定した後、修飾キーなしの Enter をアプリに渡します。変更は次に押した Enter から反映されます。候補選択の Enter は IME が処理します。 |
 | `RightAltToggles` | `1` 有効、`0` 無効 |
 | `RightCtrlConverts` | `1` 右 Ctrl で漢字変換（既定）、`0` 無効 |
 
@@ -78,7 +80,7 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
 各項目で Windows とアプリのバージョン、確定結果、発生回数を記録してください。
 
 - **メモ帳** — `gksrmf` で `한글`、`ekfr` で `닭` を入力します。
-  未確定の `닭` の直後に Space で `닭 ` が一度だけ入り、Enter の初回は `닭` を確定し、
+  既定の設定では、未確定の `닭` の直後に Space で `닭 ` が一度だけ入り、Enter の初回は `닭` を確定し、
   次の Enter で改行します。カンマでは `닭,` になります。左矢印では確定後に
   カーソルが左へ移動します。Backspace で `닭 → 달 → 다 → ㄷ → 空` を確認し、
   未確定部分が空になってからの Backspace がアプリに渡ることを確認します。
@@ -132,7 +134,8 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
    再起動を求めることがあります。
    MSI を手元に置いている場合は `msiexec /x .\mozc-ko.msi` でも削除できます。
 3. 追加した配列や代替キーの個人設定が不要なら、
-   `HKCU\Software\mozc-ko` の `KoreanLayout`、`RightAltToggles`、`RightCtrlConverts` を削除します。
+   `HKCU\Software\mozc-ko` の `KoreanLayout`、`KoreanEnterPassThrough`、
+   `RightAltToggles`、`RightCtrlConverts` を削除します。
 
 削除を実行した Windows ユーザーの入力方式から mozc-ko が外れ、既存の Microsoft
 IME などは引き続き使えます。管理者として別のユーザー資格情報で実行すると、その

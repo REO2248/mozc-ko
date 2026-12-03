@@ -69,6 +69,7 @@ struct KoreanNativeKey {
   uint64_t suggestion_generation = 0;
   uint32_t visible_suggestion_token = 0;
   bool open = false;
+  bool forward_composition_enter = false;
   Action action = Action::kKey;
   std::array<BYTE, 256> keyboard{};
   bool keyboard_valid = false;
@@ -125,13 +126,17 @@ struct KoreanContextState {
   };
   std::optional<PendingSuggestion> pending_suggestion;
 
-  // TSF can run a render receipt between testing a key and delivering it.
-  struct TestedSuggestionKey {
+  // TSF can receive renderer or composition notifications between testing a
+  // key and delivering it.
+  struct TestedKey {
     WPARAM wparam;
     LPARAM lparam;
     uint32_t visible_token;
+    int32_t focus_revision;
+    bool consume_enter;
+    bool forward_composition_enter;
   };
-  std::optional<TestedSuggestionKey> tested_suggestion_key;
+  std::optional<TestedKey> tested_key;
 
   // A render receipt grants authority for the current rows and focused row.
   // A hidden or reused renderer window revokes it before processing a key.

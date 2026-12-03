@@ -29,7 +29,9 @@
 #include "base/system_util.h"
 #include "base/win32/com_implements.h"
 #include "base/win32/wide_char.h"
+#include "client/user_dictionary/user_dictionary_storage.h"
 #include "config/config_handler.h"
+#include "config/korean_config.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -38,6 +40,7 @@
 #include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
+#include "session/korean_user_dictionary.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "win32/tip/tip_edit_session.h"
@@ -627,7 +630,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   }
   ITfThreadMgr* GetThreadManager() const override { return manager.get(); }
   TipPrivateContext* GetPrivateContext(ITfContext* other) override {
-    return other == context ? &private_context : nullptr;
+    return other == context ? active_private_context : nullptr;
   }
   TipThreadContext* GetThreadContext() override { return &thread; }
   void PostUIUpdateMessage() override { posted = true; }
@@ -738,6 +741,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   TextStore* native = nullptr;
   TfClientId client_id = TF_CLIENTID_NULL;
   TipPrivateContext private_context;
+  TipPrivateContext* active_private_context = &private_context;
   TipThreadContext thread;
   HWND receiver = nullptr;
   WindowManager* windows = nullptr;
@@ -942,8 +946,11 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void TypeToNoSpaceRollover() {
     service_.private_context.ApplyKoreanInputSettings();
     State().session.SetNoSpaceMode(true);
-    for (int i = 0; i < 12; ++i) Type("dhsmfgkrrydp");
-    Type("dhsmfgkrr");  // 63 complete syllables plus the onset of 교.
+    static_assert(KoreanSession::kMaxNoSpaceSyllables % 5 == 3);
+    for (size_t i = 0; i < KoreanSession::kMaxNoSpaceSyllables / 5; ++i) {
+      Type("dhsmfgkrrydp");
+    }
+    Type("dhsmfg");  // Two more syllables and the onset of 하.
   }
 
   const Clock::time_point fixture_started_ = Clock::now();
@@ -965,7 +972,7 @@ TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
   std::vector<double> latency_ms;
   std::wstring expected;
   bool committed_prefix = false;
-  for (int i = 0; i < 25; ++i) {
+  for (int i = 0; i < 40; ++i) {
     for (const char c : std::string_view("dhsmfgkrrydp")) {  // 오늘학교에
       const auto start = Clock::now();
       Key(static_cast<UINT>(c - 'a' + 'A'), /*scan=*/0, /*pump=*/false);
@@ -1091,7 +1098,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
                               .scan_code = static_cast<uint8_t>(
                                   ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC))};
   };
-  const auto rollover = expected.SendKey(letter('Y'), true);
+  const auto rollover = expected.SendKey(letter('K'), true);
   ASSERT_FALSE(rollover.commit.empty());
   ASSERT_NE(rollover.preedit.find(' '), std::string::npos);
   const auto before = store_->text;
@@ -1099,7 +1106,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
   store_->deny_sync = true;
   store_->hold_async = true;
   store_->deny_composition = true;
-  Key('Y', /*scan=*/0, /*pump=*/false);
+  Key('K', /*scan=*/0, /*pump=*/false);
   ASSERT_TRUE(WaitForPendingLock());
   EXPECT_EQ(store_->text, before);
   FinishQueuedKeys();
@@ -1133,7 +1140,7 @@ TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
 TEST_F(KoreanTsfTest, EscapeThenEnterCommitsTheRetainedRawTailOnce) {
   TypeToNoSpaceRollover();
   store_->deny_composition = true;
-  Key('Y');
+  Key('K');
   ASSERT_TRUE(State().deferred_no_space);
   const auto confirmed = store_->text;
   const auto tail = State().session.RawNoSpacePreedit();
@@ -1179,6 +1186,82 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsAndNextEnterPassesThrough) {
   EXPECT_EQ(store_->text, L"한글\n");
 }
 
+TEST_F(KoreanTsfTest, EnterStaysEatenIfCompositionEndsAfterTestKeyDown) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  constexpr LPARAM flags = 1 | (0x1c << 16);
+  BOOL eaten = FALSE;
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                            VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+
+  // A text-store notification can close the composition before the host
+  // delivers the already tested key to the sink.
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  service_.Pump();
+  ASSERT_FALSE(State().composition);
+  EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                        flags, &eaten),
+            S_OK);
+  EXPECT_TRUE(eaten);
+  EXPECT_EQ(store_->text, L"한글");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"한글\n");
+}
+
+TEST_F(KoreanTsfTest, QueuedCompositionEnterDoesNotRequireNativeReplay) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  // Model an outstanding edit-session request that still owns the queue.
+  State().key_requested = true;
+  Key('S', /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 1);
+  service_.can_defer_input = false;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_EQ(State().keys.size(), 2);
+  State().key_requested = false;
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().keys.empty());
+  EXPECT_EQ(store_->text, L"한글ㄴ");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, HostEnterReplaysOnceAfterQueuedCommit) {
+  for (const UINT commit_key : {VK_RETURN, VK_SPACE}) {
+    SCOPED_TRACE(commit_key);
+    const std::wstring prefix = store_->text;
+    const int replays = service_.replays;
+    Type("gksrmf");
+    ASSERT_TRUE(State().composition);
+    store_->deny_sync = true;
+    store_->hold_async = true;
+    Key(commit_key, /*scan=*/0, /*pump=*/false);
+    ASSERT_TRUE(WaitForPendingLock());
+    Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+    FinishQueuedKeys();
+    ASSERT_TRUE(State().keys.empty());
+    EXPECT_EQ(store_->text,
+              prefix + (commit_key == VK_RETURN ? L"한글\n" : L"한글 \n"));
+    EXPECT_FALSE(State().composition);
+    EXPECT_EQ(service_.replays, replays + 1);
+  }
+}
+
+TEST_F(KoreanTsfTest, CompositionEnterIsEatenWhenSelectionIsUnavailable) {
+  Type("gksrmf");
+  ASSERT_TRUE(State().composition);
+  store_->fail_selection = true;
+  Key(VK_RETURN);
+  store_->fail_selection = false;
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"한글");
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
 TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   for (const UINT toggle : {VK_HANGUL, VK_RMENU}) {
     SCOPED_TRACE(toggle);
@@ -1204,7 +1287,7 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   }
 }
 
-TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
+TEST_F(KoreanTsfTest, RegistryInputSettingsChangeInTheSameContext) {
   // Redirect HKCU in this process so the test does not touch the user's
   // configuration. Set up the real TSF context before redirecting it.
   const std::wstring path =
@@ -1232,36 +1315,96 @@ TEST_F(KoreanTsfTest, RegistryLayoutChangesInTheSameContext) {
                               sizeof(layout)), ERROR_SUCCESS);
   };
 
+  // An older version may have saved an explicit layout in config1.db.
+  // The same live registry control must work for those users.
+  auto stored = config::ConfigHandler::GetCopiedConfig();
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::DUBEOLSIK);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+
   Type("gksrmf");
   ASSERT_EQ(store_->text, L"한글");
-  set_layout(1);
+  set_layout(1);  // An active composition keeps its original layout.
   Key(VK_RETURN);
   ASSERT_EQ(store_->text, L"한글");
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글");
 
-  set_layout(2);
-  Type("mfskgw");
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글");
-  Type("uf");
-  ShiftKey('2', 0x03);
-  EXPECT_EQ(State().session.Preedit(), "닭");
-  Key(VK_RETURN);
+  const auto expect_layout = [&](DWORD layout, auto type, const wchar_t* word) {
+    SCOPED_TRACE(layout);
+    const auto expect_word = [&] {
+      const auto prior_text = store_->text;
+      type();
+      Key(VK_RETURN);
+      EXPECT_EQ(store_->text, prior_text + word);
+    };
+    expect_word();
+    // A newly initialized TIP context reads the same layout from storage.
+    TipPrivateContext fresh;
+    service_.active_private_context = &fresh;
+    const auto restore_context = wil::scope_exit(
+        [&] { service_.active_private_context = &service_.private_context; });
+    expect_word();
+  };
 
-  set_layout(3);
-  Key('R', 0x13);
-  ShiftKey('K', 0x25);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
-  Key(VK_RETURN);
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(1, [&] { Type("ufwx"); }, L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_FINAL));
+  expect_layout(2, [&] { Type("mfskgw"); }, L"한글");
+  expect_layout(
+      2,
+      [&] {
+        Type("uf");
+        ShiftKey('2', 0x03);
+      },
+      L"닭");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK_OLD));
+  expect_layout(
+      3,
+      [&] {
+        Type("g");
+        ShiftKey('K', 0x25);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::SEBEOLSIK_OLD));
+  expect_layout(
+      4,
+      [&] {
+        Type("m");
+        ShiftKey(VK_OEM_2, 0x35);
+        Type("s");
+      },
+      L"\u1112\u119E\u11AB");
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK));
+  expect_layout(0, [&] { Type("gksrmf"); }, L"한글");
 
-  set_layout(4);
-  Key('K', 0x25);
-  ShiftKey(VK_OEM_2, 0x35);
-  EXPECT_EQ(State().session.Preedit(), "ᄀᆞ");
+  ASSERT_EQ(::RegDeleteValueW(settings.get(), L"KoreanLayout"), ERROR_SUCCESS);
+  stored.mutable_korean_config()->set_layout(config::KoreanConfig::SEBEOLSIK_390);
+  ASSERT_TRUE(config::ConfigHandler::SetConfig(stored));
+  expect_layout(1, [&] { Type("mfskgw"); }, L"한글");
+
+  ASSERT_TRUE(config::WriteKoreanLayout(config::KoreanConfig::DUBEOLSIK));
+  constexpr DWORD enabled = 1;
+  ASSERT_EQ(::RegSetValueExW(settings.get(), L"KoreanEnterPassThrough", 0,
+                            REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                            sizeof(enabled)), ERROR_SUCCESS);
+  Type("gksrmf");
   Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"한글한글한글닭\u1100\u119E\u1100\u119E");
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n"));
+  EXPECT_FALSE(State().composition);
+
+  Type("gksrmf");
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/false);
+  ASSERT_TRUE(WaitForPendingLock());
+  FinishQueuedKeys();
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글\n"));
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 1);
+
+  Type("gksrmf");
+  Key(VK_RETURN, /*scan=*/0, /*pump=*/true, /*shift=*/true);
+  EXPECT_TRUE(store_->text.ends_with(L"한글\n한글"));
+  EXPECT_FALSE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, NoSpaceFocusedHanjaReplacesOnlyTheNoun) {
@@ -1412,6 +1555,43 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
   EXPECT_TRUE(::IsWindowVisible(State().suggestion_window));
   EXPECT_EQ(::GetAncestor(State().suggestion_window, GA_ROOT),
             State().suggestion_window);
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
+TEST_F(KoreanTsfTest, CompletionReachesRendererWhenOnlyViewIsLaidOut) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->no_layout = true;
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_EQ(store_->text, L"있습니");
+  ASSERT_TRUE(State().session.HasSuggestions());
+  ASSERT_TRUE(service_.pending_render);
+  const auto& command = *service_.pending_render;
+  ASSERT_TRUE(command.visible());
+  ASSERT_EQ(command.output().candidate_window().category(),
+            commands::SUGGESTION);
+  ASSERT_GT(command.output().candidate_window().candidate_size(), 0);
+  EXPECT_EQ(command.output().candidate_window().candidate(0).value(),
+            "있습니다");
+  const auto& position = command.application_info().composition_target();
+  EXPECT_GT(position.line_height(), 0);
+  EXPECT_EQ(position.top_left().x(), position.document_area().left());
+  EXPECT_EQ(position.top_left().y(), position.document_area().top());
+  renderer_->UpdateLayout(command);
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  service_.defer_render = false;
+  store_->no_layout = false;
+  service_.PostUIUpdateMessage();
+  service_.Pump();
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  RECT bounds{};
+  ASSERT_TRUE(::GetWindowRect(State().suggestion_window, &bounds));
+  EXPECT_GE(bounds.top, 50);
   Key(VK_TAB);
   EXPECT_EQ(store_->text, L"있습니다");
 }
@@ -1784,13 +1964,14 @@ TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
 }
 
 TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
+  store_->layout_from_caret = true;
   store_->SetDocument(L"학교");
   store_->Select(0, 2);
   Key(VK_HANJA);
   ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
-  ASSERT_EQ(store_->text, L"學校");
+  EXPECT_EQ(store_->text, L"學校");
 
   store_->SetDocument(L"이전 ");
   store_->PlaceCaret(3);
@@ -1800,9 +1981,8 @@ TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   ASSERT_EQ(store_->text, L"이전 학교");
   // A host may refresh its ACP positions after the composition ends.
   State().ClearRecentHangul();
-  store_->no_layout = true;
   Key(VK_RCONTROL);
-  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
   Key(VK_RETURN);
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"이전 學校");
@@ -1961,17 +2141,91 @@ TEST_F(KoreanTsfTest, DeferredHostReconversionRechecksScopeAndText) {
   }
 }
 
-TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
-  Type("gkrry");
-  ASSERT_EQ(store_->text, L"학교");
-  State().ClearCommittedPrefix();
-  Key(VK_HANJA);
-  EXPECT_EQ(State().session.candidate_reading(), "학교");
-  Key(VK_ESCAPE);
+TEST_F(KoreanTsfTest, HanjaReopensWholeWordAtAnInteriorCaret) {
+  store_->SetDocument(L"앞 학교 뒤");
+  store_->PlaceCaret(3);
+  store_->no_layout = true;
+  Key(VK_RCONTROL);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
   FinishQueuedKeys();
-  EXPECT_EQ(store_->text, L"학교");
-  EXPECT_EQ(State().session.Preedit(), "교");
-  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"앞 學校 뒤");
+}
+
+TEST_F(KoreanTsfTest, HanjaUsesSavedAndUpdatedExactUserEntries) {
+  UserDictionaryStorage storage;
+  ASSERT_TRUE(storage.Lock());
+  const auto id = storage.CreateDictionary("개인");
+  ASSERT_TRUE(id.ok()) << id.status();
+  auto* dictionary = storage.GetUserDictionary(*id);
+  ASSERT_NE(dictionary, nullptr);
+  auto* entry = dictionary->add_entries();
+  entry->set_key("테스트");
+  entry->set_value("시험");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+
+  auto lookup =
+      std::make_shared<KoreanUserDictionary>(std::string(storage.filename()));
+  State().session.EnableSuggestions({.user_dictionary = lookup});
+  const auto wait_for_entry = [&](std::string_view reading,
+                                  std::string_view expected) {
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    do {
+      const auto rows =
+          lookup->Lookup(KoreanUserDictionary::Match::kExact, reading, 1);
+      if (!rows.empty() && rows.front().text == expected) return true;
+      ::Sleep(10);
+    } while (Clock::now() < deadline);
+    return false;
+  };
+  ASSERT_TRUE(wait_for_entry("테스트", "시험"));
+  Type("xptmxm");
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "테스트");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"시험");
+
+  // The registered reading explicitly includes the particle.
+  entry = dictionary->add_entries();
+  entry->set_key("학교에서");
+  entry->set_value("學校에서요");
+  entry->set_korean_pos("NNG");
+  ASSERT_TRUE(storage.Save().ok());
+  ASSERT_TRUE(wait_for_entry("학교에서", "學校에서요"));
+  store_->SetDocument(L"학교에서");
+  store_->Select(0, 4);
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교에서");
+  ASSERT_TRUE(State().session.candidates()->front().from_user_dictionary);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校에서요");
+}
+
+TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
+  for (const bool defer_render : {false, true}) {
+    SCOPED_TRACE(defer_render);
+    store_->SetDocument(L"");
+    store_->PlaceCaret(0);
+    Type("gkrry");
+    ASSERT_EQ(store_->text, L"학교");
+    State().ClearCommittedPrefix();
+    service_.defer_render = defer_render;
+    Key(VK_HANJA);
+    EXPECT_EQ(State().session.candidate_reading(), "학교");
+    Key(VK_ESCAPE);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_EQ(State().session.Preedit(), "교");
+    EXPECT_FALSE(State().session.HasHanja());
+    Key(VK_RETURN);
+    FinishQueuedKeys();
+    EXPECT_EQ(store_->text, L"학교");
+    EXPECT_FALSE(State().session.IsComposing());
+  }
 }
 
 TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {

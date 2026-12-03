@@ -110,11 +110,11 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
       {ReadInt16(model, 2), ReadInt16(model, 4)},
       {ReadInt16(model, 6), ReadInt16(model, 8)},
   }};
-  std::array<uint32_t, kMaxSyllables + 6> chars{};
+  std::array<uint32_t, kMaxCompositionSyllables + 6> chars{};
   for (size_t i = 0; i < run.size(); ++i) {
     chars[i + 3] = run[i].id;
   }
-  std::array<Scores, kMaxSyllables - 1> emission;
+  std::array<Scores, kMaxCompositionSyllables - 1> emission;
   const size_t gap_count = run.size() - 1;
   for (size_t i = 0; i < gap_count; ++i) {
     const Gap gap = run[i + 1].gap_before;
@@ -149,8 +149,8 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
   }
 
   // Viterbi over gap labels 0 (join) and 1 (space). Ties favor joins.
-  std::array<Scores, kMaxSyllables - 1> forward;
-  std::array<std::array<bool, 2>, kMaxSyllables - 1> parent;
+  std::array<Scores, kMaxCompositionSyllables - 1> forward;
+  std::array<std::array<bool, 2>, kMaxCompositionSyllables - 1> parent;
   forward[0] = emission[0];
   for (size_t i = 1; i < gap_count; ++i) {
     for (int label = 0; label < 2; ++label) {
@@ -221,7 +221,9 @@ bool ValidOptions(std::string_view text, const SpacingOptions& options) {
 
 std::optional<std::vector<Boundary>> SuggestBoundaries(
     std::string_view text, const SpacingOptions& options) {
-  if (text.size() > kMaxInputBytes || !ValidOptions(text, options)) {
+  if (text.size() > kMaxInputBytes ||
+      options.max_syllables > kMaxCompositionSyllables ||
+      !ValidOptions(text, options)) {
     return std::nullopt;
   }
   const auto decoded = hangul::DecodeUtf8(text);
@@ -256,12 +258,12 @@ std::optional<std::vector<Boundary>> SuggestBoundaries(
   size_t next_join = 0;
   bool space_before = false;
   bool previous_hangul = false;
-  std::array<Syllable, kMaxSyllables> run;
+  std::array<Syllable, kMaxCompositionSyllables> run;
   std::vector<Boundary> result;
   for (size_t i = 0; i < decoded->size(); ++i) {
     const char32_t c = (*decoded)[i];
     const bool is_hangul = IsHangul(c);
-    if (is_hangul && ++count > kMaxSyllables) {
+    if (is_hangul && ++count > options.max_syllables) {
       return std::nullopt;
     }
     const bool fixed_join = next_join < options.fixed_joins.size() &&

@@ -15,11 +15,11 @@ namespace mozc::config {
 using KoreanRegistryReader =
     absl::FunctionRef<std::optional<uint32_t>(const wchar_t*)>;
 
-KoreanConfig WithKoreanRegistryDefaults(const KoreanConfig& config,
-                                        KoreanRegistryReader read);
+KoreanConfig WithKoreanRegistrySettings(const KoreanConfig& config,
+                                       KoreanRegistryReader read);
 Config::HistoryLearningLevel KoreanHanjaHistoryLevel(const Config& config);
-// Save only edited controls. The initial values include legacy defaults;
-// settings is the latest stored config and can still omit those fields.
+// Merge edited controls backed by the config file. The initial values include
+// registry settings, while the latest stored config can omit those fields.
 void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
                               const KoreanConfig& edited,
                               KoreanConfig* settings);
@@ -27,6 +27,7 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
 #ifdef _WIN32
 std::optional<uint32_t> ReadKoreanRegistryDword(const wchar_t* name);
 KoreanConfig::Layout ReadKoreanLayout(const KoreanConfig& config);
+bool WriteKoreanLayout(KoreanConfig::Layout layout);
 KoreanConfig ReadKoreanConfig(const Config& config);
 #endif
 

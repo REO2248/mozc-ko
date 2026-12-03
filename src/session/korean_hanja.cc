@@ -364,6 +364,21 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
     conversion.context_words =
         HanjaContextWords(request.left_context, request.right_context);
     FindHanjaSpans();
+    // Prefer the whole compound when the analysis reaches its end. An exact
+    // user entry can also override the boundary before a particle or ending.
+    const HanjaSpan whole{0, conversion.normalized.size()};
+    auto& spans = conversion.spans;
+    if (!spans.empty() && spans.front() != whole &&
+        (spans.back().end == whole.end ||
+         (user_dictionary_ && !user_dictionary_
+                                   ->Lookup(KoreanUserDictionary::Match::kExact,
+                                            conversion.normalized, 1)
+                                   .empty()))) {
+      std::erase(spans, whole);
+      spans.insert(spans.begin(), whole);
+      if (ShowHanjaWord()) return true;
+      spans.erase(spans.begin());
+    }
     if (ShowHanjaWord()) return true;
     if (conversion.normalized.size() > kSyllableBytes) {
       conversion.per_character = true;
@@ -462,15 +477,21 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       return ui();
     }
     const bool has_proper_span =
-        !conversion_->spans.empty() &&
-        conversion_->spans.front().end - conversion_->spans.front().begin <
-            conversion_->normalized.size();
+        std::ranges::any_of(conversion_->spans, [&](HanjaSpan span) {
+          return span.end - span.begin < conversion_->normalized.size();
+        });
     if (!conversion_->per_character &&
         conversion_->normalized.size() > kSyllableBytes) {
       if (has_proper_span &&
           conversion_->span_index < conversion_->spans.size()) {
         ++conversion_->span_index;
-        if (ShowHanjaWord()) return ui();
+        const auto& spans = conversion_->spans;
+        const HanjaSpan whole{0, conversion_->normalized.size()};
+        if ((conversion_->span_index < spans.size() ||
+             spans.front() != whole) &&
+            ShowHanjaWord()) {
+          return ui();
+        }
       }
       conversion_->per_character = true;
       if (!AdvanceHanja()) {
