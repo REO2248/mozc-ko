@@ -181,6 +181,7 @@ def run_wix4(args) -> None:
         '-define', f'SymbolDataPath={pathlib.Path(args.symbol_data).resolve()}',
         '-define', f'HanjaNoticePath={pathlib.Path(args.hanja_notice).resolve()}',
         '-define', f'ContextNoticePath={pathlib.Path(args.context_notice).resolve()}',
+        '-define', f'UnicodeNoticePath={pathlib.Path(args.unicode_notice).resolve()}',
     ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
@@ -214,6 +215,7 @@ def main():
   parser.add_argument('--symbol_data', type=str)
   parser.add_argument('--hanja_notice', type=str)
   parser.add_argument('--context_notice', type=str)
+  parser.add_argument('--unicode_notice', type=str)
   parser.add_argument('--prediction_bundle', type=str)
   parser.add_argument('--qt_core_dll', type=str)
   parser.add_argument('--wxs_path', type=str)
