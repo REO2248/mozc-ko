@@ -4,6 +4,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -12,13 +13,17 @@
 #include <utility>
 
 #include <fcntl.h>
+#include <unistd.h>
 
+#include "absl/cleanup/cleanup.h"
 #include "base/system_util.h"
 #include "fcitx-config/iniparser.h"
 #include "fcitx-utils/capabilityflags.h"
 #include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/fs.h"
 #include "fcitx-utils/log.h"
 #include "fcitx-utils/standardpath.h"
+#include "fcitx-utils/unixfd.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
 #include "fcitx/addonmanager.h"
@@ -74,6 +79,28 @@ Settings ReadSettings() {
     FCITX_WARN() << "Invalid Korean settings file: " << path;
   }
   return settings;
+}
+
+bool SaveSettings(const Settings& settings) {
+  fcitx::RawConfig raw;
+  settings.save(raw);
+  auto file = fcitx::StandardPath::global().openUserTemp(
+      fcitx::StandardPath::Type::PkgConfig, kSettingsPath);
+  if (!file.isValid()) {
+    return false;
+  }
+  // Fcitx5 5.1.12's safeSaveAsIni cannot report a failed final rename.
+  absl::Cleanup remove_temp = [&file] { file.removeTemp(); };
+  fcitx::UnixFD fd(file.fd());
+  auto output = fcitx::fs::openFD(fd, "wb");
+  if (!output || !fcitx::writeAsIni(raw, output.get()) ||
+      std::fflush(output.get()) != 0 || fsync(file.fd()) != 0 ||
+      std::fclose(output.release()) != 0 ||
+      std::rename(file.tempPath().c_str(), file.path().c_str()) != 0) {
+    return false;
+  }
+  close(file.release());
+  return true;
 }
 
 [[noreturn]] void ReportConfigError(const char* message) {
@@ -197,7 +224,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   void setConfig(const fcitx::RawConfig& raw) override {
     Settings next = settings_;
     next.load(raw, /*partial=*/true);
-    if (!fcitx::safeSaveAsIni(next, kSettingsPath)) {
+    if (!SaveSettings(next)) {
       ReportConfigError("Could not save Mozc Korean settings.");
     }
     ApplySettings(next);

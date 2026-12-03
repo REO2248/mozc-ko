@@ -55,6 +55,7 @@ cc_binary(
         "//hangul:keycode",
         "//hangul:layout_cc_proto",
         "//protocol:config_cc_proto",
+        "@com_google_absl//absl/cleanup",
         "@com_google_protobuf//:protobuf",
         "@fcitx5_core",
         "@icu_linux",
