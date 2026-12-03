@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 from build_candidate import (
-    HERE, TATOEBA, audit_model, build_model, bundle_model, cc0_rows, check_rows,
-    decode_model, make_notice, pruned_counts,
+    HERE, TATOEBA, audit_model, authored_rows, build_model, bundle_model, cc0_rows,
+    check_rows, decode_model, make_notice, pruned_counts,
 )
 from check_corpus import Checker, Deduplicator, audit, check_spacing_cases, normalize
 from diversity import diversity, diversity_failures
@@ -62,6 +62,39 @@ class CheckerTest(unittest.TestCase):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_authored_batches_keep_domain_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for directory, name in (("domains", "01-example"), ("domains-round2", "35-example")):
+                domain = root / directory / f"{name}.txt"
+                domain.parent.mkdir()
+                domain.write_text("한 줄을 써요.\n", encoding="utf-8")
+            rows = list(authored_rows(root))
+        self.assertEqual(
+            [(row["batch"], row["group"], row["id"]) for row in rows],
+            [("first_edition", "01-example", "01-example/1"), ("round2", "35-example", "35-example/1")],
+        )
+        _, sources = check_rows(rows, Checker())
+        self.assertEqual(sources["cc0"]["categories"], {"duplicate": 1})
+
+    def test_batch_lexical_thresholds_keep_global_reuse_gates(self):
+        first = {"eojeol_tokens": 54_000, "eojeol_types": 18_000, "type_token_ratio": 1 / 3}
+        second = {"eojeol_tokens": 60_000, "eojeol_types": 15_600, "type_token_ratio": 0.26}
+        combined = {
+            "eojeol_tokens": 114_000, "eojeol_types": 27_360, "type_token_ratio": 0.24,
+            "max_clause_reuse": 2, "near_duplicate_rate": 0,
+        }
+        batches = {"first_edition": first, "round2": second}
+        self.assertEqual(diversity_failures(combined, 50, 1000), ["type_token_ratio"])
+        self.assertEqual(diversity_failures(combined, 50, 1000, batches=batches), [])
+
+        batches["round2"] = {**second, "eojeol_types": 14_400, "type_token_ratio": 0.24}
+        combined.update(max_clause_reuse=3, near_duplicate_rate=0.02)
+        self.assertEqual(
+            diversity_failures(combined, 50, 1000, batches=batches),
+            ["round2.eojeol_types", "round2.type_token_ratio", "max_clause_reuse", "near_duplicate_rate"],
+        )
+
     def test_corpus_diversity_detects_reused_clauses_and_near_duplicates(self):
         rows = [
             "수레 아래에 있던 종이가 바람에 세게 날려서, 장갑을 주웠어요.",

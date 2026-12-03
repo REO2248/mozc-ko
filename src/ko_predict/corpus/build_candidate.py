@@ -10,7 +10,7 @@ import struct
 import sys
 
 from check_corpus import Checker, Deduplicator, audit, check_spacing_cases
-from diversity import diversity, diversity_failures
+from diversity import diversity, diversity_failures, lexical_failures
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_model import WORD, build_model, bundle_model, count_lines, count_words, jamo_key
@@ -66,10 +66,11 @@ def cc0_rows():
 
 
 def authored_rows(root):
-    for path in sorted((root / "domains").glob("*.txt")):
-        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            yield {"text": line, "id": f"{path.stem}/{i}", "group": path.stem,
-                   "license": CC0, "source": "cc0", "split": "train"}
+    for batch, directory in (("first_edition", "domains"), ("round2", "domains-round2")):
+        for path in sorted((root / directory).glob("*.txt")):
+            for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                yield {"text": line, "id": f"{path.stem}/{i}", "group": path.stem,
+                       "batch": batch, "license": CC0, "source": "cc0", "split": "train"}
 
 
 def check_rows(rows, checker):
@@ -265,6 +266,12 @@ def main():
     if not authored and original.encode("utf-8") != (HERE / "cc0" / "train.txt").read_bytes():
         parser.error("cc0/train.txt must match the expansion of scenes.txt and messages.txt")
     metrics = diversity([row["text"] for row in rows])
+    batch_metrics = None
+    if authored:
+        batch_lines = defaultdict(list)
+        for row in rows:
+            batch_lines[row["batch"]].append(row["text"])
+        batch_metrics = {batch: diversity(lines) for batch, lines in batch_lines.items()}
     domain_count = len({row["group"] for row in rows if authored or "register" in row})
     if not args.cc0_only:
         rows.extend(load_external("tatoeba"))
@@ -289,10 +296,16 @@ def main():
     written = Counter()
     for row in train:
         written[row["source"]] += len(row["text"].split())
-    failures = diversity_failures(metrics, domain_count, spacing["valid_cases"])
+    failures = diversity_failures(metrics, domain_count, spacing["valid_cases"],
+                                  batches=batch_metrics)
     report = {"sources": sources, "training_eojeol": dict(written), "auxiliary": reports,
               "cc0_diversity": {**metrics, "domains": domain_count, "failed_checks": failures},
               "cc0_annotated_spacing": spacing}
+    if batch_metrics is not None:
+        report["cc0_batch_diversity"] = {
+            batch: {**values, "failed_checks": lexical_failures(values)}
+            for batch, values in batch_metrics.items()
+        }
     args.output.mkdir(parents=True)
     report_path = args.output / "report.json"
     write_text(report_path, json_text(report))

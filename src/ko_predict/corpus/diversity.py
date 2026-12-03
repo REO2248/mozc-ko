@@ -70,14 +70,25 @@ def diversity(lines):
     }
 
 
-def diversity_failures(metrics, domains, spacing_cases):
+def lexical_failures(metrics):
     criteria = {
         "eojeol_tokens": metrics["eojeol_tokens"] >= MIN_TOKENS,
         "eojeol_types": metrics["eojeol_types"] >= MIN_TYPES,
         "type_token_ratio": metrics["type_token_ratio"] >= MIN_TYPE_TOKEN_RATIO,
+    }
+    return [name for name, passed in criteria.items() if not passed]
+
+
+def diversity_failures(metrics, domains, spacing_cases, *, batches=None):
+    if batches is None:
+        failures = lexical_failures(metrics)
+    else:
+        failures = [f"{batch}.{failure}" for batch, values in batches.items()
+                    for failure in lexical_failures(values)]
+    criteria = {
         "max_clause_reuse": metrics["max_clause_reuse"] <= MAX_CLAUSE_REUSE,
         "near_duplicate_rate": metrics["near_duplicate_rate"] <= MAX_NEAR_DUPLICATE_RATE,
         "domains": domains >= MIN_DOMAINS,
         "spacing_cases": spacing_cases >= MIN_SPACING_CASES,
     }
-    return [name for name, passed in criteria.items() if not passed]
+    return failures + [name for name, passed in criteria.items() if not passed]
