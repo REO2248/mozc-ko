@@ -107,6 +107,11 @@ class TipEditSessionImpl {
   static HRESULT ApplyKoreanKey(TipTextService* text_service,
                                 ITfContext* context, TfEditCookie cookie,
                                 const KoreanNativeKey& work, BOOL* eaten);
+
+  // Legacy CUAS transitory stores discard composition ranges between edit
+  // sessions. Korean preedit stays in the session and only committed text is
+  // written to such a store.
+  static bool UsesCommitOnlyKoreanInput(ITfContext* context);
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   // Overrides the host process detection used for the Chromium spacing
   // workaround. std::nullopt restores detection from the process name.

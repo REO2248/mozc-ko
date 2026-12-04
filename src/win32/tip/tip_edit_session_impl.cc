@@ -86,16 +86,6 @@ using CompositionMode = ::mozc::commands::CompositionMode;
 using Segment = ::mozc::commands::Preedit::Segment;
 using Annotation = ::mozc::commands::Preedit::Segment::Annotation;
 
-bool UsesCommitOnlyKoreanInput(ITfContext* context) {
-  TF_STATUS status = {};
-  if (!context || FAILED(context->GetStatus(&status)) ||
-      (status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
-    return false;
-  }
-  const auto full = TipTransitoryExtension::AsFullContext(context);
-  return !full || full.get() != context;
-}
-
 std::shared_ptr<KoreanContextState> GetKoreanState(TipTextService* service,
                                                    ITfContext* context) {
   auto* private_context = service->GetPrivateContext(context);
@@ -1746,6 +1736,16 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 
 }  // namespace
 
+bool TipEditSessionImpl::UsesCommitOnlyKoreanInput(ITfContext* context) {
+  TF_STATUS status = {};
+  if (!context || FAILED(context->GetStatus(&status)) ||
+      (status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
+    return false;
+  }
+  const auto full = TipTransitoryExtension::AsFullContext(context);
+  return !full || full.get() != context;
+}
+
 HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,
                                       ITfContext* context,
                                       TfEditCookie write_cookie,
@@ -3075,6 +3075,29 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
       if (FAILED(written) && written != TF_E_DISCONNECTED) return written;
     }
     state->deferred_no_space.reset();
+  } else if (TipEditSessionImpl::UsesCommitOnlyKoreanInput(context) &&
+             state->session.IsComposing()) {
+    // The store never owned this preedit. Deliver the pending syllable when
+    // the context closes instead of leaving it to a later caret.
+    state->editing = true;
+    const auto clear_editing = wil::scope_exit([&] { state->editing = false; });
+    wil::com_ptr_nothrow<ITfRange> selection;
+    TfActiveSelEnd end = TF_AE_NONE;
+    if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
+                                                    &end))) {
+      const std::string pending = state->session.HasNoSpacePreedit()
+                                      ? state->session.RawNoSpacePreedit()
+                                      : state->session.Preedit();
+      if (!pending.empty()) {
+        auto insert = ComQuery<ITfInsertAtSelection>(context);
+        if (!insert) return E_FAIL;
+        const std::wstring text = Utf8ToWide(pending);
+        wil::com_ptr_nothrow<ITfRange> inserted;
+        const HRESULT written = insert->InsertTextAtSelection(
+            cookie, 0, text.data(), text.size(), &inserted);
+        if (FAILED(written) && written != TF_E_DISCONNECTED) return written;
+      }
+    }
   }
 #endif
   const bool had_candidates = state->session.candidates() != nullptr;

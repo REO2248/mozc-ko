@@ -1632,6 +1632,61 @@ TEST_F(KoreanTsfTest, LegacyTransitoryInputCommitsCompletedSyllables) {
   EXPECT_EQ(store_->text, L"학교 ");
 }
 
+TEST_F(KoreanTsfTest, ChromiumStyleTransitoryStoreKeepsLiveComposition) {
+  // TSF-based apps such as Chromium set TF_SS_TRANSITORY but keep full text
+  // store support. They must keep the ordinary composition path.
+  store_->transitory = true;
+  Type("gk");
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_TRUE(State().composition);
+  Key(VK_SPACE);
+  EXPECT_EQ(store_->text, L"하 ");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryBackspaceEditsOnlyInternalPreedit) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(store_->text, L"");
+  Key(VK_BACK);
+  EXPECT_EQ(store_->text, L"");
+  Key(VK_SPACE);
+  EXPECT_EQ(store_->text, L"ㅎ ");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryEnterCommitsOnce) {
+  MarkLegacyTransitory();
+  Type("gkrry");
+  // The engine already committed the stable syllable; only the tail is held.
+  ASSERT_EQ(store_->text, L"학");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교\n");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryToggleCommitsPendingSyllable) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(store_->text, L"");
+  Key(VK_HANGUL);
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryFocusLossCommitsPendingSyllable) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(store_->text, L"");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_EQ(State().session.Preedit(), "하");
+  EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  service_.thread.IncrementFocusRevision();
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  service_.Pump();
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"하");
+}
+
 constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
 
 struct TestCancelReceiver {
