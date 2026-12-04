@@ -1229,6 +1229,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
     }
     return true;
   }
+  void DrainRendererReceipts() override { PumpReceipts(); }
   void PumpUI() {
     if (std::exchange(posted, false)) {
       TipEditSession::OnLayoutChangedAsync(this, context);
@@ -5356,6 +5357,28 @@ TEST_F(KoreanTsfTest, OpenHanjaListEatsDigitWhenInputCannotBeDeferred) {
   // Do not leave a candidate popup behind for later tests.
   service_.PostUIUpdateMessage();
   service_.Pump();
+}
+
+TEST_F(KoreanTsfTest, EnterRightAfterHanjaKeyBeforeRendererReceiptSelects) {
+  // The candidate window can be shown and keyed before its receipt has been
+  // processed; the list must not be judged stale in that window.
+  Type("gkrry");
+  Key(VK_HANJA, 0, /*pump=*/false);
+  ASSERT_TRUE(State().session.HasHanja());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, DigitRightAfterHanjaKeyBeforeRendererReceiptSelects) {
+  // The candidate window can be shown and keyed before its receipt has been
+  // processed; the list must not be judged stale in that window.
+  Type("gkrry");
+  Key(VK_HANJA, 0, /*pump=*/false);
+  ASSERT_TRUE(State().session.HasHanja());
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校");
 }
 
 TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
