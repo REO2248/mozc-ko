@@ -36,7 +36,7 @@ Fcitx5에서는 프로필의 `korean-fcitx5.textproto`를 편집한 뒤 다른 �
 | 세벌식 최종(3-91) | `SEBEOLSIK_FINAL` / 2 | Windows·Fcitx5. 390과 종성·기호 배치가 다름. `k f` → `가`. |
 | 두벌식 옛한글 | `DUBEOLSIK_OLD` / 3 | Windows. 두벌식에 옛자모를 더함. `Shift+K` → 아래아. |
 | 세벌식 최종 옛한글 | `SEBEOLSIK_OLD` / 4 | Windows. 세벌식 최종에 옛자모를 더함. US 기준 `?` → 아래아. |
-| 국규 건반 | `DUBEOLSIK_KUKGYU` / 8 | Windows·Fcitx5. 두벌식과 같은 조합, 건반 배치가 다른 두벌식. `s k` → `가`, `t j f` → `한`. |
+| 국규건반 | `DUBEOLSIK_KUKGYU` / 8 | Windows·Fcitx5. 두벌식과 같은 조합, 건반 배치가 다른 두벌식. `s k` → `가`, `t j f` → `한`. |
 
 키는 US QWERTY의 물리 위치를 기준으로 설명합니다. 옛한글의 방점, 채움 문자와 변경된 숫자·기호는 [옛한글 키표](old-hangul.md#追加キー)를 참고하세요. 글자가 네모로 보이면 옛한글 결합 자모를 지원하는 글꼴로 확인하세요. [두벌식 키맵](../src/hangul/data/keymap_dubeolsik.textproto) · [390 키맵](../src/hangul/data/keymap_sebeolsik_390.textproto) · [최종 키맵](../src/hangul/data/keymap_sebeolsik_final.textproto) · [JIS 키 위치](hangul-engine.md#jis-キーボード)
 

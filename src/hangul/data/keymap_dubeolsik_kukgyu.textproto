@@ -1,13 +1,13 @@
 # proto-file: hangul/layout.proto
 # proto-message: mozc.hangul.Keymap
 #
-# 국규 건반 (国規鍵盤): a 두벌식 variant. It runs the standard 두벌식
+# 국규건반 (国規鍵盤): a 두벌식 variant. It runs the standard 두벌식
 # automaton ("dubeolsik"); only the keymap differs. Consonants sit on the
 # home and top rows, and the medials regroup around ㅣ on the home row.
 # Keys not listed (digits, symbols) pass through to the host.
 
 id: "dubeolsik-kukgyu"
-name: "국규 건반"
+name: "국규건반"
 automaton: "dubeolsik"
 
 # --- Unshifted -------------------------------------------------------------
