@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
+#include <random>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -9,6 +11,7 @@
 #include "base/embedded_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "hangul/jamo.h"
 #include "ko_spacing/model_checksum.h"
 
 namespace mozc::ko_spacing {
@@ -75,6 +78,80 @@ TEST(SpacingTest, Accepts64SyllablesWithSpacesAndIsDeterministic) {
     EXPECT_GE(boundary.confidence, 0);
   }
   EXPECT_FALSE(SuggestBoundaries(text + ".가"));
+}
+
+TEST(SpacingTest, SeededMixedInputAndConstraints) {
+  constexpr unsigned kSeed = 0x53504143;
+  constexpr std::string_view kParts[] = {
+      "오늘", "밥을", "먹었어요",         "학교에", "갑니다", "12kg",
+      " ",    "🙂",   "name@example.org", "/",      "한",   "ㄱ",
+  };
+  std::mt19937 random(kSeed);
+  for (int trial = 0; trial < 512; ++trial) {
+    SCOPED_TRACE(kSeed);
+    SCOPED_TRACE(trial);
+    std::string text = "한국어 ID ";
+    const size_t first_run = text.size();
+    const size_t gap = std::string_view("학교에").size();
+    const std::array fixed{first_run + gap};
+    text += "학교에갑니다";
+    const size_t first_end = text.size();
+    text += ", ";
+    const size_t second_gap = text.size() + gap;
+    text += "학교에갑니다, ";
+    const bool protect_run = trial % 8 >= 4;
+    const std::array spans{protect_run ? ProtectedSpan{first_run, first_end}
+                                       : ProtectedSpan{0, first_run}};
+    const size_t terms = random() % 24;
+    for (size_t i = 0; i < terms; ++i) {
+      text += kParts[random() % std::size(kParts)];
+    }
+    // Make all well-formed generated samples fit both the byte and syllable
+    // limits. Alternate malformed UTF-8 and spans that bisect a code point.
+    std::array invalid_spans{ProtectedSpan{0, 1}};
+    SpacingOptions options{
+        .protected_spans = spans,
+        .mode = trial % 2 == 0 ? SpacingMode::kComplete : SpacingMode::kPreview,
+        .max_syllables = kMaxCompositionSyllables,
+    };
+    if (!protect_run) options.fixed_joins = fixed;
+    if (trial % 8 == 0) text += "\xed\xa0\x80";
+    if (trial % 8 == 1) options.protected_spans = invalid_spans;
+    const auto boundaries = SuggestBoundaries(text, options);
+    if (trial % 8 < 2) {
+      ASSERT_FALSE(boundaries);
+      continue;
+    }
+    ASSERT_TRUE(boundaries);
+    if (options.mode == SpacingMode::kComplete) {
+      const auto unconstrained =
+          SuggestBoundaries(text, {.max_syllables = kMaxCompositionSyllables});
+      ASSERT_TRUE(unconstrained);
+      EXPECT_NE(std::ranges::find(*unconstrained, fixed.front(),
+                                  &Boundary::byte_offset),
+                unconstrained->end());
+      EXPECT_NE(
+          std::ranges::find(*boundaries, second_gap, &Boundary::byte_offset),
+          boundaries->end());
+    }
+    size_t previous = 0;
+    std::string spaced;
+    for (const auto& [offset, confidence] : *boundaries) {
+      ASSERT_GT(offset, previous);
+      ASSERT_LT(offset, text.size());
+      ASSERT_FALSE(offset > spans.front().begin && offset < spans.front().end);
+      ASSERT_NE(offset, fixed.front());
+      ASSERT_GE(confidence, 0);
+      ASSERT_TRUE(hangul::DecodeUtf8(
+          std::string_view(text).substr(previous, offset - previous)));
+      spaced.append(text, previous, offset - previous);
+      spaced.push_back(' ');
+      previous = offset;
+    }
+    spaced.append(text, previous);
+    ASSERT_TRUE(hangul::DecodeUtf8(spaced));
+    if (!protect_run) ASSERT_TRUE(spaced.starts_with("한국어"));
+  }
 }
 
 TEST(SpacingTest, LongerCompositionWindowRequiresOptIn) {

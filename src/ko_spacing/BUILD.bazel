@@ -45,6 +45,7 @@ cc_test(
         ":model_checksum",
         ":spacing",
         "//base:embedded_file",
+        "//hangul:jamo",
         "@com_google_googletest//:gtest_main",
     ],
 )

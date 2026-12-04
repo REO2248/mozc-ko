@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -84,11 +85,67 @@ bool Same(KeyStroke a, KeyStroke b) {
          a.is_repeat == b.is_repeat;
 }
 
+bool HasOnlyConstantConditions(const hangul::CompiledLayout& layout) {
+  const auto constant = [](const auto& binding) {
+    return binding.when.constant().has_value();
+  };
+  return std::ranges::all_of(layout.keys, [&](const auto& entry) {
+           return std::ranges::all_of(entry.second, constant);
+         }) &&
+         std::ranges::all_of(layout.combine, [&](const auto& entry) {
+           return std::ranges::all_of(entry.second, constant);
+         });
+}
+
+bool SameJamoBinding(const hangul::CompiledLayout& layout, uint32_t a,
+                     uint32_t b) {
+  const auto lookup = [&](uint32_t key) -> const hangul::KeyOutput* {
+    const auto it = layout.keys.find(key);
+    if (it == layout.keys.end() || it->second.size() != 1) return nullptr;
+    const auto& output = it->second.front();
+    return !output.is_text && output.when.constant().value_or(false) ? &output
+                                                                    : nullptr;
+  };
+  const auto x = lookup(a);
+  const auto y = lookup(b);
+  const auto jamo = [](const hangul::JamoSpec& j) {
+    return std::tie(j.either, j.role, j.jamo, j.initial, j.final);
+  };
+  return x && y && jamo(x->jamo) == jamo(y->jamo);
+}
+
+int LetterFinger(KeyStroke key) {
+  if (key.code.size() != 4 || !key.code.starts_with("Key") ||
+      key.code.back() < 'A' || key.code.back() > 'Z') {
+    return -1;
+  }
+  // ANSI touch-typing fingers, indexed by A–Z, left pinky (0) to right (7).
+  constexpr std::array kFingers{0, 3, 2, 2, 2, 3, 3, 4, 5, 4, 5, 6, 4,
+                               4, 6, 7, 0, 3, 1, 3, 4, 3, 1, 1, 4, 0};
+  return kFingers[key.code.back() - 'A'];
+}
+
 }  // namespace
 
 int Cost(Edit edit) {
   constexpr std::array kCosts{4, 6, 5, 4, 3};
   return kCosts[static_cast<size_t>(edit)];
+}
+
+int TouchTypingCost(Edit edit, KeyStroke typed, KeyStroke corrected) {
+  const int cost = Cost(edit);
+  if (edit == Edit::kShift && typed.modifiers == 0 &&
+      (typed.code == "KeyR" || typed.code == "KeyE" || typed.code == "KeyQ" ||
+       typed.code == "KeyT" || typed.code == "KeyW")) {
+    return cost - 2;  // Missed Shift on a two-set tense consonant.
+  }
+  if (edit != Edit::kSubstitute && edit != Edit::kTranspose) return cost;
+  const int a = LetterFinger(typed);
+  const int b = LetterFinger(corrected);
+  if (a < 0 || b < 0) return cost;
+  const bool favored =
+      edit == Edit::kSubstitute ? a == b : (a < 4) != (b < 4);
+  return favored ? cost - 2 : cost + 2;
 }
 
 std::vector<KeyStroke> Neighbors(KeyStroke key, KeyboardGeometry geometry) {
@@ -117,12 +174,22 @@ KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout,
              return !out.is_text || IsModernWord(out.text);
            });
   };
+  // Identical jamo bindings are interchangeable only when later bindings and
+  // combination rules cannot observe the previous stroke's identity.
+  const bool check_shift_aliases = HasOnlyConstantConditions(layout);
   for (const Position& pos : kKeyboard) {
     if (!OnKeyboard(pos, geometry)) continue;
     writing_keys_.insert(pos.code);
     for (const uint8_t modifiers : kModifiers) {
       const KeyStroke key{pos.code, modifiers};
-      if (produces_hangul(key)) alphabet_.push_back(key);
+      KeyStroke shifted = key;
+      shifted.modifiers ^= hangul::kShift;
+      const bool shift_alias =
+          check_shift_aliases && SameJamoBinding(layout, Id(key), Id(shifted));
+      if (produces_hangul(key) &&
+          !(shift_alias && (key.modifiers & hangul::kShift))) {
+        alphabet_.push_back(key);
+      }
 
       for (const KeyStroke neighbor : Neighbors(key, geometry)) {
         if (produces_hangul(neighbor)) {
@@ -130,9 +197,9 @@ KeyboardEdits::KeyboardEdits(const hangul::CompiledLayout& layout,
         }
       }
 
-      KeyStroke shifted = key;
-      shifted.modifiers ^= hangul::kShift;
-      if (produces_hangul(shifted)) shifts_.emplace(Id(key), shifted);
+      if (!shift_alias && produces_hangul(shifted)) {
+        shifts_.emplace(Id(key), shifted);
+      }
     }
   }
 }

@@ -19,6 +19,7 @@
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
+#include "session/korean_hanja_rank.h"
 #include "session/korean_suggestions.h"
 
 namespace mozc {
@@ -29,6 +30,9 @@ enum class KoreanLayout {
   kSebeolsikFinal,
   kDubeolsikOld,
   kSebeolsikOld,
+  kShinSebeolsikP2,
+  kShinSebeolsik2012,
+  kSebeolsik2014,
 };
 
 // Physical keys reach the layout only after the host classifies IME commands,
@@ -195,6 +199,8 @@ class KoreanSession {
   bool SuggestNumberOrDate(std::string_view word);
   const KoreanSuggestionModel* suggestion_model() const { return model_.get(); }
   std::string Preedit() const;
+  // Commit form of the current engine syllable, for plain composition.
+  std::string CommitPreedit() const { return engine_.CommitPreedit(); }
   bool IsComposing() const {
     return engine_.IsComposing() || !no_space_prefix_.empty();
   }
@@ -224,7 +230,7 @@ class KoreanSession {
     std::vector<size_t> ambiguous_syllables;
     // A value equal to spans.size() identifies whole-word conversion.
     size_t span_index = 0;
-    std::vector<std::string> context_words;
+    std::vector<HanjaContextWord> context_words;
     std::string replacement;
     std::vector<hanja::Choice> choices;
   };

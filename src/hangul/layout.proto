@@ -128,6 +128,7 @@ message Options {
     // Jamo must come in L, V, T order; anything else starts a new syllable.
     STRICT = 1;
     // 모아치기: a role-fixed jamo fills its empty slot in any order.
+    // Keymap conditions still decide which role a multi-role key produces.
     FILL = 2;
   }
   optional Order order = 1;

@@ -32,6 +32,7 @@
 load(
     "//:build_defs.bzl",
     "MOZC_TAGS",
+    "mozc_cc_binary",
     "mozc_cc_library",
     "mozc_cc_test",
     "mozc_py_binary",
@@ -568,8 +569,29 @@ mozc_cc_test(
         "//testing:gunit_main",
         "//testing:mozctest",
         "//win32/base:msctf_dll",
+        "//win32/base:tsf_profile",
         "@com_microsoft_wil//:wil",
         "@rules_cc//cc/runfiles",
+    ],
+)
+
+mozc_cc_binary(
+    name = "korean_model_probe",
+    testonly = True,
+    srcs = ["korean_model_probe.cc"],
+    data = [
+        "//hanja:data",
+        "//ko_morph:model",
+        "//ko_predict:data",
+    ],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        "//base:mmap",
+        "//hanja:dictionary",
+        "//ko_morph:segmenter",
+        "//ko_predict:predictor",
+        "//ko_spacing:spacing",
     ],
 )
 
@@ -736,6 +758,7 @@ mozc_cc_library(
         ":tip_edit_session",
         ":tip_query_provider",
         ":tip_text_service",
+        ":tip_thread_context",
         "//base/win32:com",
         "//base/win32:com_implements",
         "@com_google_absl//absl/base:nullability",

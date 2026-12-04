@@ -1,0 +1,609 @@
+Perf revision=90a0adc4d09b75b4a3bf1a428f3161a65c4fb72c runs=5 affinity=3 priority=BelowNormal contention_percent=50 comparison_only=True
+load_ready affinity=1 priority=Normal duty_percent=50
+load_ready affinity=2 priority=Normal duty_percent=50
+KoreanTipPerf.ActivateUnregisteredTip run 1/5
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=14.5781 peak_working_set_mib=14.5781 private_commit_mib=2.42578 affinity=3 priority=16384
+TIP activate_ms=25.8453 load_create_activate_ms=302.526
+TIP host after activation working_set_mib=17.918 peak_working_set_mib=17.9219 private_commit_mib=3.83594 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (480 ms)
+[----------] 1 test from KoreanTipPerf (500 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (501 ms total)
+[  PASSED  ] 1 test.
+KoreanTipPerf.ActivateUnregisteredTip run 2/5
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=15.0977 peak_working_set_mib=15.0977 private_commit_mib=2.45703 affinity=3 priority=16384
+TIP activate_ms=42.7304 load_create_activate_ms=43.9883
+TIP host after activation working_set_mib=17.8867 peak_working_set_mib=17.8867 private_commit_mib=3.79297 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (97 ms)
+[----------] 1 test from KoreanTipPerf (97 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (97 ms total)
+[  PASSED  ] 1 test.
+KoreanTipPerf.ActivateUnregisteredTip run 3/5
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=14.9141 peak_working_set_mib=14.9141 private_commit_mib=2.41797 affinity=3 priority=16384
+TIP activate_ms=23.357 load_create_activate_ms=24.616
+TIP host after activation working_set_mib=17.8789 peak_working_set_mib=17.8789 private_commit_mib=3.77734 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (66 ms)
+[----------] 1 test from KoreanTipPerf (67 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (67 ms total)
+[  PASSED  ] 1 test.
+KoreanTipPerf.ActivateUnregisteredTip run 4/5
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=15.1016 peak_working_set_mib=15.1016 private_commit_mib=2.46094 affinity=3 priority=16384
+TIP activate_ms=35.8608 load_create_activate_ms=36.9268
+TIP host after activation working_set_mib=17.9023 peak_working_set_mib=17.9023 private_commit_mib=3.8125 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (67 ms)
+[----------] 1 test from KoreanTipPerf (67 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (77 ms total)
+[  PASSED  ] 1 test.
+KoreanTipPerf.ActivateUnregisteredTip run 5/5
+Note: Google Test filter = KoreanTipPerf.ActivateUnregisteredTip
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTipPerf
+[ RUN      ] KoreanTipPerf.ActivateUnregisteredTip
+TIP host before load working_set_mib=15.1094 peak_working_set_mib=15.1094 private_commit_mib=2.46875 affinity=3 priority=16384
+TIP activate_ms=24.4034 load_create_activate_ms=27.2218
+TIP host after activation working_set_mib=17.9141 peak_working_set_mib=17.9141 private_commit_mib=3.82422 affinity=3 priority=16384
+[       OK ] KoreanTipPerf.ActivateUnregisteredTip (252 ms)
+[----------] 1 test from KoreanTipPerf (252 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (252 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 1/5
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=88 build_workers_start=0 fixture_setup_ms=376.91
+TSF host before first key working_set_mib=22.2109 peak_working_set_mib=24.7734 private_commit_mib=4.23047 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=0.0096
+TSF host after first word working_set_mib=60.1797 peak_working_set_mib=60.1797 private_commit_mib=77.3203 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0019
+TSF first key ms enabled=0.3365 enabled_through_read=0.4578 disabled_second_pass=0.0745
+TSF tail pair=1 key_index=8 refused=0 enabled_first=0 input_ms_on=9.9641 input_ms_off=0.0153 through_read_ms_on=10.0113 through_read_ms_off=0.0153 thread_cycles_on=765517 thread_cycles_off=59721
+TSF tail pair=7 key_index=9 refused=0 enabled_first=0 input_ms_on=10.5304 input_ms_off=0.0693 through_read_ms_on=10.5495 through_read_ms_off=0.0694 thread_cycles_on=515385 thread_cycles_off=181490
+TSF tail pair=24 key_index=7 refused=1 enabled_first=1 input_ms_on=10.6533 input_ms_off=0.2729 through_read_ms_on=10.6968 through_read_ms_off=0.273 thread_cycles_on=1114925 thread_cycles_off=1059857
+TSF tail pair=32 key_index=10 refused=1 enabled_first=0 input_ms_on=6.4397 input_ms_off=0.3586 through_read_ms_on=6.4646 through_read_ms_off=0.3586 thread_cycles_on=1009832 thread_cycles_off=1188994
+TSF tail pair=38 key_index=5 refused=0 enabled_first=1 input_ms_on=6.2492 input_ms_off=0.1326 through_read_ms_on=6.2904 through_read_ms_off=0.1326 thread_cycles_on=571617 thread_cycles_off=232291
+TSF tail pair=41 key_index=7 refused=0 enabled_first=1 input_ms_on=5.6238 input_ms_off=0.0129 through_read_ms_on=5.67 through_read_ms_off=0.013 thread_cycles_on=665851 thread_cycles_off=50802
+TSF tail pair=41 key_index=11 refused=0 enabled_first=1 input_ms_on=9.9786 input_ms_off=0.0176 through_read_ms_on=9.9951 through_read_ms_off=0.0176 thread_cycles_on=672445 thread_cycles_off=69416
+TSF tail pair=42 key_index=6 refused=0 enabled_first=0 input_ms_on=9.2288 input_ms_off=0.026 through_read_ms_on=9.2828 through_read_ms_off=0.026 thread_cycles_on=865958 thread_cycles_off=101604
+TSF tail pair=43 key_index=4 refused=0 enabled_first=1 input_ms_on=8.4992 input_ms_off=0.0127 through_read_ms_on=8.5441 through_read_ms_off=0.0127 thread_cycles_on=1010996 thread_cycles_off=49638
+TSF tail pair=44 key_index=3 refused=0 enabled_first=0 input_ms_on=9.5473 input_ms_off=0.0188 through_read_ms_on=9.6029 through_read_ms_off=0.0189 thread_cycles_on=413007 thread_cycles_off=73294
+TSF tail pair=44 key_index=4 refused=0 enabled_first=0 input_ms_on=20.7128 input_ms_off=0.0135 through_read_ms_on=20.7467 through_read_ms_off=0.0135 thread_cycles_on=766292 thread_cycles_off=53128
+TSF tail pair=48 key_index=14 refused=1 enabled_first=0 input_ms_on=10.6106 input_ms_off=0.567 through_read_ms_on=10.6274 through_read_ms_off=0.567 thread_cycles_on=1927754 thread_cycles_off=2091018
+TSF tail pair=50 key_index=5 refused=0 enabled_first=1 input_ms_on=8.1826 input_ms_off=0.0302 through_read_ms_on=8.2195 through_read_ms_off=0.0302 thread_cycles_on=887675 thread_cycles_off=117503
+TSF tail pair=53 key_index=12 refused=0 enabled_first=0 input_ms_on=7.6417 input_ms_off=0.0138 through_read_ms_on=7.6636 through_read_ms_off=0.0138 thread_cycles_on=877982 thread_cycles_off=54292
+TSF tail pair=54 key_index=0 refused=0 enabled_first=1 input_ms_on=7.4369 input_ms_off=0.0326 through_read_ms_on=7.482 through_read_ms_off=0.0326 thread_cycles_on=805460 thread_cycles_off=127586
+TSF tail pair=58 key_index=14 refused=0 enabled_first=0 input_ms_on=6.7654 input_ms_off=0.0783 through_read_ms_on=6.7954 through_read_ms_off=0.0783 thread_cycles_on=720918 thread_cycles_off=304423
+TSF tail pair=62 key_index=11 refused=0 enabled_first=0 input_ms_on=6.109 input_ms_off=0.0299 through_read_ms_on=6.1353 through_read_ms_off=0.0299 thread_cycles_on=748066 thread_cycles_off=84541
+TSF tail pair=64 key_index=9 refused=1 enabled_first=0 input_ms_on=11.6025 input_ms_off=0.2762 through_read_ms_on=11.6216 through_read_ms_off=0.2763 thread_cycles_on=999360 thread_cycles_off=710450
+TSF tail pair=66 key_index=14 refused=0 enabled_first=1 input_ms_on=7.7479 input_ms_off=0.0257 through_read_ms_on=7.8436 through_read_ms_off=0.0257 thread_cycles_on=995483 thread_cycles_off=100828
+TSF tail pair=69 key_index=1 refused=0 enabled_first=0 input_ms_on=10.0764 input_ms_off=0.0156 through_read_ms_on=10.1209 through_read_ms_off=0.0157 thread_cycles_on=803522 thread_cycles_off=60885
+TSF tail pair=72 key_index=5 refused=1 enabled_first=1 input_ms_on=9.6016 input_ms_off=0.3097 through_read_ms_on=9.6322 through_read_ms_off=0.3098 thread_cycles_on=1323562 thread_cycles_off=1203343
+TSF tail pair=76 key_index=9 refused=0 enabled_first=0 input_ms_on=10.4757 input_ms_off=0.018 through_read_ms_on=10.4922 through_read_ms_off=0.018 thread_cycles_on=615439 thread_cycles_off=70579
+TSF sync added ms, n=1050 p50=0.0029 p95=0.2666 p99=7.7222
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 7.7222 vs 5
+
+TSF refused sync then async added ms, n=150 p50=0.0032 p95=2.0188 p99=10.3804
+win32/tip/korean_tsf_test.cc(2729): error: Expected: (p95) <= (2.0), actual: 2.0188 vs 2
+
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 10.3804 vs 5
+
+TSF sync through deferred read added ms, n=1050 p50=0.0121 p95=0.2914 p99=7.8179
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 7.8179000000000007 vs 5
+
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0174 p95=2.0337 p99=10.4238
+win32/tip/korean_tsf_test.cc(2729): error: Expected: (p95) <= (2.0), actual: 2.0336999999999996 vs 2
+
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 10.4238 vs 5
+
+TSF sync enabled ms, n=1050 p50=0.0297 p95=0.2954 p99=7.7479
+TSF machine warm_cpu_busy_pct=61 build_workers_end=0
+TSF deferred read ms, n=1180 p95=0.0399 p99=0.0954
+TSF injected lock wait ms, n=260 p95=0.5505 p99=10.2126
+TSF draw-to-receipt ms, first=529.157 warm n=17 p95=51.0192 p99=51.0192
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency (2476 ms)
+[----------] 1 test from KoreanTsfTest (2476 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2476 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+
+ 1 FAILED TEST
+[33;1m隴ｦ蜻・ KoreanTsfTest.ReportsAddedComAndRendererLatency exited with code 1.[0m
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 2/5
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=88 build_workers_start=0 fixture_setup_ms=323.134
+TSF host before first key working_set_mib=22.2031 peak_working_set_mib=24.7578 private_commit_mib=4.21875 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=0.0084
+TSF host after first word working_set_mib=60.0898 peak_working_set_mib=60.0898 private_commit_mib=77.2461 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0016
+TSF first key ms enabled=0.5134 enabled_through_read=0.7714 disabled_second_pass=0.0412
+TSF tail pair=0 key_index=8 refused=1 enabled_first=0 input_ms_on=4.1406 input_ms_off=0.2822 through_read_ms_on=12.0112 through_read_ms_off=0.2823 thread_cycles_on=1783879 thread_cycles_off=757372
+TSF tail pair=3 key_index=5 refused=0 enabled_first=0 input_ms_on=9.1461 input_ms_off=0.0236 through_read_ms_on=9.1792 through_read_ms_off=0.0237 thread_cycles_on=970663 thread_cycles_off=92297
+TSF tail pair=8 key_index=14 refused=1 enabled_first=1 input_ms_on=11.001 input_ms_off=0.5464 through_read_ms_on=11.0229 through_read_ms_off=0.5464 thread_cycles_on=1996394 thread_cycles_off=1902933
+TSF tail pair=11 key_index=11 refused=0 enabled_first=1 input_ms_on=8.7653 input_ms_off=0.0173 through_read_ms_on=8.7865 through_read_ms_off=0.0174 thread_cycles_on=819033 thread_cycles_off=68253
+TSF tail pair=33 key_index=3 refused=0 enabled_first=0 input_ms_on=8.5411 input_ms_off=0.0226 through_read_ms_on=8.5642 through_read_ms_off=0.0226 thread_cycles_on=1021853 thread_cycles_off=88419
+TSF tail pair=39 key_index=11 refused=0 enabled_first=0 input_ms_on=5.8984 input_ms_off=0.0701 through_read_ms_on=5.92 through_read_ms_off=0.0702 thread_cycles_on=566576 thread_cycles_off=113625
+TSF sync added ms, n=1050 p50=0.0026 p95=0.0953 p99=1.5643
+TSF refused sync then async added ms, n=150 p50=0.0004 p95=1.1952 p99=3.8584
+TSF sync through deferred read added ms, n=1050 p50=0.0118 p95=0.1265 p99=1.6316
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0089 p95=1.5145 p99=10.4765
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 10.4765 vs 5
+
+TSF sync enabled ms, n=1050 p50=0.0235 p95=0.1181 p99=1.5799
+TSF machine warm_cpu_busy_pct=82.9545 build_workers_end=0
+TSF deferred read ms, n=1180 p95=0.029 p99=0.1248
+TSF injected lock wait ms, n=260 p95=0.5281 p99=1.5278
+TSF draw-to-receipt ms, first=475.7 warm n=17 p95=94.25 p99=94.25
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency (1893 ms)
+[----------] 1 test from KoreanTsfTest (1893 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1893 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+
+ 1 FAILED TEST
+[33;1m隴ｦ蜻・ KoreanTsfTest.ReportsAddedComAndRendererLatency exited with code 1.[0m
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 3/5
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=88 build_workers_start=0 fixture_setup_ms=338.237
+TSF host before first key working_set_mib=22.207 peak_working_set_mib=24.7617 private_commit_mib=4.27734 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=0.008
+TSF host after first word working_set_mib=60.2383 peak_working_set_mib=60.2383 private_commit_mib=77.4297 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0023
+TSF first key ms enabled=0.825 enabled_through_read=0.9056 disabled_second_pass=0.1617
+TSF tail pair=8 key_index=14 refused=1 enabled_first=1 input_ms_on=7.6383 input_ms_off=0.5791 through_read_ms_on=7.684 through_read_ms_off=0.5792 thread_cycles_on=2676596 thread_cycles_off=1626045
+TSF tail pair=12 key_index=2 refused=0 enabled_first=0 input_ms_on=12.278 input_ms_off=0.0529 through_read_ms_on=12.3295 through_read_ms_off=0.0529 thread_cycles_on=822909 thread_cycles_off=81826
+TSF tail pair=16 key_index=8 refused=1 enabled_first=0 input_ms_on=11.3755 input_ms_off=0.3079 through_read_ms_on=11.4697 through_read_ms_off=0.3079 thread_cycles_on=1753630 thread_cycles_off=995095
+TSF tail pair=19 key_index=13 refused=0 enabled_first=0 input_ms_on=11.9264 input_ms_off=0.015 through_read_ms_on=11.9889 through_read_ms_off=0.015 thread_cycles_on=880691 thread_cycles_off=58946
+TSF tail pair=35 key_index=7 refused=0 enabled_first=0 input_ms_on=10.3093 input_ms_off=0.0152 through_read_ms_on=10.3546 through_read_ms_off=0.0153 thread_cycles_on=656934 thread_cycles_off=59333
+TSF tail pair=40 key_index=8 refused=1 enabled_first=1 input_ms_on=6.8516 input_ms_off=0.3963 through_read_ms_on=6.9049 through_read_ms_off=0.3963 thread_cycles_on=1372036 thread_cycles_off=1140520
+TSF tail pair=42 key_index=9 refused=0 enabled_first=0 input_ms_on=6.4469 input_ms_off=0.0173 through_read_ms_on=6.4632 through_read_ms_off=0.0174 thread_cycles_on=503365 thread_cycles_off=67865
+TSF tail pair=46 key_index=6 refused=0 enabled_first=0 input_ms_on=7.5977 input_ms_off=0.0223 through_read_ms_on=7.6408 through_read_ms_off=0.0223 thread_cycles_on=692224 thread_cycles_off=86867
+TSF tail pair=60 key_index=7 refused=0 enabled_first=0 input_ms_on=0.0157 input_ms_off=0.013 through_read_ms_on=8.6346 through_read_ms_off=0.013 thread_cycles_on=533612 thread_cycles_off=50802
+TSF tail pair=72 key_index=1 refused=1 enabled_first=1 input_ms_on=0.2837 input_ms_off=0.2897 through_read_ms_on=7.4753 through_read_ms_off=0.2897 thread_cycles_on=1348381 thread_cycles_off=1012935
+TSF tail pair=79 key_index=8 refused=0 enabled_first=1 input_ms_on=0.0176 input_ms_off=0.0141 through_read_ms_on=7.9379 through_read_ms_off=0.0141 thread_cycles_on=329630 thread_cycles_off=52742
+TSF sync added ms, n=1050 p50=0.0031 p95=0.1931 p99=1.3431
+TSF refused sync then async added ms, n=150 p50=0.0011 p95=1.2711 p99=7.0592
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 7.0592000000000006 vs 5
+
+TSF sync through deferred read added ms, n=1050 p50=0.0129 p95=0.2442 p99=1.8635
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0113 p95=1.6573 p99=7.1856
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 7.1856 vs 5
+
+TSF sync enabled ms, n=1050 p50=0.0288 p95=0.2271 p99=1.4168
+TSF machine warm_cpu_busy_pct=79.2647 build_workers_end=0
+TSF deferred read ms, n=1180 p95=0.0401 p99=0.2386
+TSF injected lock wait ms, n=260 p95=0.8553 p99=10.2477
+TSF draw-to-receipt ms, first=440.753 warm n=17 p95=74.3365 p99=74.3365
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency (2150 ms)
+[----------] 1 test from KoreanTsfTest (2150 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2150 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+
+ 1 FAILED TEST
+[33;1m隴ｦ蜻・ KoreanTsfTest.ReportsAddedComAndRendererLatency exited with code 1.[0m
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 4/5
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=88 build_workers_start=0 fixture_setup_ms=415.699
+TSF host before first key working_set_mib=22.207 peak_working_set_mib=24.7617 private_commit_mib=4.25391 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=0.0091
+TSF host after first word working_set_mib=60.2148 peak_working_set_mib=60.2148 private_commit_mib=77.3633 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0015
+TSF first key ms enabled=0.5445 enabled_through_read=0.6237 disabled_second_pass=0.0389
+TSF tail pair=5 key_index=9 refused=0 enabled_first=0 input_ms_on=0.4276 input_ms_off=0.0168 through_read_ms_on=5.5588 through_read_ms_off=0.0171 thread_cycles_on=731779 thread_cycles_off=66314
+TSF tail pair=21 key_index=0 refused=0 enabled_first=0 input_ms_on=4.9465 input_ms_off=0.0215 through_read_ms_on=5.0342 through_read_ms_off=0.0215 thread_cycles_on=518877 thread_cycles_off=83765
+TSF tail pair=34 key_index=2 refused=0 enabled_first=1 input_ms_on=11.1973 input_ms_off=0.0132 through_read_ms_on=11.2154 through_read_ms_off=0.0133 thread_cycles_on=640647 thread_cycles_off=51577
+TSF tail pair=34 key_index=4 refused=0 enabled_first=1 input_ms_on=7.6562 input_ms_off=0.0129 through_read_ms_on=7.7043 through_read_ms_off=0.0129 thread_cycles_on=913269 thread_cycles_off=50802
+TSF tail pair=48 key_index=7 refused=1 enabled_first=0 input_ms_on=11.1173 input_ms_off=0.4164 through_read_ms_on=11.1693 through_read_ms_off=0.4165 thread_cycles_on=1474027 thread_cycles_off=706571
+TSF tail pair=51 key_index=5 refused=0 enabled_first=0 input_ms_on=9.7533 input_ms_off=0.0975 through_read_ms_on=9.7832 through_read_ms_off=0.0975 thread_cycles_on=828728 thread_cycles_off=185757
+TSF tail pair=62 key_index=3 refused=0 enabled_first=0 input_ms_on=7.4105 input_ms_off=0.0157 through_read_ms_on=7.4312 through_read_ms_off=0.0157 thread_cycles_on=624746 thread_cycles_off=61272
+TSF tail pair=64 key_index=9 refused=1 enabled_first=0 input_ms_on=6.7876 input_ms_off=0.3114 through_read_ms_on=6.8036 through_read_ms_off=0.3115 thread_cycles_on=628236 thread_cycles_off=1054041
+TSF tail pair=69 key_index=8 refused=0 enabled_first=0 input_ms_on=8.1683 input_ms_off=0.0126 through_read_ms_on=8.2139 through_read_ms_off=0.0127 thread_cycles_on=635216 thread_cycles_off=49250
+TSF tail pair=76 key_index=4 refused=0 enabled_first=0 input_ms_on=7.7631 input_ms_off=0.0133 through_read_ms_on=7.8112 through_read_ms_off=0.0134 thread_cycles_on=775989 thread_cycles_off=51966
+TSF sync added ms, n=1050 p50=0.0034 p95=0.3111 p99=4.2748
+TSF refused sync then async added ms, n=150 p50=0.0024 p95=1.0113 p99=6.4762
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 6.4762 vs 5
+
+TSF sync through deferred read added ms, n=1050 p50=0.0125 p95=0.3425 p99=4.3893
+TSF refused sync then async through deferred read added ms, n=150 p50=0.009 p95=1.0557 p99=6.4921
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 6.4921000000000006 vs 5
+
+TSF sync enabled ms, n=1050 p50=0.0283 p95=0.3632 p99=4.3818
+TSF machine warm_cpu_busy_pct=67.4663 build_workers_end=0
+TSF deferred read ms, n=1180 p95=0.0394 p99=0.1471
+TSF injected lock wait ms, n=260 p95=0.6857 p99=7.6489
+TSF draw-to-receipt ms, first=407.527 warm n=17 p95=43.4884 p99=43.4884
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency (2040 ms)
+[----------] 1 test from KoreanTsfTest (2040 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2040 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+
+ 1 FAILED TEST
+[33;1m隴ｦ蜻・ KoreanTsfTest.ReportsAddedComAndRendererLatency exited with code 1.[0m
+KoreanTsfTest.ReportsAddedComAndRendererLatency run 5/5
+Note: Google Test filter = KoreanTsfTest.ReportsAddedComAndRendererLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+TSF machine logical_cpus=20 memory_load_pct=88 build_workers_start=0 fixture_setup_ms=266.966
+TSF host before first key working_set_mib=22.2109 peak_working_set_mib=24.7656 private_commit_mib=4.23828 affinity=3 priority=16384
+TSF first pass enabled context_options_ms=0.0077
+TSF host after first word working_set_mib=60.25 peak_working_set_mib=60.25 private_commit_mib=77.3984 affinity=3 priority=16384
+TSF first pass disabled context_options_ms=0.0016
+TSF first key ms enabled=0.3949 enabled_through_read=0.4699 disabled_second_pass=0.0466
+TSF tail pair=0 key_index=9 refused=1 enabled_first=0 input_ms_on=8.7966 input_ms_off=0.4013 through_read_ms_on=8.8206 through_read_ms_off=0.4013 thread_cycles_on=1584551 thread_cycles_off=1366607
+TSF tail pair=8 key_index=3 refused=1 enabled_first=1 input_ms_on=8.8803 input_ms_off=0.3327 through_read_ms_on=8.9017 through_read_ms_off=0.3328 thread_cycles_on=1542668 thread_cycles_off=1157196
+TSF tail pair=9 key_index=1 refused=0 enabled_first=1 input_ms_on=8.2097 input_ms_off=0.0835 through_read_ms_on=8.3265 through_read_ms_off=0.0835 thread_cycles_on=565025 thread_cycles_off=153568
+TSF tail pair=16 key_index=14 refused=1 enabled_first=0 input_ms_on=8.4347 input_ms_off=0.5847 through_read_ms_on=8.4555 through_read_ms_off=0.5848 thread_cycles_on=2176334 thread_cycles_off=2249241
+TSF tail pair=19 key_index=12 refused=0 enabled_first=0 input_ms_on=11.1885 input_ms_off=0.0173 through_read_ms_on=11.2149 through_read_ms_off=0.0173 thread_cycles_on=860916 thread_cycles_off=67865
+TSF tail pair=60 key_index=12 refused=0 enabled_first=0 input_ms_on=4.994 input_ms_off=0.0139 through_read_ms_on=5.0149 through_read_ms_off=0.0139 thread_cycles_on=779867 thread_cycles_off=54292
+TSF sync added ms, n=1050 p50=0.0025 p95=0.2724 p99=1.2872
+TSF refused sync then async added ms, n=150 p50=0.0063 p95=1.7634 p99=8.3953
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 8.3952999999999989 vs 5
+
+TSF sync through deferred read added ms, n=1050 p50=0.0122 p95=0.3294 p99=1.527
+TSF refused sync then async through deferred read added ms, n=150 p50=0.0161 p95=1.8011 p99=8.4193
+win32/tip/korean_tsf_test.cc(2730): error: Expected: (p99) <= (5.0), actual: 8.4193 vs 5
+
+TSF sync enabled ms, n=1050 p50=0.03 p95=0.3442 p99=1.4063
+TSF machine warm_cpu_busy_pct=64 build_workers_end=0
+TSF deferred read ms, n=1180 p95=0.0384 p99=0.1168
+TSF injected lock wait ms, n=260 p95=0.4958 p99=8.1282
+TSF draw-to-receipt ms, first=438.054 warm n=17 p95=41.4274 p99=41.4274
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency (1928 ms)
+[----------] 1 test from KoreanTsfTest (1928 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1928 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] KoreanTsfTest.ReportsAddedComAndRendererLatency
+
+ 1 FAILED TEST
+[33;1m隴ｦ蜻・ KoreanTsfTest.ReportsAddedComAndRendererLatency exited with code 1.[0m
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 1/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=22.168 peak_working_set_mib=22.168 private_commit_mib=4.20312 affinity=3 priority=16384
+Hanja cold_key_ms=50.4205
+TSF host after first Hanja working_set_mib=31.2695 peak_working_set_mib=31.2695 private_commit_mib=4.97656 affinity=3 priority=16384
+Hanja symbol_key=1
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (301 ms)
+[----------] 1 test from KoreanTsfTest (301 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (301 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 2/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=22.2266 peak_working_set_mib=22.2266 private_commit_mib=4.25 affinity=3 priority=16384
+Hanja cold_key_ms=38.3801
+TSF host after first Hanja working_set_mib=31.2617 peak_working_set_mib=31.2617 private_commit_mib=4.94141 affinity=3 priority=16384
+Hanja symbol_key=1
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (238 ms)
+[----------] 1 test from KoreanTsfTest (238 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (238 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 3/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=22.2344 peak_working_set_mib=22.2344 private_commit_mib=4.23047 affinity=3 priority=16384
+Hanja cold_key_ms=22.8889
+TSF host after first Hanja working_set_mib=31.2891 peak_working_set_mib=31.2891 private_commit_mib=4.95312 affinity=3 priority=16384
+Hanja symbol_key=1
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (309 ms)
+[----------] 1 test from KoreanTsfTest (309 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (309 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 4/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=22.1836 peak_working_set_mib=22.1836 private_commit_mib=4.20312 affinity=3 priority=16384
+Hanja cold_key_ms=29.7782
+TSF host after first Hanja working_set_mib=31.2617 peak_working_set_mib=31.2617 private_commit_mib=4.94141 affinity=3 priority=16384
+Hanja symbol_key=1
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (305 ms)
+[----------] 1 test from KoreanTsfTest (305 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (305 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaColdKeyLatency run 5/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaColdKeyLatency
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaColdKeyLatency
+TSF host before first Hanja working_set_mib=22.2578 peak_working_set_mib=22.2578 private_commit_mib=4.27344 affinity=3 priority=16384
+Hanja cold_key_ms=50.0925
+TSF host after first Hanja working_set_mib=31.2812 peak_working_set_mib=31.2812 private_commit_mib=4.95312 affinity=3 priority=16384
+Hanja symbol_key=1
+[       OK ] KoreanTsfTest.ReportsHanjaColdKeyLatency (408 ms)
+[----------] 1 test from KoreanTsfTest (408 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (408 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 1/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 10595.5 us; preloaded models 13238.6 us; preloaded history 1168.4 us; first press 565.6 us across 200 paired presses
+Hanja warm without_context us p50=50.4 p95=259.7 p99=1149.3
+Hanja warm with_context us p50=52.2 p95=312.8 p99=4620.3
+Hanja warm added us p50=-0.2 p95=231.3 p99=3828.6
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (345 ms)
+[----------] 1 test from KoreanTsfTest (345 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (346 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 2/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 11832.1 us; preloaded models 8895.6 us; preloaded history 582.9 us; first press 1655.3 us across 200 paired presses
+Hanja warm without_context us p50=46 p95=496.4 p99=2028.6
+Hanja warm with_context us p50=44.4 p95=309.5 p99=1685.3
+Hanja warm added us p50=0.2 p95=158.5 p99=1338.1
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (337 ms)
+[----------] 1 test from KoreanTsfTest (337 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (337 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 3/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 18248.7 us; preloaded models 7927.4 us; preloaded history 771.9 us; first press 366.3 us across 200 paired presses
+Hanja warm without_context us p50=43.7 p95=262.3 p99=558.1
+Hanja warm with_context us p50=43.6 p95=357 p99=1384.5
+Hanja warm added us p50=0.6 p95=155.4 p99=1333.8
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (347 ms)
+[----------] 1 test from KoreanTsfTest (347 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (347 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 4/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 13474.2 us; preloaded models 7503.2 us; preloaded history 603.8 us; first press 322.8 us across 200 paired presses
+Hanja warm without_context us p50=43.8 p95=278.1 p99=1299.2
+Hanja warm with_context us p50=41.8 p95=226.3 p99=806.6
+Hanja warm added us p50=0.5 p95=145.7 p99=759.4
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (327 ms)
+[----------] 1 test from KoreanTsfTest (327 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (327 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText run 5/5
+Note: Google Test filter = KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText
+TSF Hanja preloaded dictionary 13008.9 us; preloaded models 9861.1 us; preloaded history 981.1 us; first press 594 us across 200 paired presses
+Hanja warm without_context us p50=46.2 p95=780 p99=4028.2
+Hanja warm with_context us p50=50.9 p95=433.5 p99=1538.5
+Hanja warm added us p50=1.1 p95=233.4 p99=544.1
+[       OK ] KoreanTsfTest.ReportsHanjaKeyLatencyWithSurroundingText (350 ms)
+[----------] 1 test from KoreanTsfTest (350 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (351 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 1/5
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=37019125 send_return_tick_ms=37019125 accepted=1 visible=0 token=0
+renderer send_tick_ms=37019125 send_return_tick_ms=37019125 accepted=1 visible=0 token=0
+renderer send_tick_ms=37019125 send_return_tick_ms=37019125 accepted=1 visible=0 token=0
+renderer send_tick_ms=37019125 send_return_tick_ms=37019125 accepted=1 visible=0 token=0
+renderer send_tick_ms=37019125 send_return_tick_ms=37019125 accepted=1 visible=1 token=1
+renderer send_tick_ms=37019140 send_return_tick_ms=37019140 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=18.5898 peak_working_set_mib=18.5898 private_commit_mib=3.86719 affinity=3 priority=16384
+renderer receipt_message_tick_ms=37019687 receipt_processed_tick_ms=37019687 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=37019687 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=265.816 from_space_ms=263.858 within_4s=1
+renderer receipt_from_first_key_ms=565.558
+renderer send_tick_ms=37019687 send_return_tick_ms=37019703 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (1942 ms)
+[----------] 1 test from KoreanTsfTest (1942 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1942 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 2/5
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=1 token=1
+renderer send_tick_ms=37021109 send_return_tick_ms=37021109 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.4297 peak_working_set_mib=17.4297 private_commit_mib=3.66016 affinity=3 priority=16384
+renderer receipt_message_tick_ms=37021578 receipt_processed_tick_ms=37021578 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=37021578 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=178.73 from_space_ms=176.727 within_4s=1
+renderer receipt_from_first_key_ms=480.243
+renderer send_tick_ms=37021578 send_return_tick_ms=37021578 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (1852 ms)
+[----------] 1 test from KoreanTsfTest (1852 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1852 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 3/5
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=37023109 send_return_tick_ms=37023109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37023109 send_return_tick_ms=37023109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37023109 send_return_tick_ms=37023109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37023109 send_return_tick_ms=37023109 accepted=1 visible=0 token=0
+renderer send_tick_ms=37023109 send_return_tick_ms=37023109 accepted=1 visible=1 token=1
+renderer send_tick_ms=37023125 send_return_tick_ms=37023125 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.5547 peak_working_set_mib=17.5547 private_commit_mib=3.72656 affinity=3 priority=16384
+renderer receipt_message_tick_ms=37023718 receipt_processed_tick_ms=37023718 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=37023718 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=341.239 from_space_ms=338.873 within_4s=1
+renderer receipt_from_first_key_ms=610.579
+renderer send_tick_ms=37023718 send_return_tick_ms=37023718 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (2020 ms)
+[----------] 1 test from KoreanTsfTest (2020 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2020 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 4/5
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=37025250 send_return_tick_ms=37025250 accepted=1 visible=0 token=0
+renderer send_tick_ms=37025250 send_return_tick_ms=37025250 accepted=1 visible=0 token=0
+renderer send_tick_ms=37025250 send_return_tick_ms=37025250 accepted=1 visible=0 token=0
+renderer send_tick_ms=37025250 send_return_tick_ms=37025250 accepted=1 visible=0 token=0
+renderer send_tick_ms=37025250 send_return_tick_ms=37025250 accepted=1 visible=1 token=1
+renderer send_tick_ms=37025265 send_return_tick_ms=37025265 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.4453 peak_working_set_mib=17.4453 private_commit_mib=3.71484 affinity=3 priority=16384
+renderer receipt_message_tick_ms=37025828 receipt_processed_tick_ms=37025828 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=37025828 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=265.784 from_space_ms=263.082 within_4s=1
+renderer receipt_from_first_key_ms=581.679
+renderer send_tick_ms=37025828 send_return_tick_ms=37025828 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (2035 ms)
+[----------] 1 test from KoreanTsfTest (2035 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (2036 ms total)
+[  PASSED  ] 1 test.
+KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow run 5/5
+Note: Google Test filter = KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from KoreanTsfTest
+[ RUN      ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow
+renderer send_tick_ms=37027281 send_return_tick_ms=37027281 accepted=1 visible=0 token=0
+renderer send_tick_ms=37027281 send_return_tick_ms=37027281 accepted=1 visible=0 token=0
+renderer send_tick_ms=37027296 send_return_tick_ms=37027296 accepted=1 visible=0 token=0
+renderer send_tick_ms=37027296 send_return_tick_ms=37027296 accepted=1 visible=0 token=0
+renderer send_tick_ms=37027296 send_return_tick_ms=37027296 accepted=1 visible=1 token=1
+renderer send_tick_ms=37027296 send_return_tick_ms=37027296 accepted=1 visible=1 token=2
+renderer at first window working_set_mib=17.5352 peak_working_set_mib=17.5352 private_commit_mib=3.6875 affinity=3 priority=16384
+renderer receipt_message_tick_ms=37027796 receipt_processed_tick_ms=37027796 received_token=2 expected_token=2 presented=1
+renderer paint_marker_tick_ms=37027796 token=2 expected_token=2 receiver_matches=1
+renderer first_window_from_first_key_ms=222.065 from_space_ms=219.769 within_4s=1
+renderer receipt_from_first_key_ms=510.997
+renderer send_tick_ms=37027796 send_return_tick_ms=37027796 accepted=1 visible=0 token=0
+renderer tab_commit=1
+[       OK ] KoreanTsfTest.ColdRendererShowsNextWordAsATopLevelWindow (1880 ms)
+[----------] 1 test from KoreanTsfTest (1881 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1881 ms total)
+[  PASSED  ] 1 test.
+Exception: D:\Documents\orca\workspaces\mozc-ko\perf\tools\ko\measure_perf.ps1:183
+Line |
+ 183 |  窶ｦ             throw "Server exited before sampling. Exit code $($server 窶ｦ
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Server exited before sampling. Exit code -1073740791.

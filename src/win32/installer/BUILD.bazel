@@ -101,6 +101,7 @@ genrule(
         "//hanja:hanja_data",
         "//hanja:symbol_data",
         "//ko_predict:data",
+        "//ko_rewriter:data/LICENSE.unicode",
     ] if BRANDING == "Mozc" else []) + select({
         ":build_arm64_binaries": [
             "//win32/tip:mozc_tip64arm",
@@ -134,6 +135,7 @@ genrule(
         "--hanja_notice=$(location //data/libhangul:NOTICE)",
         "--context_notice=$(location //hanja:context_NOTICE)",
         "--prediction_bundle=$(location //ko_predict:data)",
+        "--unicode_notice=$(location //ko_rewriter:data/LICENSE.unicode)",
     ]) if BRANDING == "Mozc" else "") + select({
         ":build_arm64_binaries": " " + " ".join([
             "--mozc_tip64arm=$(location //win32/tip:mozc_tip64arm)",

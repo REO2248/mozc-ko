@@ -167,6 +167,7 @@ once. Build `//session:korean_no_space_benchmark` with the worktree's
 Windows Bazel startup settings, then run the evaluator from `src`.
 
 ```powershell
+bazelisk --bazelrc=D:/bz/respace/user.bazelrc build --jobs=4 //session:korean_no_space_benchmark
 python ko_spacing/evaluate.py bazel-bin/session/korean_no_space_benchmark.exe --session --respace
 ```
 

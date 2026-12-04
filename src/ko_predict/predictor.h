@@ -28,6 +28,8 @@ class Predictor {
   // Owns the read-only model bytes. Accepts a distribution bundle containing
   // its notice, or a raw model for local evaluation. Returns null on error.
   static std::unique_ptr<Predictor> FromModel(std::string model);
+  // Same validation as FromModel. The immutable bytes must outlive Predictor.
+  static std::unique_ptr<Predictor> FromModelView(std::string_view model);
   ~Predictor();
 
   // Supports modern NFC syllables and modern conjoining jamo. A trailing
@@ -62,6 +64,8 @@ class Predictor {
 
  private:
   struct Impl;
+  static std::unique_ptr<Predictor> Create(std::unique_ptr<Impl> impl,
+                                           std::string_view bytes);
   explicit Predictor(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
 };

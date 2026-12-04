@@ -74,6 +74,7 @@ Role Engine::Syllable::last() const {
 ConditionInput Engine::Syllable::AsInput() const {
   ConditionInput in;
   for (int i = 0; i < 3; ++i) in.slot[i] = slot[i].value();
+  in.final_combined = slot[kT].parts.size() > 1;
   in.last = last();
   if (in.last != Role::kNone) {
     const KeyOrigin& origin =
@@ -140,6 +141,8 @@ std::string Engine::Render(const Syllable& s, bool committing) const {
 }
 
 std::string Engine::Preedit() const { return Render(cur_, false); }
+
+std::string Engine::CommitPreedit() const { return Render(cur_, true); }
 
 bool Engine::TryPlace(Syllable* s, Role role, char32_t jamo, char32_t alt,
                       KeyOrigin origin) {
@@ -361,7 +364,7 @@ Result Engine::DeleteSyllable() {
 
 Result Engine::Flush() {
   Result result;
-  result.commit = Render(cur_, true);
+  result.commit = CommitPreedit();
   Reset();
   return result;
 }

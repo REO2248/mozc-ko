@@ -14,7 +14,9 @@
 
 #include "base/file_util.h"
 #include "client/user_dictionary/user_dictionary_storage.h"
+#include "hangul/layout.h"
 #include "session/korean_session.h"
+#include "session/korean_suggestions.h"
 #include "session/korean_user_dictionary.h"
 #include "testing/gmock.h"
 #include "testing/gunit.h"
@@ -26,6 +28,24 @@ namespace {
 using Key = KoreanSession::Key;
 using Kind = Key::Kind;
 using Action = Key::CandidateAction;
+
+TEST(KoreanSuggestionsTest, CorrectorCacheReleasesReplacedLayouts) {
+  KoreanSuggestionOptions options;
+  options.typo = true;
+  const auto builtin = hangul::LoadBuiltinLayout("dubeolsik");
+  ASSERT_TRUE(builtin.ok());
+  auto layout = std::make_shared<hangul::CompiledLayout>(**builtin);
+  const std::weak_ptr<const hangul::CompiledLayout> old_layout = layout;
+  auto active = std::make_unique<KoreanSuggestionModel>(std::move(layout),
+                                                        options);
+  for (int i = 0; i < 32; ++i) {
+    KoreanSuggestionModel replacement(
+        std::make_shared<hangul::CompiledLayout>(**builtin), options);
+  }
+  EXPECT_FALSE(old_layout.expired());
+  active.reset();
+  EXPECT_TRUE(old_layout.expired());
+}
 
 Key Physical(char c) {
   constexpr std::array<uint8_t, 26> scans{
@@ -420,7 +440,7 @@ TEST(KoreanSuggestionsTest, ShiftTabPassesThroughWithOriginalText) {
 TEST(KoreanSuggestionsTest, CorrectorHasCapacityAlongsideLearnedCompletion) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions(
-      {.learning = true, .now = FrozenSuggestionTime});
+      {.typo = true, .learning = true, .now = FrozenSuggestionTime});
   ASSERT_TRUE(KoreanSuggestionModel::ClearHistory());
   session.suggestion_model()->Learn(
       {.word = "있습니자다", .accepted_completion = true});
@@ -476,9 +496,23 @@ TEST(KoreanSuggestionsTest, ProtectedContextCannotAcceptOrLearn) {
           .consumed);
 }
 
-TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginal) {
+TEST(KoreanSuggestionsTest, TypoCandidatesAreOptIn) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.completion = false, .now = FrozenSuggestionTime});
+  Type(session, "dlTtmqslwk");
+  EXPECT_FALSE(HasRow(session, "있습니다"));
+  EXPECT_FALSE(HasAnnotation(session, "오타 수정"));
+}
+
+TEST(KoreanSuggestionsTest, TypoCandidatesRequireAnUnknownOriginalAndMargin) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions(
+      {.completion = false, .typo = true, .now = FrozenSuggestionTime});
+  Type(session, "ap");
+  EXPECT_EQ(session.Preedit(), "메");
+  // The embedded frequency of 네 is 11, giving a flat score of about 2.46.
+  EXPECT_FALSE(HasRow(session, "네"));
+  session.Reset();
   Type(session, "dlTtmqslek");
   EXPECT_FALSE(HasAnnotation(session, "오타 수정"));
   session.Reset();
@@ -552,7 +586,7 @@ TEST(KoreanSuggestionsTest, ReportsAddedSessionKeystrokeLatency) {
   using Clock = std::chrono::steady_clock;
   KoreanSession baseline(KoreanLayout::kDubeolsik);
   KoreanSession enabled(KoreanLayout::kDubeolsik);
-  enabled.EnableSuggestions({});
+  enabled.EnableSuggestions({.typo = true});
   constexpr std::array words{"gkrry", "dksudgktpdy", "dPQmsrhdiddltkwls",
                              "dhsmf", "rhdiddl",     "akssktj",
                              "gkrgy"};
