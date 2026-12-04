@@ -2872,8 +2872,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             }
             state->pending_caret = std::move(inserted);
           }
-          // Remember which control the held preedit belongs to.
-          state->held_window = state->session.IsComposing()
+          // Remember which control the held preedit belongs to. The session
+          // in |state| is still the pre-key copy, while |edit->next| is the
+          // session this key leaves behind.
+          state->held_window = edit->next.IsComposing()
                                    ? GetAttachedWindow(context)
                                    : nullptr;
           *eaten = output.consumed;

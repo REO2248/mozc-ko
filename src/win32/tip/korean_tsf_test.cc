@@ -1809,6 +1809,57 @@ TEST_F(KoreanTsfTest, LegacyTransitoryLayoutChangeInSameWindowKeepsPreedit) {
   EXPECT_EQ(store_->text, L"하");
 }
 
+// The key that first holds a syllable records its window from the session the
+// key leaves behind, not the empty session it started from. Otherwise the very
+// first jamo of a syllable would never be associated with a control.
+TEST_F(KoreanTsfTest, LegacyTransitoryReattachAfterOneJamoDropsHeldPreedit) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("g");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_EQ(State().session.Preedit(), "ㅎ");
+  other.Attach();
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  EXPECT_FALSE(State().session.IsComposing())
+      << "the only held jamo belongs to the old control";
+  EXPECT_EQ(store_->text, L"");
+  Type("r");
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryReattachAfterOneJamoStartsCleanOnNextKey) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("g");
+  ASSERT_EQ(State().session.Preedit(), "ㅎ");
+  other.Attach();
+  Type("r");
+  EXPECT_EQ(State().session.Preedit(), "ㄱ")
+      << "the new control starts a clean syllable";
+  EXPECT_EQ(store_->text, L"");
+}
+
+// A view that cannot report its window must not be treated as a move: the
+// preedit has nowhere else to go, so keeping it is the only non-destructive
+// choice.
+TEST_F(KoreanTsfTest, LegacyTransitoryUnknownWindowKeepsHeldPreedit) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  const HWND window = std::exchange(store_->window, nullptr);
+  const auto restore_window =
+      wil::scope_exit([&] { store_->window = window; });
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "하");
+  Type("r");
+  EXPECT_EQ(State().session.Preedit(), "학");
+}
+
 TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
   // Case 1 in TipTransitoryExtension: the transitory context names a parent
   // document manager with a real (non-transitory) full store. Reads can use
