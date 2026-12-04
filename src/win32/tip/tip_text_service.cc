@@ -406,7 +406,7 @@ constexpr PreserveKeyItem kKoreanPreservedKeyItems[] = {
      &kTipKeyRespace[0],
      std::size(kTipKeyRespace) - 1},
     {kTipPreservedKey_RespaceAltF11,
-     {VK_F11, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT},
+     {VK_F11, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_LALT},
      VK_F11,
      &kTipKeyRespace[0],
      std::size(kTipKeyRespace) - 1},
@@ -1364,11 +1364,13 @@ class TipTextServiceImpl
       return;
     }
     const UINT vk = LOWORD(msg.wParam);
-    const bool extended = (static_cast<uint32_t>(msg.lParam) & (1u << 24)) != 0;
+    const auto flags = static_cast<uint32_t>(msg.lParam);
+    const bool extended = (flags & (1u << 24)) != 0;
+    const bool repeat = (flags & (1u << 30)) != 0;
     const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
     auto* thread = GetThreadContext();
     if (right_alt) {
-      if (down) {
+      if (down && !repeat) {
         const bool other_modifier =
             (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
             (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||

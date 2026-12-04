@@ -40,6 +40,10 @@ Dropping the verification would risk replacing unrelated user text, and using ap
 
 `Ctrl+Shift+Space` reaches the TIP as `kRespace`, but the rename context is treated as empty/unusable for reconversion and the same unavailable range/ACP coordinates prevent reading or replacing the committed filename text. This is the same legacy transitory-store constraint.
 
+## Legacy Windows apps: Hanja conversion
+
+In legacy apps that use Windows' pure CUAS compatibility mode, mozc-ko cannot read back committed words for Hanja conversion. Press the Hanja shortcut while the word is still being composed (the IME's held preedit). After committing it, for example by pressing Space, you cannot convert that word to Hanja later in that input field.
+
 ## Privacy boundary
 
 No relaxation was made to the master policy. Explicit password/private scopes and unverifiable scope transitions remain protected; neighboring text is not read when the range or scope cannot be verified.

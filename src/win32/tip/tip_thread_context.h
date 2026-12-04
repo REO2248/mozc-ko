@@ -55,10 +55,9 @@ class TipThreadContext {
   }
 
   void NoteRightAltDown(bool other_modifier) {
-    if (!right_alt_down_) {
-      right_alt_down_ = true;
-      right_alt_used_ = other_modifier;
-    }
+    // A fresh press supersedes one whose keyup never reached TSF.
+    right_alt_down_ = true;
+    right_alt_used_ = other_modifier;
     right_alt_keyup_used_ = false;
   }
   void NoteKeyWhileRightAltDown() {
