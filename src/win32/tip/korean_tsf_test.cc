@@ -1623,6 +1623,17 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   std::string original_config_;
 };
 
+TEST_F(KoreanTsfTest, BackspaceEditsCurrentSyllableByJamo) {
+  Type("gks");
+  EXPECT_EQ(store_->text, L"한");
+  Key(VK_BACK);
+  EXPECT_EQ(store_->text, L"하");
+  Key(VK_BACK);
+  EXPECT_EQ(store_->text, L"ㅎ");
+  Key(VK_BACK);
+  EXPECT_EQ(store_->text, L"");
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryInputCommitsCompletedSyllables) {
   MarkLegacyTransitory();
   Type("gk");
