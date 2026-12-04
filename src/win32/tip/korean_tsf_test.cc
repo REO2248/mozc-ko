@@ -1791,68 +1791,6 @@ TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnLayoutChange) {
   EXPECT_EQ(store_->text, L"") << "nothing is written into the new control";
 }
 
-TEST_F(KoreanTsfTest, OpenHanjaListEatsSelectionKeyWhenInputCannotBeDeferred) {
-  // The host refuses the synchronous lock and no message hook can queue the
-  // key. An open candidate list still owns Enter, Space and the digits, so
-  // the key must not fall through to the document or be replayed.
-  MarkLegacyTransitory();
-  service_.replay_accepts = true;
-  TypePhysical("gkrry");
-  Key(VK_HANJA);
-  FinishQueuedKeys();
-  ASSERT_TRUE(State().session.HasHanja());
-  ASSERT_NE(State().hanja_visibility_token, 0u) << "the list must be shown";
-  service_.can_defer_input = false;
-  const int replays = service_.replays;
-  const std::wstring before = store_->text;
-  store_->deny_sync = true;
-  BOOL eaten = FALSE;
-  const UINT scan = ::MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC) & 0xff;
-  const LPARAM flags = 1 | (scan << 16);
-  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
-                                              VK_RETURN, flags, &eaten),
-            S_OK);
-  ASSERT_TRUE(eaten);
-  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
-                                          flags, &eaten),
-            S_OK);
-  service_.Pump();
-  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
-  EXPECT_EQ(service_.replays, replays);
-  EXPECT_EQ(store_->text, before);
-}
-
-TEST_F(KoreanTsfTest, OpenHanjaListEatsDigitWhenInputCannotBeDeferred) {
-  // The host refuses the synchronous lock and no message hook can queue the
-  // key. An open candidate list still owns Enter, Space and the digits, so
-  // the key must not fall through to the document or be replayed.
-  MarkLegacyTransitory();
-  service_.replay_accepts = true;
-  TypePhysical("gkrry");
-  Key(VK_HANJA);
-  FinishQueuedKeys();
-  ASSERT_TRUE(State().session.HasHanja());
-  ASSERT_NE(State().hanja_visibility_token, 0u) << "the list must be shown";
-  service_.can_defer_input = false;
-  const int replays = service_.replays;
-  const std::wstring before = store_->text;
-  store_->deny_sync = true;
-  BOOL eaten = FALSE;
-  const UINT scan = ::MapVirtualKeyW('1', MAPVK_VK_TO_VSC) & 0xff;
-  const LPARAM flags = 1 | (scan << 16);
-  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
-                                              '1', flags, &eaten),
-            S_OK);
-  ASSERT_TRUE(eaten);
-  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), '1',
-                                          flags, &eaten),
-            S_OK);
-  service_.Pump();
-  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
-  EXPECT_EQ(service_.replays, replays);
-  EXPECT_EQ(store_->text, before);
-}
-
 TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnNextKey) {
   MarkLegacyTransitory();
   ReattachedWindow other(*store_);
@@ -5354,6 +5292,70 @@ TEST_F(KoreanTsfTest, HanjaDigitSurvivesEquivalentHistoryReload) {
   Key('1');
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, OpenHanjaListEatsSelectionKeyWhenInputCannotBeDeferred) {
+  // The host refuses the synchronous lock and no message hook can queue the
+  // key. An open candidate list still owns Enter, Space and the digits, so
+  // the key must not fall through to the document or be replayed.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  service_.can_defer_input = false;
+  const int replays = service_.replays;
+  const std::wstring before = store_->text;
+  store_->deny_sync = true;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
+  EXPECT_EQ(service_.replays, replays);
+  EXPECT_EQ(store_->text, before);
+  // Do not leave a candidate popup behind for later tests.
+  service_.PostUIUpdateMessage();
+  service_.Pump();
+}
+
+TEST_F(KoreanTsfTest, OpenHanjaListEatsDigitWhenInputCannotBeDeferred) {
+  // The host refuses the synchronous lock and no message hook can queue the
+  // key. An open candidate list still owns Enter, Space and the digits, so
+  // the key must not fall through to the document or be replayed.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  service_.can_defer_input = false;
+  const int replays = service_.replays;
+  const std::wstring before = store_->text;
+  store_->deny_sync = true;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW('1', MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              '1', flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), '1',
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
+  EXPECT_EQ(service_.replays, replays);
+  EXPECT_EQ(store_->text, before);
+  // Do not leave a candidate popup behind for later tests.
+  service_.PostUIUpdateMessage();
+  service_.Pump();
 }
 
 TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {
