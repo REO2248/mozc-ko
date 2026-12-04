@@ -1164,6 +1164,8 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool CanDeferKoreanInput(HWND) override { return can_defer_input; }
   bool PostKoreanReplay(ITfContext*, const KoreanNativeKey& key) override {
     ++replays;
+    last_replay_key = key;
+    if (replay_accepts) return true;
     if (key.wparam == VK_RETURN || key.wparam == VK_SPACE ||
         (key.wparam >= '0' && key.wparam <= '9')) {
       native->TypeNative(
@@ -1298,6 +1300,8 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   int* text_update_queries = nullptr;
   int rendered = 0;
   int replays = 0;
+  bool replay_accepts = false;
+  KoreanNativeKey last_replay_key;
   int receipts = 0;
 };
 
@@ -1795,6 +1799,111 @@ TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnNextKey) {
   EXPECT_EQ(State().session.Preedit(), "ㄱ")
       << "the new control starts a clean syllable";
   EXPECT_EQ(store_->text, L"");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryTabCommitsHeldPreeditAndPassesKey) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  const int replays = service_.replays;
+  BOOL eaten = TRUE;
+  const UINT scan = ::MapVirtualKeyW(VK_TAB, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), VK_TAB,
+                                              flags, &eaten),
+            S_OK);
+  if (eaten) {
+    ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_TAB,
+                                            flags, &eaten),
+              S_OK);
+  }
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_FALSE(State().session.IsComposing());
+  // Either TSF hands the key back to the host or the TIP replays it once;
+  // it must never be swallowed.
+  EXPECT_TRUE(!eaten || service_.replays == replays + 1)
+      << "eaten=" << eaten << " replays=" << service_.replays - replays;
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitorySyncTabIsReplayedToHostNotSwallowed) {
+  // IMM32 hosts behind CUAS treat a test-eaten key as processed even when the
+  // key handler declines it, so the TIP must replay the key itself.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  const int replays = service_.replays;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW(VK_TAB, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), VK_TAB,
+                                              flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_TAB,
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_TRUE(eaten) << "the key is replayed, so TSF must not also deliver it";
+  EXPECT_EQ(service_.replays, replays + 1);
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryQueuedTabCommitsThenReplaysOnce) {
+  // The store refuses the synchronous lock, so the key is queued and the host
+  // gets it back through native replay once the held preedit is committed.
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  const int replays = service_.replays;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_TAB, 0, false);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(service_.replays, replays + 1) << "Tab must reach the host";
+  // The real replay hook cancels a key whose revisions no longer match, so the
+  // commit that precedes the pass-through must not invalidate it.
+  EXPECT_EQ(State().input_revision, service_.last_replay_key.input_revision);
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryClickCommitsBeforeReattach) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  // Click boundary first, then the context moves to the new control.
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  service_.Pump();
+  other.Attach();
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"하") << "committed into the old control";
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryLateCloseAfterReattachIsDropped) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  // The close could not run before the move (no lock yet).
+  ++store_->refused;
+  store_->hold_async = true;
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), false));
+  ASSERT_TRUE(WaitForPendingLock());
+  other.Attach();
+  store_->GrantPending();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"") << "never written into the new control";
+  EXPECT_FALSE(State().session.IsComposing());
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryLayoutChangeInSameWindowKeepsPreedit) {

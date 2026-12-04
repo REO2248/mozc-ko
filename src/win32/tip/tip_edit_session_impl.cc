@@ -3191,7 +3191,13 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
     const auto clear_editing = wil::scope_exit([&] { state->editing = false; });
     wil::com_ptr_nothrow<ITfRange> selection;
     TfActiveSelEnd end = TF_AE_NONE;
-    if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
+    const HWND attached = GetAttachedWindow(context);
+    const bool reattached = state->held_window && attached &&
+                            attached != state->held_window;
+    // A context re-attached to another control cannot deliver the preedit to
+    // the control that owns it, and must not write it into the new one.
+    if (!reattached &&
+        SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, cookie, &selection,
                                                     &end))) {
       const std::string pending = state->session.HasNoSpacePreedit()
                                       ? state->session.RawNoSpacePreedit()

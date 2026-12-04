@@ -1422,7 +1422,9 @@ class TipTextServiceImpl
     }
     ObserveKoreanClick(msg, [&] {
       if (auto previous = korean_top_) {
-        TipEditSession::SubmitKorean(this, previous.get(), false);
+        // The click has not reached the window yet, so commit a held
+        // preedit now: the context is still attached to the old control.
+        TipEditSession::SubmitKorean(this, previous.get(), true);
       }
     });
   }

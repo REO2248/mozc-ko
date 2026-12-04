@@ -122,10 +122,11 @@ bool MatchesKoreanFocus(TipTextService* service, ITfContext* context,
 bool RequestKoreanKeyAsync(TipTextService* service, ITfContext* context,
                            const std::shared_ptr<KoreanContextState>& state);
 
-void FinishKoreanKey(TipTextService* service, ITfContext* context,
-                     const std::shared_ptr<KoreanContextState>& state) {
-  const KoreanNativeKey key = std::move(state->keys.front());
-  state->keys.pop_front();
+// Hands a key the TIP does not claim back to the host through the native
+// replay hook, if the key is still current.
+bool ReplayHostKey(TipTextService* service, ITfContext* context,
+                   const std::shared_ptr<KoreanContextState>& state,
+                   const KoreanNativeKey& key) {
   if (key.action == KoreanNativeKey::Action::kKey && !key.consumed &&
       key.window && key.window == ::GetFocus() &&
       state->input_revision == key.input_revision &&
@@ -133,7 +134,16 @@ void FinishKoreanKey(TipTextService* service, ITfContext* context,
        state->selection_revision == *key.selection_revision) &&
       MatchesKoreanFocus(service, context, key)) {
     state->replay_pending = service->PostKoreanReplay(context, key);
+    return state->replay_pending;
   }
+  return false;
+}
+
+void FinishKoreanKey(TipTextService* service, ITfContext* context,
+                     const std::shared_ptr<KoreanContextState>& state) {
+  const KoreanNativeKey key = std::move(state->keys.front());
+  state->keys.pop_front();
+  ReplayHostKey(service, context, state, key);
   if (!state->keys.empty() || state->retired) {
     service->PostKoreanWork();
   }
@@ -968,6 +978,16 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
                                     TF_ES_SYNC | TF_ES_READWRITE, &edit_result);
         applied = edit->eaten();
         if (edit->ran() && edit_result != E_PENDING) {
+          // An IMM32 host reached through CUAS treats a key that the TIP
+          // accepted in the test phase as processed, even if the key handler
+          // then declines it. A commit-only store has already written its
+          // held preedit, so give the key back through native replay instead
+          // of relying on TSF to deliver it (Tab in a dialog).
+          if (!applied && native && !key.consumed &&
+              TipEditSessionImpl::UsesCommitOnlyKoreanInput(context) &&
+              ReplayHostKey(service, context, state, key)) {
+            return true;
+          }
           return applied != FALSE;
         }
         state->key_requested = false;
