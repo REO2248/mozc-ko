@@ -424,9 +424,10 @@ class TextStore final
   }
   bool HasPending() const { return pending != 0; }
   STDMETHODIMP GetStatus(TS_STATUS* status) override {
-    *status = {.dwDynamicFlags = read_only ? DWORD{TS_SD_READONLY} : DWORD{0},
-               .dwStaticFlags = TS_SS_NOHIDDENTEXT |
-                                (transitory ? DWORD{TS_SS_TRANSITORY} : 0)};
+    *status = {
+        .dwDynamicFlags = read_only ? DWORD{TS_SD_READONLY} : DWORD{0},
+        .dwStaticFlags = (no_hidden_text ? DWORD{TS_SS_NOHIDDENTEXT} : DWORD{0}) |
+                         (transitory ? DWORD{TS_SS_TRANSITORY} : 0)};
     return S_OK;
   }
   STDMETHODIMP GetAttribute(REFGUID id, VARIANT* value) override {
@@ -709,6 +710,7 @@ class TextStore final
   LONG layout_preedit_length = 0;
   bool read_only = false;
   bool transitory = false;
+  bool no_hidden_text = true;
   bool fail_selection = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
@@ -1676,11 +1678,27 @@ TEST_F(KoreanTsfTest, ChromiumStyleTransitoryStoreKeepsLiveComposition) {
   // TSF-based apps such as Chromium set TF_SS_TRANSITORY but keep full text
   // store support. They must keep the ordinary composition path.
   store_->transitory = true;
+  EXPECT_FALSE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
   Type("gk");
   EXPECT_EQ(store_->text, L"하");
   EXPECT_TRUE(State().composition);
   Key(VK_SPACE);
   EXPECT_EQ(store_->text, L"하 ");
+}
+
+TEST_F(KoreanTsfTest, UnknownTransitoryHostUsesCommitOnlyInput) {
+  // A transitory store with no transitory-extension parent, no CUAS marker,
+  // and without Chromium's TS_SS_NOHIDDENTEXT evidence is not known to keep a
+  // composition between edit sessions. It must take the safe commit-only path
+  // rather than assuming Chromium-style live composition.
+  store_->transitory = true;
+  store_->no_hidden_text = false;
+  EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  TypePhysical("gkrry");
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().composition);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryBackspaceEditsOnlyInternalPreedit) {

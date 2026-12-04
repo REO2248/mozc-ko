@@ -137,6 +137,14 @@ TipTransitoryExtension::Kind TipTransitoryExtension::Classify(
   if (IsTsfEmulatedDocumentMgr(document_mgr.get())) {
     return Kind::kLegacyEmulated;
   }
+  // Chromium is the only known host that keeps a live composition on a native
+  // transitory store, and it identifies itself with TS_SS_NOHIDDENTEXT ("the
+  // document will never contain hidden text"). Treat any other transitory
+  // store as legacy: commit-only is the safe fallback when the host is not
+  // positively known to retain compositions between edit sessions.
+  if ((status.dwStaticFlags & TS_SS_NOHIDDENTEXT) == 0) {
+    return Kind::kLegacyEmulated;
+  }
   return Kind::kNativeTransitory;
 }
 
