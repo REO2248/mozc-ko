@@ -96,6 +96,21 @@ def _find_winsdk_path_and_ver(repository_ctx):
 
 def _windows_sdk_impl(repo_ctx):
     is_windows = repo_ctx.os.name.lower().startswith("win")
+    xwin_root = repo_ctx.getenv("MOZC_XWIN_ROOT")
+    if not is_windows and xwin_root:
+        llvm_dir = repo_ctx.getenv("MOZC_XWIN_LLVM", "/usr/lib/llvm-20/bin")
+        repo_ctx.file("bin/rc.exe", '#!/bin/sh\nexec "{}/llvm-rc" "$@"\n'.format(llvm_dir))
+        repo_ctx.template("BUILD.bazel", repo_ctx.path(Label("//bazel:BUILD.winsdk.bazel")))
+        repo_ctx.file("get_winsdk_include_dirs.bzl", _GET_WINSDK_INCLUDE_DIRS_TEMPLATE.format(
+            include_um = xwin_root + "/sdk/include/um",
+            include_shared = xwin_root + "/sdk/include/shared",
+        ))
+        repo_ctx.template(
+            "windows_sdk_rules.bzl",
+            repo_ctx.path(Label("//bazel:windows_sdk_rules.win32.template.bzl")),
+            executable = False,
+        )
+        return
     if not is_windows:
         repo_ctx.file("BUILD.bazel", "")
         repo_ctx.template(

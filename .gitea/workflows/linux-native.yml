@@ -1,0 +1,136 @@
+name: linux-native
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      headless_repeat:
+        description: 'Headless production-timing runs (1 relaxes the timing budgets)'
+        default: '1'
+
+jobs:
+  fcitx5:
+    runs-on: x64
+    timeout-minutes: 90
+    container:
+      image: docker.gitea.com/runner-images:ubuntu-latest
+    env:
+      CC: clang
+      ANDROID_NDK_HOME: ''
+      BAZEL_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Linux build dependencies
+        id: setup
+        run: |
+          bash .gitea/ci/pin-ipv4.sh
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential clang curl dpkg-dev \
+            fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev \
+            libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
+          bash .gitea/ci/install-bazel.sh
+          digest=$( (sha256sum .gitea/ci/install-bazel.sh \
+            src/.bazeliskrc src/.bazelrc src/MODULE.bazel*; dpkg-query -W) | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Bazel actions and downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/mozc-bazel/disk
+            ~/.cache/mozc-bazel/repository
+          key: native-bazel-${{ steps.setup.outputs.digest }}-${{ github.sha }}
+          restore-keys: native-bazel-${{ steps.setup.outputs.digest }}-
+
+      - name: Build Fcitx5 and run Korean tests
+        working-directory: src
+        run: |
+          set -o pipefail
+          logs="$GITHUB_WORKSPACE/dist/test-logs"
+          mkdir -p "$logs"
+          bazel --host_jvm_args=-Xmx3g test -c opt --jobs="$BAZEL_JOBS" \
+            --disk_cache="$HOME/.cache/mozc-bazel/disk" \
+            --repository_cache="$HOME/.cache/mozc-bazel/repository" \
+            --test_output=all --build_event_json_file="$logs/bep.jsonl" \
+            //unix/fcitx5:fcitx5-mozc-ko.so //unix/fcitx5:mozc-ko-server \
+            //unix/fcitx5:runtime_licenses //unix/fcitx5:key_event_test \
+            //session:korean_session_test //session:korean_suggestions_test \
+            //hangul:all //hanja:all //ko_morph:all //ko_predict:all \
+            //ko_rewriter:tests //ko_spacing:all //ko_typo:all \
+            2>&1 | tee "$logs/bazel.log"
+
+      - name: Package and exercise the extracted Debian install
+        env:
+          HEADLESS_REPEAT: ${{ github.event.inputs.headless_repeat }}
+        run: |
+          set -o pipefail
+          version=$(awk '/^(MAJOR|MINOR|BUILD_OSS) = / {print $3}' src/version.bzl | paste -sd.)
+          version="$version+ci${GITHUB_RUN_NUMBER}"
+          bash packaging/linux/build-deb.sh src/bazel-bin "$version" "$PWD/dist"
+          stage=$(mktemp -d)
+          home=$(mktemp -d)
+          trap 'rm -rf -- "$stage" "$home"' EXIT
+          dpkg-deb -x "dist/fcitx5-mozc-ko_${version}_$(dpkg --print-architecture).deb" "$stage"
+          # The Korean server refuses to run with uid 0, but the job container
+          # runs as root, so exercise the extracted package as a regular user.
+          user=$(awk -F: '$3 >= 1000 && $3 < 65534 {print $1; exit}' /etc/passwd)
+          if [[ -z "$user" ]]; then
+            useradd --create-home --user-group ci-test
+            user=ci-test
+          fi
+          chown "$user" "$home"
+          chmod -R a+rX "$stage" dist/test-logs
+          repeat=${HEADLESS_REPEAT:-1}
+          if [[ ! "$repeat" =~ ^[0-9]+$ ]] || ((repeat < 1)); then
+            repeat=1
+          fi
+          # A single run keeps the relaxed functional budgets. Repetitions
+          # measure the production key and candidate budgets on the runner.
+          timing=1
+          if ((repeat > 1)); then
+            timing=0
+          fi
+          failures=0
+          : > dist/test-logs/headless.log
+          for ((run = 1; run <= repeat; ++run)); do
+            if runuser -u "$user" -- env HOME="$home" PATH="$PATH" \
+                MOZC_KO_TEST_RELAXED_TIMING="$timing" \
+                timeout 120 bash src/unix/fcitx5/headless_test.sh "$stage" \
+                >> dist/test-logs/headless.log 2>&1; then
+              echo "headless run $run/$repeat: PASS"
+            else
+              failures=$((failures + 1))
+              echo "headless run $run/$repeat: FAIL" >&2
+            fi
+          done
+          if ((failures > 0)); then
+            tail -n 200 dist/test-logs/headless.log >&2
+          elif ((repeat == 1)); then
+            grep -E '^(PASS |Warm key-to-Fcitx)' dist/test-logs/headless.log || true
+          fi
+          printf 'headless production-timing runs: %d, failures: %d\n' \
+            "$repeat" "$failures" | tee -a dist/test-logs/headless.log
+          ((failures == 0))
+
+      - name: Summarize tests and cap cache
+        if: always()
+        run: python3 .gitea/ci/report.py dist/test-logs "$HOME/.cache/mozc-bazel"
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-test-logs
+          path: dist/test-logs
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: fcitx5-mozc-ko-deb
+          path: dist/*.deb
+          if-no-files-found: error

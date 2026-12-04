@@ -27,6 +27,8 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+load("@bazel_skylib//lib:selects.bzl", "selects")
+
 package(default_visibility = ["//visibility:public"])
 
 config_setting(
@@ -88,7 +90,7 @@ config_setting(
 )
 
 config_setting(
-    name = "oss_linux",
+    name = "oss_linux_by_define",
     values = {
         "define": "TARGET=oss_linux",
     },
@@ -116,10 +118,33 @@ config_setting(
 )
 
 config_setting(
-    name = "oss_windows",
+    name = "oss_windows_by_define",
     values = {
         "define": "TARGET=oss_windows",
     },
+)
+
+# Exec-configured build tools inherit the define, but compile for Linux.
+config_setting(
+    name = "xwin_target",
+    constraint_values = ["@platforms//os:windows"],
+    values = {"define": "TARGET=xwin"},
+)
+
+config_setting(
+    name = "xwin_exec",
+    constraint_values = ["@platforms//os:linux"],
+    values = {"define": "TARGET=xwin"},
+)
+
+selects.config_setting_group(
+    name = "oss_windows",
+    match_any = [":oss_windows_by_define", ":xwin_target"],
+)
+
+selects.config_setting_group(
+    name = "oss_linux",
+    match_any = [":oss_linux_by_define", ":xwin_exec"],
 )
 
 config_setting(
