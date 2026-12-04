@@ -17,9 +17,13 @@ def _impl(ctx):
         return
 
     root = ctx.getenv("MOZC_XWIN_QT_ROOT")
-    if not root:
-        fail("Set MOZC_XWIN_QT_ROOT for --config=xwin")
+    host = ctx.getenv("MOZC_XWIN_QT_HOST")
+    icu = ctx.getenv("MOZC_XWIN_ICU")
+    if not root or not host or not icu:
+        fail("Set MOZC_XWIN_QT_ROOT, MOZC_XWIN_QT_HOST, and MOZC_XWIN_ICU for --config=xwin")
     qt = ctx.path(root)
+    host_qt = ctx.path(host)
+    icu_dir = ctx.path(icu)
     if not qt.get_child("include").exists or not qt.get_child("lib").exists:
         fail("MOZC_XWIN_QT_ROOT does not look like a Qt installation: %s" % qt)
 
@@ -28,9 +32,8 @@ def _impl(ctx):
     ctx.symlink(qt.get_child("plugins"), "plugins")
 
     # The Windows Qt bin directory contains Windows executables. Expose the
-    # DLLs that the installer needs and run the same-version Windows moc, uic,
-    # and rcc with Wine. The official Linux Qt of this version needs an older
-    # ICU than the runner image provides.
+    # DLLs that the installer needs and provide host tools from the Linux Qt
+    # of the same version. That Qt needs the pinned ICU 73 libraries.
     ctx.file("bin/.keep", "")
     for dll in ["Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll"]:
         ctx.symlink(qt.get_child("bin").get_child(dll), "bin/" + dll)
@@ -38,10 +41,13 @@ def _impl(ctx):
         ctx.file(
             "bin/%s.exe" % tool,
             ("#!/bin/sh\n" +
-             "export WINEPREFIX=/tmp/mozc-wine-qt\n" +
-             "export WINEDEBUG=-all\n" +
-             "export WINEDLLOVERRIDES='msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;vcruntime140=n,b;vcruntime140_1=n,b'\n" +
-             "exec /usr/bin/wine %s/bin/%s.exe \"$@\"\n") % (str(qt).rstrip("/"), tool),
+             "export LD_LIBRARY_PATH=%s:%s/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\n" +
+             "exec %s/libexec/%s \"$@\"\n") % (
+                str(icu_dir).rstrip("/"),
+                str(host_qt).rstrip("/"),
+                str(host_qt).rstrip("/"),
+                tool,
+            ),
             executable = True,
         )
     ctx.template("BUILD.bazel", ctx.path(Label("//bazel:BUILD.qt_win.bazel")))
@@ -50,7 +56,7 @@ qt_win_repository = repository_rule(
     implementation = _impl,
     configure = True,
     local = True,
-    environ = ["MOZC_XWIN_QT_ROOT"],
+    environ = ["MOZC_XWIN_QT_ROOT", "MOZC_XWIN_QT_HOST", "MOZC_XWIN_ICU"],
     attrs = {
         "path": attr.string(mandatory = True),
     },

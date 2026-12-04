@@ -35,13 +35,15 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends build-essential clang clang-tools \
-            lld llvm curl file msitools pkgconf python3 python3-venv unzip zip zstd wine wine64 xvfb xauth
+            lld llvm curl file msitools pkgconf python3 python3-venv unzip zip zstd \
+            cpio rpm2cpio wine wine64 xvfb xauth
           bash .gitea/ci/install-bazel.sh
           echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
           qt_version=$(python3 -c 'import json;print(json.load(open(".gitea/ci/qt-inputs.json"))["qt"]["version"])')
           echo "MOZC_XWIN_QT_ROOT=$MOZC_XWIN_ROOT/qt-win/$qt_version/msvc2022_64" >> "$GITHUB_ENV"
+          echo "MOZC_XWIN_QT_HOST=$MOZC_XWIN_ROOT/qt-host/$qt_version/gcc_64" >> "$GITHUB_ENV"
+          echo "MOZC_XWIN_ICU=$MOZC_XWIN_ROOT/icu73" >> "$GITHUB_ENV"
           echo "MOZC_XWIN_CRT_REDIST=$MOZC_XWIN_ROOT/crt-redist" >> "$GITHUB_ENV"
-          WINEPREFIX=/tmp/mozc-wine-qt WINEDEBUG=-all xvfb-run -a wine cmd /c exit >/dev/null 2>&1 || true
           digest=$( (printf '%s\n%s\n' "$XWIN_VERSION" "$XWIN_SHA256"
             sha256sum .gitea/ci/install-bazel.sh .gitea/ci/xwin-case-aliases.sh \
             .gitea/ci/qt-inputs.json .gitea/ci/fetch-windows-msi-inputs.py \
