@@ -3356,6 +3356,32 @@ TEST_F(KoreanTsfTest, ShiftEnterCommitsWithoutAddingApplicationNewline) {
   EXPECT_FALSE(State().session.IsComposing());
 }
 
+TEST_F(KoreanTsfTest, DirtyConfigurationWatchReloadsBeforeFirstKey) {
+  wil::com_ptr_nothrow<ITfThreadMgr> manager;
+  ASSERT_TRUE(SUCCEEDED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr,
+                                           CLSCTX_INPROC_SERVER,
+                                           IID_PPV_ARGS(&manager))));
+  TfClientId owner = TF_CLIENTID_NULL;
+  ASSERT_TRUE(SUCCEEDED(manager->Activate(&owner)));
+  const auto deactivate_manager = wil::scope_exit([&] { manager->Deactivate(); });
+
+  auto text_service = TipTextServiceFactory::Create();
+  ASSERT_TRUE(text_service);
+  wil::com_ptr_nothrow<ITfTextInputProcessorEx> processor;
+  ASSERT_TRUE(SUCCEEDED(
+      text_service->QueryInterface(IID_PPV_ARGS(&processor))));
+  ASSERT_EQ(processor->ActivateEx(manager.get(), owner, 0), S_OK);
+  const auto deactivate_tip = wil::scope_exit([&] { processor->Deactivate(); });
+  ASSERT_TRUE(text_service->KoreanSuggestionPolicyCurrent());
+
+  ASSERT_TRUE(FileUtil::SetContents(
+      FileUtil::JoinPath(SystemUtil::GetUserProfileDirectory(),
+                         "unrelated-watch.txt"),
+      "1").ok());
+  ::Sleep(50);
+  EXPECT_TRUE(text_service->KoreanSuggestionPolicyCurrent());
+}
+
 TEST_F(KoreanTsfTest, UnavailableConfigurationWatchSuppressesSuggestions) {
   EXPECT_FALSE(TipTextService::IsKoreanConfigWatchCurrent(nullptr));
   EXPECT_FALSE(

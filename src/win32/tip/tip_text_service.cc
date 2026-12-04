@@ -1211,9 +1211,19 @@ class TipTextServiceImpl
     if (update_ui) PostUIUpdateMessage();
   }
 
-  bool KoreanSuggestionPolicyCurrent() const override {
+  bool KoreanSuggestionPolicyReady() const {
     return korean_config_loaded_ &&
            IsKoreanConfigWatchCurrent(korean_config_watch_);
+  }
+
+  bool KoreanSuggestionPolicyCurrent() const override {
+    if (KoreanSuggestionPolicyReady()) return true;
+    // The profile directory also receives unrelated first-run writes. Reload
+    // the small config file when the watch is dirty instead of suppressing the
+    // first word until the next 250 ms timer tick. ReloadKoreanConfig rearms
+    // the watch before reading, so a concurrent config write remains visible.
+    const_cast<TipTextServiceImpl*>(this)->ReloadKoreanConfig();
+    return KoreanSuggestionPolicyReady();
   }
 
   bool CanShowKoreanSuggestion(ITfContext* context,
@@ -1844,11 +1854,17 @@ class TipTextServiceImpl
     for (const auto& [context, wrapper] : private_context_map_) {
       if (wrapper->get()->korean_state()->editing) return;
     }
-    if (KoreanSuggestionPolicyCurrent()) {
+    if (KoreanSuggestionPolicyReady()) {
       PollKoreanLayout();
       FlushKoreanHanjaChoices();
       return;
     }
+    ReloadKoreanConfig();
+#endif
+  }
+
+  void ReloadKoreanConfig() {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
     hanja_history_.reset();
 #endif
     const bool had_policy = std::exchange(korean_config_loaded_, false);
@@ -1871,7 +1887,7 @@ class TipTextServiceImpl
           confirmed && TipPrivateContext::ClearKoreanHistoryIfRequested();
     }
     const auto settings = config::ConfigHandler::GetSharedConfig();
-    const bool hanja_allowed = KoreanSuggestionPolicyCurrent() &&
+    const bool hanja_allowed = KoreanSuggestionPolicyReady() &&
                                config::KoreanHanjaHistoryLevel(*settings) !=
                                    config::Config::NO_HISTORY;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
@@ -1885,7 +1901,7 @@ class TipTextServiceImpl
     UpdateKoreanRespaceKey(static_cast<uint32_t>(korean.respace_key()));
     korean_layout_loader_.Select(korean.custom_layout_id());
     korean_layout_loader_.Poll();
-    const bool allowed = KoreanSuggestionPolicyCurrent() &&
+    const bool allowed = KoreanSuggestionPolicyReady() &&
                          !settings->incognito_mode() &&
                          settings->history_learning_level() ==
                              config::Config::DEFAULT_HISTORY;
