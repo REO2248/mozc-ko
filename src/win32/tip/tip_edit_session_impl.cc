@@ -176,40 +176,23 @@ bool AllowsNoSpaceScopes(const std::vector<InputScope>& scopes) {
   });
 }
 
+constexpr LONG kMaxSpacingUnits = 2 * KoreanSession::kMaxNoSpaceSyllables;
+
 bool AllowsNoSpaceAt(ITfRange* range, TfEditCookie cookie,
-                     bool is_selection = false) {
+                     bool /*is_selection*/ = false) {
+  if (!range) return false;
   std::vector<InputScope> scopes;
-  if (is_selection) {
-    BOOL empty = FALSE;
-    if (!range || FAILED(range->IsEmpty(cookie, &empty))) return false;
-    if (!empty) {
-      return SUCCEEDED(TipRangeUtil::VerifySelectionInputScopes(range, cookie,
-                                                                &scopes)) &&
-             AllowsNoSpaceScopes(scopes);
-    }
-  }
-  const HRESULT hr =
-      TipRangeUtil::GetUniformInputScopes(range, cookie, &scopes);
-  if (FAILED(hr)) {
-    // Legacy stores may not implement input scopes at all; unknown is not
-    // an explicitly restricted scope.
-    scopes.clear();
-  }
+  const HRESULT hr = TipRangeUtil::CollectInputScopes(
+      range, cookie, kMaxSpacingUnits, &scopes);
+  if (hr == S_FALSE) return true;
+  if (FAILED(hr)) return false;
   return AllowsNoSpaceScopes(scopes);
 }
-
-constexpr LONG kMaxSpacingUnits = 2 * KoreanSession::kMaxNoSpaceSyllables;
 
 bool AllowsSpacingReconversionAt(ITfRange* range, TfEditCookie cookie) {
   BOOL empty = FALSE;
   if (!range || FAILED(range->IsEmpty(cookie, &empty))) return false;
-  if (empty) return AllowsNoSpaceAt(range, cookie);
-  std::vector<InputScope> scopes;
-  const HRESULT hr = TipRangeUtil::VerifySelectionInputScopes(
-      range, cookie, &scopes, /*require_single_run=*/true,
-      kMaxSpacingUnits);
-  if (FAILED(hr)) scopes.clear();
-  return AllowsNoSpaceScopes(scopes);
+  return AllowsNoSpaceAt(range, cookie);
 }
 
 constexpr bool IsHangulSyllable(wchar_t c) {
@@ -557,10 +540,36 @@ bool ExtendHanjaWordAcp(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
   LONG edge_position = before ? start : original_end;
   const size_t limit = spacing ? kMaxSpacingUnits : kMaxHanjaUnits;
   if (known_units > limit) return false;
+  // ACP coordinates can be offset from the start of the document, and
+  // SetExtent may clamp a position past the context end. Bound the walk with
+  // the context edges so the window check never sees a partially valid range.
+  LONG document_start = 0;
+  LONG document_end = 0;
+  bool bounded = false;
+  {
+    wil::com_ptr_nothrow<ITfContext> context;
+    wil::com_ptr_nothrow<ITfRange> start_edge;
+    wil::com_ptr_nothrow<ITfRange> end_edge;
+    LONG unused = 0;
+    if (SUCCEEDED(range->GetContext(&context)) && context &&
+        SUCCEEDED(context->GetStart(cookie, &start_edge)) && start_edge &&
+        SUCCEEDED(context->GetEnd(cookie, &end_edge)) && end_edge) {
+      const auto start_acp = ComQuery<ITfRangeACP>(start_edge.get());
+      const auto end_acp = ComQuery<ITfRangeACP>(end_edge.get());
+      if (start_acp && end_acp &&
+          SUCCEEDED(start_acp->GetExtent(&document_start, &unused)) &&
+          SUCCEEDED(end_acp->GetExtent(&document_end, &unused))) {
+        bounded = true;
+      }
+    }
+  }
   size_t units = known_units;
   for (;;) {
     const LONG unit_start = before ? edge_position - 1 : edge_position;
-    if (unit_start < 0) break;
+    if (before ? (bounded ? unit_start < document_start : unit_start < 0)
+               : (bounded && unit_start >= document_end)) {
+      break;
+    }
     wil::com_ptr_nothrow<ITfRange> adjacent;
     if (FAILED(range->Clone(&adjacent))) return false;
     const auto adjacent_acp = ComQuery<ITfRangeACP>(adjacent.get());
@@ -568,11 +577,30 @@ bool ExtendHanjaWordAcp(ITfRange* range, TfEditCookie cookie, TfAnchor edge,
     const HRESULT positioned = adjacent_acp->SetExtent(unit_start, 1);
     if (positioned == TS_E_INVALIDPOS) break;
     if (FAILED(positioned)) return false;
+    // Check the scope of the new unit plus one already accepted unit before
+    // reading it. A one-unit query can report an unknown scope in stores that
+    // only expose attribute transitions, so the window makes a transition at
+    // this boundary visible without reading the character first.
+    const LONG window_start =
+        before ? unit_start
+               : (edge_position > start ? edge_position - 1 : edge_position);
+    const LONG window_end =
+        before
+            ? (edge_position < original_end ? edge_position + 1 : original_end)
+            : unit_start + 1;
+    wil::com_ptr_nothrow<ITfRange> window;
+    if (FAILED(range->Clone(&window))) return false;
+    const auto window_acp = ComQuery<ITfRangeACP>(window.get());
+    if (!window_acp ||
+        FAILED(
+            window_acp->SetExtent(window_start, window_end - window_start)) ||
+        !allows(window.get(), cookie)) {
+      return false;
+    }
     wchar_t character = 0;
     ULONG read = 0;
-    const bool allowed_here = allows(adjacent.get(), cookie);
     const HRESULT read_hr = adjacent->GetText(cookie, 0, &character, 1, &read);
-    if (!allowed_here || FAILED(read_hr)) return false;
+    if (FAILED(read_hr)) return false;
     if (read == 0) break;
     const bool symbol =
         !spacing && before && units == 0 && IsCompatibilityConsonant(character);

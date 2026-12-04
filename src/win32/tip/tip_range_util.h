@@ -94,6 +94,16 @@ class TipRangeUtil {
       std::vector<InputScope>* input_scopes, bool require_single_run,
       LONG max_fallback_units);
 
+  // Collect every input scope reported anywhere in |range| into
+  // |input_scopes| without requiring one uniform value. Returns S_FALSE when
+  // the store exposes no scope information at all, so a caller can allow such
+  // a legacy range while still rejecting a range that contains a restricted
+  // run. Returns E_FAIL when inspection stopped after finding a transition
+  // whose values cannot be verified.
+  static HRESULT CollectInputScopes(ITfRange* range, TfEditCookie cookie,
+                                    LONG max_units,
+                                    std::vector<InputScope>* input_scopes);
+
   static bool IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,
                                 TfEditCookie cookie);
   static bool ExtendToAdjacentPrefix(ITfRange* range, ITfRange* prefix,

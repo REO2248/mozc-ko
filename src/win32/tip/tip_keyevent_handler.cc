@@ -297,7 +297,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   const auto key = right_alt_tap.value_or(GetKoreanKey(
       wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
       is_key_down, state->no_space_keys(), state->no_space_toggle(),
-      state->respace_key());
+      state->respace_key()));
   using Edit = KoreanSession::Key::SpacingEdit;
   const bool committed_spacing =
       key.kind == Kind::kRespace ||

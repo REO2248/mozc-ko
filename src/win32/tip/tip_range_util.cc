@@ -157,6 +157,66 @@ HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
   return E_FAIL;
 }
 
+// Collect every scope reported anywhere in |range| without requiring the
+// range to be uniform. S_FALSE means the store exposes no scope information at
+// all, which callers treat as an unscoped range. E_FAIL means the inspection
+// found a scope transition whose values cannot be verified, so a restricted
+// run may be present.
+HRESULT CollectExplicitInputScopes(ITfReadOnlyProperty* property,
+                                   ITfRange* range, TfEditCookie cookie,
+                                   LONG max_units,
+                                   std::vector<InputScope>* scopes) {
+  BOOL empty = FALSE;
+  if (FAILED(range->IsEmpty(cookie, &empty))) return S_FALSE;
+  if (empty) {
+    wil::unique_variant value;
+    if (FAILED(property->GetValue(cookie, range, value.addressof()))) {
+      return S_FALSE;
+    }
+    if (value.vt == VT_EMPTY) return S_FALSE;
+    std::vector<InputScope> direct_scopes;
+    if (FAILED(ReadInputScopes(value, &direct_scopes))) return S_FALSE;
+    if (direct_scopes.empty()) return S_FALSE;
+    scopes->insert(scopes->end(), direct_scopes.begin(), direct_scopes.end());
+    return S_OK;
+  }
+  // GetValue on a nonempty range can reflect only its first position, so walk
+  // the bounded range and collect every reported value.
+  wil::com_ptr_nothrow<ITfRange> part;
+  if (FAILED(range->Clone(&part)) ||
+      FAILED(part->Collapse(cookie, TF_ANCHOR_START))) {
+    return S_FALSE;
+  }
+  const TF_HALTCOND halt{range, TF_ANCHOR_END, 0};
+  bool any_value = false;
+  for (LONG offset = 0; offset < max_units; ++offset) {
+    LONG shifted = 0;
+    LONG comparison = 0;
+    wil::unique_variant value;
+    if (FAILED(part->ShiftEnd(cookie, 1, &shifted, &halt)) || shifted != 1 ||
+        FAILED(part->CompareEnd(cookie, range, TF_ANCHOR_END, &comparison)) ||
+        comparison > 0) {
+      return any_value ? E_FAIL : S_FALSE;
+    }
+    if (FAILED(property->GetValue(cookie, part.get(), value.addressof()))) {
+      return any_value ? E_FAIL : S_FALSE;
+    }
+    std::vector<InputScope> unit_scopes;
+    if (value.vt != VT_EMPTY && FAILED(ReadInputScopes(value, &unit_scopes))) {
+      return any_value ? E_FAIL : S_FALSE;
+    }
+    if (!unit_scopes.empty()) {
+      any_value = true;
+      scopes->insert(scopes->end(), unit_scopes.begin(), unit_scopes.end());
+    }
+    if (comparison == 0) return any_value ? S_OK : S_FALSE;
+    if (FAILED(part->Collapse(cookie, TF_ANCHOR_END))) {
+      return any_value ? E_FAIL : S_FALSE;
+    }
+  }
+  return any_value ? E_FAIL : S_FALSE;
+}
+
 }  // namespace
 
 HRESULT TipRangeUtil::SetSelection(ITfContext* context,
@@ -410,6 +470,64 @@ HRESULT TipRangeUtil::VerifySelectionInputScopes(
     }
     previous = std::move(part);
   }
+}
+
+HRESULT TipRangeUtil::CollectInputScopes(
+    ITfRange* range, TfEditCookie cookie, LONG max_units,
+    std::vector<InputScope>* input_scopes) {
+  input_scopes->clear();
+  wil::com_ptr_nothrow<ITfContext> context;
+  wil::com_ptr_nothrow<ITfReadOnlyProperty> property;
+  if (!range || FAILED(range->GetContext(&context)) || !context ||
+      FAILED(context->GetAppProperty(kGuidPropInputscope, &property)) ||
+      !property) {
+    // No input-scope property: nothing is restricted.
+    return S_FALSE;
+  }
+  wil::com_ptr_nothrow<IEnumTfRanges> ranges;
+  const HRESULT enumerated = property->EnumRanges(cookie, &ranges, range);
+  if (SUCCEEDED(enumerated) && ranges) {
+    size_t runs = 0;
+    bool any_value = false;
+    bool any_missing = false;
+    for (;;) {
+      wil::com_ptr_nothrow<ITfRange> part;
+      ULONG fetched = 0;
+      const HRESULT next = ranges->Next(1, &part, &fetched);
+      if (next == S_FALSE && fetched == 0) break;
+      if (next != S_OK || fetched != 1 || !part) {
+        return any_value ? E_FAIL : S_FALSE;
+      }
+      ++runs;
+      wil::unique_variant value;
+      if (FAILED(property->GetValue(cookie, part.get(), value.addressof()))) {
+        return any_value ? E_FAIL : S_FALSE;
+      }
+      if (value.vt == VT_EMPTY) {
+        any_missing = true;
+        continue;
+      }
+      std::vector<InputScope> part_scopes;
+      if (FAILED(ReadInputScopes(value, &part_scopes))) {
+        return any_value ? E_FAIL : S_FALSE;
+      }
+      if (part_scopes.empty()) {
+        any_missing = true;
+        continue;
+      }
+      any_value = true;
+      input_scopes->insert(input_scopes->end(), part_scopes.begin(),
+                           part_scopes.end());
+    }
+    // A transition whose values are unavailable could hide a restricted
+    // scope, so it cannot be treated as an unknown (unscoped) store.
+    if (runs > 1 && any_missing) return E_FAIL;
+    if (!any_value) return S_FALSE;
+    return S_OK;
+  }
+  if (max_units <= 0) return S_FALSE;
+  return CollectExplicitInputScopes(property.get(), range, cookie, max_units,
+                                    input_scopes);
 }
 
 bool TipRangeUtil::IsCaretAtRangeEnd(ITfRange* selection, ITfRange* range,

@@ -3172,6 +3172,16 @@ TEST_F(KoreanTsfTest, SpacingShortcutWorksWithoutInputScopeAttributes) {
   EXPECT_EQ(store_->text, L"학교에 갑니다");
 }
 
+TEST_F(KoreanTsfTest, SpacingShortcutRejectsMixedScopeSelection) {
+  store_->SetDocument(L"학교에갑니다");
+  store_->Select(0, store_->End());
+  store_->SetMixedScope(1);  // Position 1 and later are IS_PRIVATE.
+  store_->text_reads.clear();
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_TRUE(store_->text_reads.empty());
+}
+
 TEST_F(KoreanTsfTest, SpacingShortcutExpandsCaretAndCanBeCancelled) {
   store_->SetDocument(L"앞.학교에갑니다!뒤");
   store_->PlaceCaret(5);
