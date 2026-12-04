@@ -2996,6 +2996,17 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
   EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 기존 ").size());
 }
 
+TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  EnableFixtureSuggestions();
+  Type("gkr");
+  EXPECT_TRUE(State().session.HasSuggestions());
+  EXPECT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"학교");
+}
+
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
   EnableFixtureSuggestions({.learning = true});
   Type("gkr");

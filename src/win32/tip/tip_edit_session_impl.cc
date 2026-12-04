@@ -512,6 +512,18 @@ bool CanReconvertKorean(TipTextService* service, ITfContext* context,
   return HasNoComposition(context, cookie);
 }
 
+bool AllowsSuggestionTextAt(ITfRange* range, TfEditCookie cookie) {
+  std::vector<InputScope> scopes;
+  // Completion text is already known to the IME, but neighboring text is not.
+  // Absent scope information is unrestricted; unverifiable transitions are not.
+  const HRESULT hr = TipRangeUtil::CollectInputScopes(
+      range, cookie, 2 * KoreanSession::kMaxHanjaReading, &scopes);
+  if (hr == S_FALSE) return true;
+  if (FAILED(hr)) return false;
+  return TipInputModeManager::AllowsKoreanInput(scopes) &&
+         std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
+}
+
 wil::com_ptr_nothrow<ITfRange> HanjaReplacementRange(ITfRange* range,
                                                      TfEditCookie cookie,
                                                      LONG prefix, LONG suffix) {
@@ -875,7 +887,7 @@ bool IsSuggestionTargetCurrent(const KoreanContextState& state,
   std::wstring text;
   if (!target || !SameRange(selection, state.suggestion_caret.get(), cookie) ||
       !TipRangeUtil::IsCaretAtRangeEnd(selection, target.get(), cookie) ||
-      !AllowsHanjaAt(target.get(), cookie) ||
+      !AllowsSuggestionTextAt(target.get(), cookie) ||
       !ReadHanjaRange(target.get(), cookie, &text) ||
       text != Utf8ToWide(original)) {
     return false;
@@ -886,10 +898,12 @@ bool IsSuggestionTargetCurrent(const KoreanContextState& state,
     return std::wstring_view(L" \t\r\n\u3000").find(c) !=
            std::wstring_view::npos;
   };
-  return ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_START, &left) &&
+  return ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_START, &left,
+                           AllowsSuggestionTextAt) &&
          (original.empty() ? left.ends_with(L' ')
                            : left.empty() || boundary(left.back())) &&
-         ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_END, &right) &&
+         ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_END, &right,
+                           AllowsSuggestionTextAt) &&
          (right.empty() || boundary(right.front()));
 }
 
@@ -944,7 +958,7 @@ bool AllowsSuggestionPolicy(TipTextService* service, ITfContext* context) {
 bool AllowsSuggestionsAt(TipTextService* service, ITfContext* context,
                          ITfRange* selection, TfEditCookie cookie) {
   return AllowsSuggestionPolicy(service, context) &&
-         AllowsHanjaAt(selection, cookie);
+         AllowsSuggestionTextAt(selection, cookie);
 }
 
 bool MatchesLearningWord(ITfRange* range, TfEditCookie cookie,
