@@ -73,8 +73,7 @@ using ::mozc::commands::SessionCommand;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 KoreanSession::Key GetKoreanKey(
-    WPARAM wparam, LPARAM lparam, bool right_alt_toggles,
-    bool right_ctrl_converts, bool down,
+    WPARAM wparam, LPARAM lparam, bool right_ctrl_converts, bool down,
     config::KoreanConfig::NoSpaceKeys no_space_keys,
     config::KoreanConfig::NoSpaceToggle no_space_toggle,
     config::KoreanConfig::RespaceKey respace_key) {
@@ -91,8 +90,7 @@ KoreanSession::Key GetKoreanKey(
   const bool repeat = (flags & (1u << 30)) != 0;
   const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
   const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
-  const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
-  if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
+  if (vk == VK_HANGUL) {
     return {.kind = Kind::kToggle, .repeat = repeat};
   }
   const bool right_ctrl = vk == VK_RCONTROL || (vk == VK_CONTROL && extended);
@@ -295,9 +293,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     }
   }
   const auto key = right_alt_tap.value_or(GetKoreanKey(
-      wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
-      is_key_down, state->no_space_keys(), state->no_space_toggle(),
-      state->respace_key()));
+      wparam, lparam, state->right_ctrl_converts(), is_key_down,
+      state->no_space_keys(), state->no_space_toggle(), state->respace_key()));
   using Edit = KoreanSession::Key::SpacingEdit;
   const bool committed_spacing =
       key.kind == Kind::kRespace ||

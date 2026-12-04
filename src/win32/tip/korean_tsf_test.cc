@@ -2189,10 +2189,17 @@ TEST_F(KoreanTsfTest, CompositionEnterIsEatenWhenSelectionIsUnavailable) {
 TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
   for (const UINT toggle : {VK_HANGUL, VK_RMENU}) {
     SCOPED_TRACE(toggle);
+    const auto press_toggle = [&] {
+      if (toggle == VK_RMENU) {
+        KeyUp(toggle, false);
+      } else {
+        Key(toggle, 0, false);
+      }
+    };
     Type("g");
-    Key(toggle);
+    press_toggle();
     Type("abc");
-    Key(toggle);
+    press_toggle();
     Type("g");
     const std::wstring composed = store_->text;
     ASSERT_TRUE(composed.ends_with(L"ㅎabcㅎ"));
@@ -2218,6 +2225,22 @@ TEST_F(KoreanTsfTest, RightAltKeyUpTogglesAfterUndeliveredKeyDown) {
   KeyUp(VK_RMENU);
   Type("g");
   EXPECT_TRUE(store_->text.ends_with(L"ㅎabcㅎ"));
+}
+
+TEST_F(KoreanTsfTest, RightAltDeliveredDownAndKeyUpTogglesOnce) {
+  Key(VK_RMENU);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+
+  KeyUp(VK_RMENU);
+  Key(VK_RETURN);
+  Type("g");
+  EXPECT_FALSE(State().composition);
+
+  Key(VK_RMENU);
+  KeyUp(VK_RMENU);
+  Type("g");
+  EXPECT_TRUE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWhenUsedAsModifier) {
