@@ -3099,10 +3099,32 @@ TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
   store_->expose_attr_transitions = false;
   EnableFixtureSuggestions();
   Type("gkr");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
   EXPECT_TRUE(State().session.HasSuggestions());
   EXPECT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
   EXPECT_EQ(store_->text, L"학교");
+}
+
+TEST_F(KoreanTsfTest, SuggestionHonorsPrivateAndPasswordScopes) {
+  EnableFixtureSuggestions();
+  for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD}) {
+    SCOPED_TRACE(scope);
+    ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+    service_.Pump();
+    store_->SetDocument(L"");
+    store_->SetScope(scope);
+    store_->PlaceCaret(0);
+    TypePhysical("gkr");
+    EXPECT_FALSE(State().session.HasSuggestions());
+    EXPECT_FALSE(State().session.SuggestionPresented());
+    EXPECT_FALSE(State().pending_suggestion.has_value());
+    store_->SetScope(IS_TEXT);
+  }
 }
 
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {

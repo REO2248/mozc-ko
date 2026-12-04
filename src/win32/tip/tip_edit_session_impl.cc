@@ -529,6 +529,7 @@ bool CanReconvertKorean(TipTextService* service, ITfContext* context,
 }
 
 bool AllowsSuggestionTextAt(ITfRange* range, TfEditCookie cookie) {
+  if (!range) return false;
   std::vector<InputScope> scopes;
   // Completion text is already known to the IME, but neighboring text is not.
   // Absent scope information is unrestricted; unverifiable transitions are not.
