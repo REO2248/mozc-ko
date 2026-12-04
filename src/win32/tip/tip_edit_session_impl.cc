@@ -1898,7 +1898,10 @@ struct SpacingDiff {
 
 // shortcut: Chrome replaces through the target end for partial TSF writes;
 // use one whole-range write there until other affected embedders are known.
+std::optional<bool> g_chromium_process_for_testing;
+
 bool IsChromiumProcess() {
+  if (g_chromium_process_for_testing) return *g_chromium_process_for_testing;
   wchar_t path[MAX_PATH] = {};
   const DWORD length = GetModuleFileNameW(nullptr, path, std::size(path));
   if (!length || length >= std::size(path)) return false;
@@ -1909,7 +1912,8 @@ bool IsChromiumProcess() {
 
 HRESULT ReplaceSpacingDifferences(ITfRange* target, TfEditCookie cookie,
                                   std::wstring_view original,
-                                  std::wstring_view replacement) {
+                                  std::wstring_view replacement,
+                                  bool whole_range) {
   std::vector<SpacingDiff> diffs;
   size_t i = 0;
   size_t j = 0;
@@ -1935,6 +1939,21 @@ HRESULT ReplaceSpacingDifferences(ITfRange* target, TfEditCookie cookie,
     }
   }
   if (diffs.empty()) return S_OK;
+  if (whole_range) {
+    // Build the result from the original text so characters other than spaces
+    // are never replaced, then make one correction write.
+    std::wstring text(original);
+    for (auto it = diffs.rbegin(); it != diffs.rend(); ++it) {
+      if (it->before < 0 || it->start < 0 ||
+          static_cast<size_t>(it->start) + it->before > text.size()) {
+        return E_INVALIDARG;
+      }
+      text.replace(it->start, it->before,
+                   static_cast<size_t>(it->after), L' ');
+    }
+    return target->SetText(cookie, TF_ST_CORRECTION, text.data(),
+                           text.size());
+  }
   const auto apply = [&](LONG start, LONG length, LONG spaces) -> HRESULT {
     wil::com_ptr_nothrow<ITfRange> range;
     if (FAILED(target->Clone(&range))) return E_FAIL;
@@ -1959,20 +1978,31 @@ HRESULT ReplaceSpacingDifferences(ITfRange* target, TfEditCookie cookie,
       }
     }
     const std::wstring text(spaces, L' ');
-    return range->SetText(cookie, 0, text.data(), text.size());
+    return range->SetText(cookie, TF_ST_CORRECTION, text.data(), text.size());
   };
   // Apply from back to front so earlier UTF-16 offsets stay invariant.
+  // Keep the applied diffs so a failure can unwind them LIFO: undoing the
+  // most recently applied diff first restores the coordinates of the ones
+  // still applied.
+  std::vector<const SpacingDiff*> applied;
   for (auto it = diffs.rbegin(); it != diffs.rend(); ++it) {
     const HRESULT hr = apply(it->start, it->before, it->after);
     if (FAILED(hr)) {
-      // Restore earlier changes in the same edit session, in offset order.
-      for (auto undo = it.base(); undo != diffs.end(); ++undo) {
-        if (FAILED(apply(undo->start, undo->after, undo->before))) break;
+      for (auto undo = applied.rbegin(); undo != applied.rend(); ++undo) {
+        if (FAILED(apply((*undo)->start, (*undo)->after, (*undo)->before))) {
+          break;
+        }
       }
       return hr;
     }
+    applied.push_back(&*it);
   }
   return S_OK;
+}
+
+void TipEditSessionImpl::SetKoreanSpacingChromiumForTesting(
+    std::optional<bool> chromium) {
+  g_chromium_process_for_testing = chromium;
 }
 
 HRESULT TipEditSessionImpl::ReconvertKorean(
@@ -2146,7 +2176,7 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
   if (!target || !selection_is_current() || !is_current()) return S_FALSE;
   return result.spacing
              ? ReplaceSpacingDifferences(target.get(), cookie, original,
-                                         replacement)
+                                         replacement, /*whole_range=*/false)
              : target->SetText(cookie, 0, replacement.data(),
                                replacement.size());
 }
@@ -2685,13 +2715,16 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           }
           const bool chromium_spacing_workaround =
               commit.spacing && IsChromiumProcess();
-          const HRESULT replace_hr =
-              commit.spacing && !chromium_spacing_workaround
-                  ? ReplaceSpacingDifferences(target.get(), cookie,
-                                              state->hanja_original, text)
-                  : target->SetText(cookie, 0, text.data(), text.size());
-          if (changes_text && FAILED(replace_hr)) {
-            return Result::kRetry;
+          if (changes_text) {
+            const HRESULT replace_hr =
+                commit.spacing
+                    ? ReplaceSpacingDifferences(
+                          target.get(), cookie, state->hanja_original, text,
+                          chromium_spacing_workaround)
+                    : target->SetText(cookie, 0, text.data(), text.size());
+            if (FAILED(replace_hr)) {
+              return Result::kRetry;
+            }
           }
           *eaten = TRUE;
           if (!is_current()) {

@@ -477,7 +477,7 @@ class TextStore final
     *next = start + count;
     return S_OK;
   }
-  STDMETHODIMP SetText(DWORD, LONG start, LONG end, const WCHAR* value,
+  STDMETHODIMP SetText(DWORD flags, LONG start, LONG end, const WCHAR* value,
                        ULONG size, TS_TEXTCHANGE* change) override {
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     if (writable_end && end > *writable_end) return TS_E_READONLY;
@@ -488,6 +488,8 @@ class TextStore final
       undo_dirty = true;
     }
     text_writes.emplace_back(start, end);
+    text_write_flags.push_back(flags);
+    text_values.emplace_back(value, size);
     text.replace(start, end - start, value, size);
     if (!styles.empty()) {
       styles.erase(styles.begin() + start, styles.begin() + end);
@@ -714,6 +716,8 @@ class TextStore final
   ULONG max_text_read = 0;
   std::vector<std::pair<LONG, LONG>> text_reads;
   std::vector<std::pair<LONG, LONG>> text_writes;
+  std::vector<DWORD> text_write_flags;
+  std::vector<std::wstring> text_values;
   std::optional<LONG> writable_start;
   std::optional<LONG> writable_end;
   std::vector<int> styles;
@@ -1520,6 +1524,28 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
     service_.Pump();
     return {tested != FALSE, eaten != FALSE};
   }
+  std::pair<bool, bool> PreservedKey(UINT vk, std::initializer_list<UINT> mods,
+                                     bool repeat = false) {
+    std::array<BYTE, 256> actual{};
+    EXPECT_TRUE(::GetKeyboardState(actual.data()));
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(actual.data()); });
+    std::array<BYTE, 256> keyboard{};
+    for (UINT mod : mods) keyboard[mod] = 0x80;
+    EXPECT_TRUE(::SetKeyboardState(keyboard.data()));
+    const LPARAM flags = 1 | (repeat ? 1u << 30 : 0u);
+    BOOL tested = FALSE;
+    BOOL eaten = FALSE;
+    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                                flags, &tested),
+              S_OK);
+    EXPECT_EQ(
+        TipKeyeventHandler::OnPreservedKey(&service_, context_.get(), vk,
+                                           repeat, &eaten),
+        S_OK);
+    service_.Pump();
+    return {tested != FALSE, eaten != FALSE};
+  }
   bool WaitForPendingLock() {
     for (int i = 0; i < 32 && !store_->HasPending(); ++i) {
       if (!service_.DispatchPostedMessage()) break;
@@ -1833,6 +1859,73 @@ TEST_F(KoreanTsfTest, RespaceShortcutFollowsSettings) {
   ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
   EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}), std::pair(false, false));
   EXPECT_FALSE(State().session.HasSpacingCandidates());
+}
+
+TEST_F(KoreanTsfTest, PreservedRespaceKeyPassesThroughWhenNothingCanBeRespaced) {
+  store_->SetDocument(L"abc");
+  store_->PlaceCaret(store_->End());
+  EXPECT_EQ(PreservedKey(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::pair(true, false));
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST_F(KoreanTsfTest, PreservedRespaceKeyHandlesTheSelectedChord) {
+  store_->SetDocument(L"학교에갑니다");
+  store_->PlaceCaret(store_->End());
+  EXPECT_EQ(PreservedKey(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_respace_key(config::KoreanConfig::RESPACE_CTRL_SHIFT_F11);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  service_.private_context.ApplyKoreanInputSettings();
+  EXPECT_EQ(PreservedKey(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::pair(false, false));
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_EQ(PreservedKey(VK_F11, {VK_CONTROL, VK_SHIFT}),
+            std::pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  settings.set_respace_key(config::KoreanConfig::RESPACE_DISABLED);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  service_.private_context.ApplyKoreanInputSettings();
+  EXPECT_EQ(PreservedKey(VK_F11, {VK_CONTROL, VK_SHIFT}),
+            std::pair(false, false));
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+}
+
+TEST_F(KoreanTsfTest, PreservedRespaceKeyKeepsTheRepeatBit) {
+  store_->SetDocument(L"학교에갑니다");
+  store_->PlaceCaret(store_->End());
+  EXPECT_EQ(PreservedKey(VK_SPACE, {VK_CONTROL, VK_SHIFT}, /*repeat=*/true),
+            std::pair(true, false));
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
+TEST(KoreanRespaceChordTest, MapsTheSettingAndDisablesWhenOff) {
+  using config::KoreanConfig;
+  EXPECT_FALSE(
+      GetKoreanRespaceChord(static_cast<uint32_t>(KoreanConfig::RESPACE_DISABLED)));
+  const auto space = GetKoreanRespaceChord(
+      static_cast<uint32_t>(KoreanConfig::RESPACE_CTRL_SHIFT_SPACE));
+  ASSERT_TRUE(space);
+  EXPECT_EQ(space->virtual_key, VK_SPACE);
+  EXPECT_EQ(space->modifiers, TF_MOD_CONTROL | TF_MOD_SHIFT);
+  const auto f11 = GetKoreanRespaceChord(
+      static_cast<uint32_t>(KoreanConfig::RESPACE_CTRL_SHIFT_F11));
+  ASSERT_TRUE(f11);
+  EXPECT_EQ(f11->virtual_key, VK_F11);
+  EXPECT_EQ(f11->modifiers, TF_MOD_CONTROL | TF_MOD_SHIFT);
+  const auto alt_f11 = GetKoreanRespaceChord(
+      static_cast<uint32_t>(KoreanConfig::RESPACE_CTRL_ALT_SHIFT_F11));
+  ASSERT_TRUE(alt_f11);
+  EXPECT_EQ(alt_f11->virtual_key, VK_F11);
+  EXPECT_EQ(alt_f11->modifiers, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT);
 }
 
 TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
@@ -3498,6 +3591,90 @@ TEST_F(KoreanTsfTest,
   store_->writable_start.reset();
 }
 
+TEST_F(KoreanTsfTest, SpacingRollbackRestoresSeveralAppliedDiffs) {
+  const std::wstring original = L"오 늘밥을먹었어요";
+  const std::vector<int> rich_styles = {11, 22, 33, 44, 55, 66, 77, 88, 99};
+  store_->SetDocument(original, rich_styles);
+  store_->Select(0, store_->End());
+  // The deletion at offset 1 fails after the insertions at offsets 3 and 5
+  // have already succeeded, so the rollback must undo two applied diffs.
+  store_->writable_start = 2;
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  ASSERT_EQ(State().session.candidates()->front().text, "오늘 밥을 먹었어요");
+  store_->text_writes.clear();
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, original);
+  EXPECT_EQ(store_->styles, rich_styles);
+  store_->writable_start.reset();
+}
+
+TEST_F(KoreanTsfTest, ChromiumSpacingWriteReplacesOnlySpaces) {
+  const std::wstring original = L"학 교에갑니다";
+  const std::vector<int> rich_styles = {11, 0, 22, 33, 44, 55, 66};
+  store_->SetDocument(original, rich_styles);
+  store_->Select(0, store_->End());
+  TipEditSessionImpl::SetKoreanSpacingChromiumForTesting(true);
+  const auto restore = wil::scope_exit([] {
+    TipEditSessionImpl::SetKoreanSpacingChromiumForTesting(std::nullopt);
+  });
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  ASSERT_EQ(State().session.candidates()->front().text, "학교에 갑니다");
+  store_->text_writes.clear();
+  store_->text_write_flags.clear();
+  store_->text_values.clear();
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학교에 갑니다");
+  ASSERT_EQ(store_->text_writes.size(), 1);
+  EXPECT_EQ(store_->text_writes.front(), (std::pair<LONG, LONG>{0, 7}));
+  ASSERT_EQ(store_->text_write_flags.size(), 1);
+  EXPECT_EQ(store_->text_write_flags.front(), DWORD{TF_ST_CORRECTION});
+  ASSERT_EQ(store_->text_values.size(), 1);
+  size_t original_index = 0;
+  for (wchar_t c : store_->text_values.front()) {
+    if (c == L' ') continue;
+    while (original_index < original.size() &&
+           original[original_index] == L' ') {
+      ++original_index;
+    }
+    ASSERT_LT(original_index, original.size());
+    EXPECT_EQ(c, original[original_index++]);
+  }
+  while (original_index < original.size() && original[original_index] == L' ') {
+    ++original_index;
+  }
+  EXPECT_EQ(original_index, original.size());
+}
+
+TEST_F(KoreanTsfTest, IdenticalHanjaCandidateDoesNotWrite) {
+  // A numeral reading gets its unchanged reading as an explicit candidate.
+  store_->SetDocument(L"수");
+  store_->Select(0, 1);
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  const auto* candidates = State().session.candidates();
+  ASSERT_NE(candidates, nullptr);
+  size_t identity = candidates->size();
+  for (size_t i = 0; i < candidates->size(); ++i) {
+    if (candidates->at(i).text == "수") {
+      identity = i;
+      break;
+    }
+  }
+  ASSERT_LT(identity, candidates->size());
+  store_->text_writes.clear();
+  EXPECT_TRUE(TipEditSession::OnRendererCallbackAsync(
+      &service_, context_.get(), commands::SessionCommand::SELECT_CANDIDATE,
+      identity));
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"수");
+  EXPECT_TRUE(store_->text_writes.empty());
+}
+
 TEST_F(KoreanTsfTest,
        SpacingReconversionRejectsReadOnlyTransitionAndBoundaryEdgeCases) {
   store_->SetDocument(L"학교에갑니다");
@@ -4278,12 +4455,16 @@ void KoreanTsfTest::ReportHanjaKeyLatency(
       EXPECT_GT(candidates->size(), 20);
     }
     if (check_window) {
-      // The 38 Hangul syllables and separating space must reach the ranker
-      // through the 40 UTF-16 unit TSF window. TSF can split or coalesce
-      // text-store reads independently of the range requested by the TIP.
+      // The ranker reads kMaxSurroundingLength (20) UTF-16 units before the
+      // selection. TSF can split or coalesce text-store reads independently
+      // of the range requested by the TIP, so require contiguous coverage of
+      // that preceding window rather than of the whole document.
+      constexpr LONG kPrecedingContextUnits = 20;
       EXPECT_EQ(start, 39);
+      const LONG window_start =
+          std::max<LONG>(0, start - kPrecedingContextUnits);
       std::ranges::sort(store_->text_reads);
-      LONG covered = 0;
+      LONG covered = window_start;
       for (const auto& [begin, end] : store_->text_reads) {
         if (begin > covered) break;
         covered = std::max(covered, end);

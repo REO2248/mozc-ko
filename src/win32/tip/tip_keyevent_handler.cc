@@ -832,6 +832,32 @@ HRESULT TipKeyeventHandler::OnKeyUp(TipTextService* text_service,
   return OnKey(text_service, context, kKeyUp, wparam, lparam, eaten);
 }
 
+HRESULT TipKeyeventHandler::OnPreservedKey(TipTextService* text_service,
+                                           ITfContext* context,
+                                           UINT virtual_key, bool repeat,
+                                           BOOL* eaten) {
+  BOOL dummy_eaten = FALSE;
+  if (eaten == nullptr) {
+    eaten = &dummy_eaten;
+  }
+  *eaten = FALSE;
+  const UINT alt_down = (::GetKeyState(VK_MENU) & 0x8000) != 0 ? 1 : 0;
+  const UINT scan_code = ::MapVirtualKey(virtual_key, 0);
+  const UINT lparam = (alt_down << 29) | (scan_code << 16) |
+                      (repeat ? 1u << 30 : 0u) | 1;
+  const HRESULT result =
+      OnKeyDown(text_service, context, virtual_key, lparam, eaten);
+  if (*eaten == FALSE && virtual_key == VK_F10) {
+    // Special treatment for F10:
+    // Setting FALSE to |*eaten| is not enough when F10 key is handled by the
+    // application. So here manually compose WM_SYSKEYDOWN message to emulate
+    // F10 key.
+    // http://msdn.microsoft.com/en-us/library/ms646286.aspx
+    ::PostMessage(::GetFocus(), WM_SYSKEYDOWN, VK_F10, lparam);
+  }
+  return result;
+}
+
 }  // namespace tsf
 }  // namespace win32
 }  // namespace mozc

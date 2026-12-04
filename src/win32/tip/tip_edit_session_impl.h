@@ -37,6 +37,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -107,6 +108,10 @@ class TipEditSessionImpl {
                                 ITfContext* context, TfEditCookie cookie,
                                 const KoreanNativeKey& work, BOOL* eaten);
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  // Overrides the host process detection used for the Chromium spacing
+  // workaround. std::nullopt restores detection from the process name.
+  static void SetKoreanSpacingChromiumForTesting(std::optional<bool> chromium);
+
   // With a result, prepares a host-owned list. Otherwise opens the IME's UI.
   static HRESULT ReconvertKorean(
       TipTextService* service, ITfContext* context, TfEditCookie cookie,

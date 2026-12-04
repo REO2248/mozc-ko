@@ -37,6 +37,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace mozc::commands {
@@ -62,6 +63,16 @@ struct KoreanHanjaTables {
   const hanja::Dictionary* dictionary = nullptr;
   const hanja::SymbolTable* symbols = nullptr;
 };
+
+// The TSF chord reserved for Korean spacing reconversion.
+struct KoreanRespaceChord {
+  UINT virtual_key = 0;
+  UINT modifiers = 0;
+};
+
+// Returns the chord preserved for the KoreanConfig::RespaceKey value |key|,
+// or nullopt when respace is disabled.
+std::optional<KoreanRespaceChord> GetKoreanRespaceChord(uint32_t key);
 
 class TipTextService : public IUnknown {
  public:
@@ -106,6 +117,9 @@ class TipTextService : public IUnknown {
   virtual bool PostKoreanReplay(ITfContext*, const KoreanNativeKey&) {
     return false;
   }
+  // Registers the respace chord selected by |key| (and unregisters the old
+  // one). Called when the configuration is reloaded.
+  virtual HRESULT UpdateKoreanRespaceKey(uint32_t /*key*/) { return S_OK; }
 
   // Returns the GUID atom for the display attributes.
   virtual TfGuidAtom input_attribute() const = 0;

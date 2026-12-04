@@ -57,6 +57,13 @@ class TipKeyeventHandler {
                              WPARAM wparam, LPARAM lparam, BOOL* eaten);
   static HRESULT OnKeyUp(TipTextService* text_service, ITfContext* context,
                          WPARAM wparam, LPARAM lparam, BOOL* eaten);
+
+  // Handles a preserved chord after ITfKeystrokeMgr::OnPreservedKey. |repeat|
+  // is set when the chord is being auto-repeated. Returns the sink result; an
+  // uneaten key is left for the host application.
+  static HRESULT OnPreservedKey(TipTextService* text_service,
+                                ITfContext* context, UINT virtual_key,
+                                bool repeat, BOOL* eaten);
 };
 
 }  // namespace tsf

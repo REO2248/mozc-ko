@@ -410,6 +410,22 @@ constexpr PreserveKeyItem kKoreanPreservedKeyItems[] = {
      &kTipKeyRespace[0],
      std::size(kTipKeyRespace) - 1},
 };
+
+const PreserveKeyItem* KoreanRespacePreserveKeyItem(
+    config::KoreanConfig::RespaceKey key) {
+  switch (key) {
+    case config::KoreanConfig::RESPACE_CTRL_SHIFT_SPACE:
+      return &kKoreanPreservedKeyItems[0];
+    case config::KoreanConfig::RESPACE_CTRL_SHIFT_F11:
+      return &kKoreanPreservedKeyItems[1];
+    case config::KoreanConfig::RESPACE_CTRL_ALT_SHIFT_F11:
+      return &kKoreanPreservedKeyItems[2];
+    case config::KoreanConfig::RESPACE_DISABLED:
+      return nullptr;
+  }
+  return nullptr;
+}
+
 #endif
 
 class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
@@ -902,6 +918,9 @@ class TipTextServiceImpl
   // ITfKeyEventSink
   STDMETHODIMP OnSetFocus(BOOL foreground) override {
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (!foreground) {
+      preserved_key_down_vk_ = 0;
+    }
     if (!foreground && GetThreadContext()) {
       GetThreadContext()->IncrementFocusRevision();
       CancelKoreanReplay();
@@ -948,6 +967,9 @@ class TipTextServiceImpl
       eaten = &dummy_eaten;
     }
     *eaten = FALSE;
+    if (preserved_key_down_vk_ == LOWORD(wparam)) {
+      preserved_key_down_vk_ = 0;
+    }
     return TipKeyeventHandler::OnKeyUp(this, context, wparam, lparam, eaten);
   }
   STDMETHODIMP OnPreservedKey(ITfContext* context, REFGUID guid,
@@ -963,19 +985,10 @@ class TipTextServiceImpl
       return result;
     }
     const UINT vk = it->second;
-    const UINT alt_down = (::GetKeyState(VK_MENU) & 0x8000) != 0 ? 1 : 0;
-    const UINT scan_code = ::MapVirtualKey(vk, 0);
-    const UINT lparam = (alt_down << 29) | (scan_code << 16) | 1;
-    result = TipKeyeventHandler::OnKeyDown(this, context, vk, lparam, eaten);
-    if (*eaten == FALSE && vk == VK_F10) {
-      // Special treatment for F10:
-      // Setting FALSE to |*eaten| is not enough when F10 key is handled by the
-      // application. So here manually compose WM_SYSKEYDOWN message to emulate
-      // F10 key.
-      // http://msdn.microsoft.com/en-us/library/ms646286.aspx
-      ::PostMessage(::GetFocus(), WM_SYSKEYDOWN, VK_F10, lparam);
-    }
-    return result;
+    const bool repeat = preserved_key_down_vk_ == vk;
+    preserved_key_down_vk_ = vk;
+    return TipKeyeventHandler::OnPreservedKey(this, context, vk, repeat,
+                                               eaten);
   }
 
   // ITfFnConfigure
@@ -1592,8 +1605,6 @@ class TipTextServiceImpl
   }
 
   HRESULT InitPreservedKey() {
-    HRESULT result = S_OK;
-
     // Retrieve the keyboard-stroke manager from the thread manager, and
     // add the hot keys defined in the kPreservedKeyItems[] array.
     // A keyboard-stroke manager belongs to a thread manager because Windows
@@ -1601,13 +1612,11 @@ class TipTextServiceImpl
     if (thread_mgr_ == nullptr) {
       return E_FAIL;
     }
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+    HRESULT result = S_OK;
     ASSIGN_OR_RETURN_HRESULT(auto keystroke,
                              ComQueryHR<ITfKeystrokeMgr>(thread_mgr_));
-#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     for (const PreserveKeyItem& item : kPreservedKeyItems) {
-#else
-    for (const PreserveKeyItem& item : kKoreanPreservedKeyItems) {
-#endif
       // Register a hot key to the keystroke manager.
       result = keystroke->PreserveKey(client_id_, item.guid, &item.key,
                                       item.description, item.length);
@@ -1616,6 +1625,11 @@ class TipTextServiceImpl
       }
     }
     return result;
+#else
+    return UpdateKoreanRespaceKey(static_cast<uint32_t>(
+        config::ReadKoreanConfig(*config::ConfigHandler::GetSharedConfig())
+            .respace_key()));
+#endif
   }
 
   HRESULT UninitPreservedKey() {
@@ -1629,14 +1643,61 @@ class TipTextServiceImpl
 
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
     for (const PreserveKeyItem& item : kPreservedKeyItems) {
-#else
-    for (const PreserveKeyItem& item : kKoreanPreservedKeyItems) {
-#endif
       result = keystroke->UnpreserveKey(item.guid, &item.key);
     }
+#else
+    if (preserved_respace_registered_) {
+      const PreserveKeyItem* item =
+          KoreanRespacePreserveKeyItem(preserved_respace_key_);
+      if (item) {
+        result = keystroke->UnpreserveKey(item->guid, &item->key);
+      }
+      preserved_respace_registered_ = false;
+    }
+#endif
     preserved_key_map_.clear();
 
     return result;
+  }
+
+  HRESULT UpdateKoreanRespaceKey(uint32_t raw_key) override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    const auto key =
+        static_cast<config::KoreanConfig::RespaceKey>(raw_key);
+    if (thread_mgr_ == nullptr) {
+      return S_FALSE;
+    }
+    if (preserved_respace_registered_ && preserved_respace_key_ == key) {
+      return S_OK;
+    }
+    ASSIGN_OR_RETURN_HRESULT(auto keystroke,
+                             ComQueryHR<ITfKeystrokeMgr>(thread_mgr_));
+    HRESULT result = S_OK;
+    if (preserved_respace_registered_) {
+      const PreserveKeyItem* old =
+          KoreanRespacePreserveKeyItem(preserved_respace_key_);
+      if (old) {
+        result = keystroke->UnpreserveKey(old->guid, &old->key);
+        preserved_key_map_.erase(old->guid);
+      }
+      preserved_respace_registered_ = false;
+    }
+    preserved_respace_key_ = key;
+    if (const PreserveKeyItem* item = KoreanRespacePreserveKeyItem(key)) {
+      const HRESULT preserved =
+          keystroke->PreserveKey(client_id_, item->guid, &item->key,
+                                 item->description, item->length);
+      if (SUCCEEDED(preserved)) {
+        preserved_key_map_[item->guid] = item->mapped_vkey;
+        preserved_respace_registered_ = true;
+      } else {
+        result = preserved;
+      }
+    }
+    return result;
+#else
+    return S_OK;
+#endif
   }
 
   HRESULT InitThreadFocusSink() {
@@ -1821,6 +1882,7 @@ class TipTextServiceImpl
     FlushKoreanHanjaChoices();
 #endif
     const auto korean = config::ReadKoreanConfig(*settings);
+    UpdateKoreanRespaceKey(static_cast<uint32_t>(korean.respace_key()));
     korean_layout_loader_.Select(korean.custom_layout_id());
     korean_layout_loader_.Poll();
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
@@ -2065,6 +2127,12 @@ class TipTextServiceImpl
                           ComPtrHash<ITfContext>>;
   PrivateContextMap private_context_map_;
   PreservedKeyMap preserved_key_map_;
+  config::KoreanConfig::RespaceKey preserved_respace_key_ =
+      config::KoreanConfig::RESPACE_DISABLED;
+  bool preserved_respace_registered_ = false;
+  // The preserved chord whose key-down is still active, used to synthesize
+  // the repeat bit that ITfKeyEventSink::OnPreservedKey does not provide.
+  UINT preserved_key_down_vk_ = 0;
   std::unique_ptr<TipThreadContext> thread_context_;
   struct KoreanReplay {
     wil::com_ptr_nothrow<ITfContext> context;
@@ -2088,6 +2156,13 @@ class TipTextServiceImpl
 };
 
 }  // namespace
+
+std::optional<KoreanRespaceChord> GetKoreanRespaceChord(uint32_t key) {
+  const PreserveKeyItem* item = KoreanRespacePreserveKeyItem(
+      static_cast<config::KoreanConfig::RespaceKey>(key));
+  if (!item) return std::nullopt;
+  return KoreanRespaceChord{item->key.uVKey, item->key.uModifiers};
+}
 
 wil::com_ptr_nothrow<TipTextService> TipTextServiceFactory::Create() {
   return MakeComPtr<TipTextServiceImpl>();
