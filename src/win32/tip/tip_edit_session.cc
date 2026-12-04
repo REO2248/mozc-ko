@@ -84,6 +84,30 @@ std::shared_ptr<KoreanContextState> GetKoreanState(TipTextService* service,
   return state ? state->korean_state() : nullptr;
 }
 
+// A commit-only store holds the preedit in the session, and its transitory
+// context can be re-attached to another control with no focus notification.
+// The old control can no longer be written through this context, and writing
+// to the new one would put the syllable in the wrong place, so the held
+// preedit is dropped. Boundaries that precede the move (keys, clicks, focus
+// changes, Hangul toggle) still commit it normally.
+bool DropReattachedHeldPreedit(TipTextService* service, ITfContext* context,
+                               KoreanContextState& state) {
+  if (!state.held_window || state.composition || !state.session.IsComposing() ||
+      state.editing || state.edit || state.key_requested ||
+      state.close.pending || !state.keys.empty() ||
+      !TipEditSessionImpl::UsesCommitOnlyKoreanInput(context)) {
+    return false;
+  }
+  const HWND attached = TipEditSessionImpl::GetAttachedWindow(context);
+  if (!attached || attached == state.held_window) {
+    return false;
+  }
+  const bool had_suggestions = state.session.HasSuggestions();
+  state.AbandonEdit();
+  if (had_suggestions) service->PostUIUpdateMessage();
+  return true;
+}
+
 bool MatchesKoreanFocus(TipTextService* service, ITfContext* context,
                         const KoreanNativeKey& key) {
   BOOL thread_focus = FALSE;
@@ -923,6 +947,7 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
   if (!state) {
     return S_OK;
   }
+  DropReattachedHeldPreedit(service, context, *state);
   state->keys.push_back(key);
   BOOL applied = FALSE;
   const bool native = key.action == KoreanNativeKey::Action::kKey;
@@ -1093,6 +1118,9 @@ bool TipEditSession::OnOutputReceivedAsync(TipTextService* text_service,
 
 bool TipEditSession::OnLayoutChangedAsync(TipTextService* text_service,
                                           ITfContext* context) {
+  if (auto state = context ? GetKoreanState(text_service, context) : nullptr) {
+    DropReattachedHeldPreedit(text_service, context, *state);
+  }
   return OnLayoutChangedAsyncImpl(text_service, context);
 }
 

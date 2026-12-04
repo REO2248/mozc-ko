@@ -1814,6 +1814,16 @@ bool TipEditSessionImpl::UsesCommitOnlyKoreanInput(ITfContext* context) {
          kind == TipTransitoryExtension::Kind::kLegacyEmulated;
 }
 
+HWND TipEditSessionImpl::GetAttachedWindow(ITfContext* context) {
+  wil::com_ptr_nothrow<ITfContextView> view;
+  HWND window = nullptr;
+  if (!context || FAILED(context->GetActiveView(&view)) || !view ||
+      FAILED(view->GetWnd(&window))) {
+    return nullptr;
+  }
+  return window;
+}
+
 HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,
                                       ITfContext* context,
                                       TfEditCookie write_cookie,
@@ -2862,6 +2872,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             }
             state->pending_caret = std::move(inserted);
           }
+          // Remember which control the held preedit belongs to.
+          state->held_window = state->session.IsComposing()
+                                   ? GetAttachedWindow(context)
+                                   : nullptr;
           *eaten = output.consumed;
           return Result::kApplied;
         }
