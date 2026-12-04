@@ -78,7 +78,7 @@ def install_icu(root):
         rpm = pathlib.Path(work) / "icu.rpm"
         rpm.write_bytes(blob)
         subprocess.run(
-            f"rpm2cpio {rpm} | cpio -idm --quiet 'usr/lib64/libicu*.so.73*'",
+            f"rpm2cpio {rpm} | cpio -idm --quiet '*libicu*.so.73*'",
             shell=True, cwd=work, check=True,
         )
         for path in (pathlib.Path(work) / "usr/lib64").glob("libicu*.so.73*"):
