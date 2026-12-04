@@ -127,6 +127,7 @@ class KoreanSession {
     std::optional<std::string> suggestion_original;
     std::optional<KoreanSuggestionModel::Learning> suggestion_learning;
     std::optional<KoreanSuggestionModel::Query> suggestion_query;
+    std::optional<std::string> suggestion_word;
     std::optional<commands::Preedit> segmented_preedit;
   };
 
@@ -162,7 +163,8 @@ class KoreanSession {
                  std::string_view repair_word = {},
                  bool defer_suggestions = false, bool allow_no_space = true);
   void RefreshSuggestions(KoreanSuggestionModel::Query query,
-                          std::string_view preedit);
+                          std::string_view preedit,
+                          std::string_view exact_word = {});
   void RevokeSuggestionPresentation() {
     if (suggestions_) suggestions_->presented = false;
   }

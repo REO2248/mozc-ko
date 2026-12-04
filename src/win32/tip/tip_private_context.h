@@ -125,6 +125,7 @@ struct KoreanContextState {
   struct PendingSuggestion {
     KoreanSuggestionModel::Query query;
     std::string preedit;
+    std::string word;
     uint64_t input_revision;
     int32_t focus_revision;
   };

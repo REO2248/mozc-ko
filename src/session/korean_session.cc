@@ -431,15 +431,23 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     }
     output.suggestion_query =
         output.preedit.empty() ? Query::kNumberOrDate : Query::kWord;
+    if (!output.preedit.empty()) {
+      output.suggestion_word = word;
+    }
   }
 }
 
 void KoreanSession::RefreshSuggestions(KoreanSuggestionModel::Query query,
-                                       std::string_view preedit) {
+                                       std::string_view preedit,
+                                       std::string_view exact_word) {
   if (!model_) return;
-  ShowSuggestions(query, query == KoreanSuggestionModel::Query::kAfterSpace
-                             ? previous_word_
-                             : word_prefix_ + std::string(preedit));
+  const std::string word =
+      !exact_word.empty()
+          ? std::string(exact_word)
+          : query == KoreanSuggestionModel::Query::kAfterSpace
+                ? previous_word_
+                : word_prefix_ + std::string(preedit);
+  ShowSuggestions(query, word);
 }
 
 }  // namespace mozc

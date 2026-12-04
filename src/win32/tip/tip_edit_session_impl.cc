@@ -528,13 +528,15 @@ bool CanReconvertKorean(TipTextService* service, ITfContext* context,
   return HasNoComposition(context, cookie);
 }
 
-bool AllowsSuggestionTextAt(ITfRange* range, TfEditCookie cookie) {
+// Accepts text in a store that exposes no input-scope information, but rejects
+// explicit password/private scopes and unverifiable transitions.
+bool AllowsUnscopedKoreanTextAt(ITfRange* range, TfEditCookie cookie) {
   if (!range) return false;
   std::vector<InputScope> scopes;
-  // Completion text is already known to the IME, but neighboring text is not.
+  // The completion target and its neighbors may be unknown to the IME.
   // Absent scope information is unrestricted; unverifiable transitions are not.
-  const HRESULT hr = TipRangeUtil::CollectInputScopes(
-      range, cookie, 2 * KoreanSession::kMaxHanjaReading, &scopes);
+  const HRESULT hr =
+      TipRangeUtil::CollectInputScopes(range, cookie, kMaxHanjaUnits, &scopes);
   if (hr == S_FALSE) return true;
   if (FAILED(hr)) return false;
   return TipInputModeManager::AllowsKoreanInput(scopes) &&
@@ -731,7 +733,10 @@ void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
   }
   expected += text;
   std::wstring actual;
-  if (!AllowsHanjaAt(range.get(), cookie) ||
+  // Stores such as WordPad expose no scopes at all, so tracking must still
+  // work there. An explicit password/private range is rejected before its text
+  // is read.
+  if (!AllowsUnscopedKoreanTextAt(range.get(), cookie) ||
       !ReadHanjaRange(range.get(), cookie, &actual) || actual != expected ||
       FAILED(
           range->SetGravity(cookie, TF_GRAVITY_FORWARD, TF_GRAVITY_BACKWARD))) {
@@ -936,7 +941,7 @@ bool IsSuggestionTargetCurrent(const KoreanContextState& state,
   std::wstring text;
   if (!target || !SameRange(selection, state.suggestion_caret.get(), cookie) ||
       !TipRangeUtil::IsCaretAtRangeEnd(selection, target.get(), cookie) ||
-      !AllowsSuggestionTextAt(target.get(), cookie) ||
+      !AllowsUnscopedKoreanTextAt(target.get(), cookie) ||
       !ReadHanjaRange(target.get(), cookie, &text) ||
       text != Utf8ToWide(original)) {
     return false;
@@ -948,11 +953,11 @@ bool IsSuggestionTargetCurrent(const KoreanContextState& state,
            std::wstring_view::npos;
   };
   return ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_START, &left,
-                           AllowsSuggestionTextAt) &&
+                           AllowsUnscopedKoreanTextAt) &&
          (original.empty() ? left.ends_with(L' ')
                            : left.empty() || boundary(left.back())) &&
          ReadHanjaNeighbor(target.get(), cookie, TF_ANCHOR_END, &right,
-                           AllowsSuggestionTextAt) &&
+                           AllowsUnscopedKoreanTextAt) &&
          (right.empty() || boundary(right.front()));
 }
 
@@ -1007,7 +1012,7 @@ bool AllowsSuggestionPolicy(TipTextService* service, ITfContext* context) {
 bool AllowsSuggestionsAt(TipTextService* service, ITfContext* context,
                          ITfRange* selection, TfEditCookie cookie) {
   return AllowsSuggestionPolicy(service, context) &&
-         AllowsSuggestionTextAt(selection, cookie);
+         AllowsUnscopedKoreanTextAt(selection, cookie);
 }
 
 bool MatchesLearningWord(ITfRange* range, TfEditCookie cookie,
@@ -1960,7 +1965,8 @@ void TipEditSessionImpl::RefreshKoreanSuggestions(TipTextService* service,
     state->CancelSuggestions();
     return;
   }
-  state->session.RefreshSuggestions(pending->query, pending->preedit);
+  state->session.RefreshSuggestions(pending->query, pending->preedit,
+                                    pending->word);
   state->suggestion_focus_revision = pending->focus_revision;
   PublishCompositionSuggestion(*state, cookie);
 #endif
@@ -3041,7 +3047,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (output.suggestion_query && same_suggestion_context() &&
         AllowsSuggestionPolicy(service, context)) {
       state->pending_suggestion = KoreanContextState::PendingSuggestion{
-          *output.suggestion_query, output.preedit, work.input_revision,
+          *output.suggestion_query, output.preedit,
+          output.suggestion_word.value_or(std::string()), work.input_revision,
           work.focus_revision};
     } else if (!same_suggestion_context()) {
       state->CancelSuggestions();

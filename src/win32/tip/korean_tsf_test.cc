@@ -3150,6 +3150,48 @@ TEST_F(KoreanTsfTest, SuggestionHonorsPrivateAndPasswordScopes) {
   }
 }
 
+TEST_F(KoreanTsfTest, UnscopedStoreTracksCommittedPrefix) {
+  // WordPad exposes no input scopes. A partial commit still has to be tracked
+  // while the eojeol is live so a later completion or Hanja can use it.
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  store_->SetDocument(L"");
+  store_->PlaceCaret(0);
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"학교");
+  ASSERT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().committed_prefix, L"학");
+  EXPECT_TRUE(State().committed_prefix_range);
+}
+
+TEST_F(KoreanTsfTest, PrivateScopeDoesNotTrackCommittedPrefix) {
+  store_->SetScope(IS_PRIVATE);
+  store_->SetDocument(L"");
+  store_->PlaceCaret(0);
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  EXPECT_TRUE(State().committed_prefix.empty());
+  EXPECT_FALSE(State().committed_prefix_range);
+}
+
+TEST_F(KoreanTsfTest, MultiSyllableCompletionWorksWithoutInputScopeAttributes) {
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  EnableFixtureSuggestions();
+  Type("dl");
+  Key('T', 0, true, /*shift=*/true);
+  Type("tmqsl");
+  ASSERT_EQ(store_->text, L"있습니");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
   EnableFixtureSuggestions({.learning = true});
   Type("gkr");
