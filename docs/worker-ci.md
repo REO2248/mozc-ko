@@ -126,10 +126,14 @@ MSI を参照 MSI と比較する。次の項目は Windows 実機でしか確�
 | ICE 検証 | WiX の ICE は Windows の MSI API を要求する |
 | Qt 設定画面 | ツールは CI でクロスビルドするが、画面の操作と表示は実機で確認する |
 
-Windows の単体テストは Wine で実行し、失敗してもジョブは継続する。
-現在は 11 件すべてが起動直後に `free(): invalid pointer` で中断し、
-失敗としてサマリーに残る。原因は未特定で、Wine で通るテストの
-切り分けが残っている。
+Windows の単体テストは Wine で実行する。ジョブは `/run/user/0` を作成し、
+`wineboot -u` で `WINEPREFIX` を先に初期化してから、Bazel のサンドボックスを
+使わずに (`--strategy=TestRunner=standalone`) 実行する。`/run/user/0` が無いと
+Wine は `$TMPDIR` に退避して `free(): invalid pointer` で中断し、サンドボックス内
+では `/run` が読み取り専用になるため。`//win32/tip:korean_tsf_test` は Wine に
+無い TSF/UIA を、`//win32/tip:tip_hanja_range_test` は Windows のシステム ICU
+(`icuuc.dll`) を必要とするため対象外とし、残りの 10 ターゲット 170 ケースは
+Wine で通る。
 
 MSI は参照 MSI なしで作成する。Qt と VC++ ランタイムは
 `.gitea/ci/qt-inputs.json` のバージョンと SHA-256 で固定し、

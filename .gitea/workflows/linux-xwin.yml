@@ -132,24 +132,31 @@ jobs:
           file "$out/windows/"*
 
       - name: Run Korean Windows tests under Wine
-        # Non-blocking: the tests abort at startup under Wine (free(): invalid pointer).
-        continue-on-error: true
         working-directory: src
         run: |
           set -o pipefail
           logs="$GITHUB_WORKSPACE/dist/test-logs"
           mkdir -p "$logs"
+          # Wine aborts with "free(): invalid pointer" when it falls back to
+          # $TMPDIR because /run/user/0 is missing, and Bazel's sandbox makes
+          # /run read-only, so give Wine root's runtime dir and run unsandboxed.
+          mkdir -p -m 700 /run/user/0
+          # Initialise the prefix first: the wineboot started by the first test
+          # is killed when that test exits, which breaks CryptProtectData later.
+          WINEPREFIX=/tmp/mozc-wine xvfb-run -a wineboot -u
+          # Excluded: //win32/tip:korean_tsf_test needs a live TSF/UIA session that Wine lacks.
+          # Excluded: //win32/tip:tip_hanja_range_test links Windows' system ICU (icuuc.dll) that Wine lacks.
           xvfb-run -a bazel --host_jvm_args=-Xmx3g test --config=xwin --config=release_build \
             --jobs="$BAZEL_JOBS" --verbose_failures --test_output=all \
             --features=static_link_msvcrt,-dynamic_link_msvcrt \
             --test_env=DISPLAY --test_env=XAUTHORITY --test_env=WINEARCH --test_env=WINEDEBUG \
             --test_env=WINEPREFIX=/tmp/mozc-wine --run_under=/usr/bin/wine \
-            --test_strategy=standalone --local_test_jobs=1 --build_event_json_file="$logs/bep.jsonl" \
+            --strategy=TestRunner=standalone --local_test_jobs=1 \
+            --build_event_json_file="$logs/bep.jsonl" \
             --disk_cache="$HOME/.cache/mozc-bazel/disk" \
             --repository_cache="$HOME/.cache/mozc-bazel/repository" \
             //hangul:all //hanja:dictionary_test //session:korean_session_test \
             //session:korean_suggestions_test //win32/tip:korean_replay_keyboard_test \
-            //win32/tip:korean_tsf_test //win32/tip:tip_hanja_range_test \
             2>&1 | tee "$logs/wine.log"
 
       - name: Build and compare MSI with WiX under Wine
