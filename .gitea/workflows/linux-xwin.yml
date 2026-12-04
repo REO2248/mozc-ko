@@ -40,8 +40,8 @@ jobs:
           echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
           qt_version=$(python3 -c 'import json;print(json.load(open(".gitea/ci/qt-inputs.json"))["qt"]["version"])')
           echo "MOZC_XWIN_QT_ROOT=$MOZC_XWIN_ROOT/qt-win/$qt_version/msvc2022_64" >> "$GITHUB_ENV"
-          echo "MOZC_XWIN_QT_HOST=$MOZC_XWIN_ROOT/qt-host/$qt_version/gcc_64" >> "$GITHUB_ENV"
           echo "MOZC_XWIN_CRT_REDIST=$MOZC_XWIN_ROOT/crt-redist" >> "$GITHUB_ENV"
+          WINEPREFIX=/tmp/mozc-wine-qt WINEDEBUG=-all xvfb-run -a wine cmd /c exit >/dev/null 2>&1 || true
           digest=$( (printf '%s\n%s\n' "$XWIN_VERSION" "$XWIN_SHA256"
             sha256sum .gitea/ci/install-bazel.sh .gitea/ci/xwin-case-aliases.sh \
             .gitea/ci/qt-inputs.json .gitea/ci/fetch-windows-msi-inputs.py \

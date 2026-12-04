@@ -44,20 +44,16 @@ def install_qt(root):
             check=True,
         )
     qt = PIN["qt"]
-    for key, host, directory, arch_dir in (
-        ("windows", "windows", "qt-win", "msvc2022_64"),
-        ("linux", "linux", "qt-host", "gcc_64"),
-    ):
-        entry = qt[key]
-        target = root / directory / qt["version"] / arch_dir
-        subprocess.run(
-            [str(aqt), "install-qt", host, entry["target"], qt["version"],
-             entry["arch"], "--archives", entry["archive"],
-             "-O", str(root / directory)],
-            check=True,
-        )
-        if not target.is_dir():
-            raise SystemExit(f"Qt install did not create {target}")
+    entry = qt["windows"]
+    target = root / "qt-win" / qt["version"] / "msvc2022_64"
+    subprocess.run(
+        [str(aqt), "install-qt", "windows", entry["target"], qt["version"],
+         entry["arch"], "--archives", entry["archive"],
+         "-O", str(root / "qt-win")],
+        check=True,
+    )
+    if not target.is_dir():
+        raise SystemExit(f"Qt install did not create {target}")
 
 
 def install_vc_redist(root):
@@ -101,10 +97,7 @@ def install_vc_redist(root):
 
 def verify_qt(root):
     qt = PIN["qt"]
-    base = {
-        "linux": root / "qt-host" / qt["version"] / "gcc_64",
-        "windows": root / "qt-win" / qt["version"] / "msvc2022_64",
-    }
+    base = {"windows": root / "qt-win" / qt["version"] / "msvc2022_64"}
     for key, expected in qt["files"].items():
         source, relative = key.split("/", 1)
         check(base[source] / relative, expected)

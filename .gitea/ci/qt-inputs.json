@@ -9,27 +9,22 @@
       "arch": "win64_msvc2022_64",
       "archive": "qtbase"
     },
-    "linux": {
-      "target": "desktop",
-      "arch": "linux_gcc_64",
-      "archive": "qtbase"
-    },
     "files": {
-      "linux/libexec/moc": {
-        "sha256": "42beaf3d4cd740c1e3110f923c8e3b71bc2c68513d3601cd35a9e6dc4ef35a17",
-        "size": 1027176
-      },
-      "linux/libexec/rcc": {
-        "sha256": "6b94257df54805f16af73d5799a1defefd20ca7a101cc7140d7287369cd7570d",
-        "size": 142400
-      },
-      "linux/libexec/uic": {
-        "sha256": "d0eb9fa86911306d951cc119f1c007e6dbcd5a207b26831b956e0b26708e0202",
-        "size": 719936
-      },
       "windows/bin/Qt6Core.dll": {
         "sha256": "3997d763e68026cd86f301ebea725fb9cfc48f3cbfdb825dad93dc198462ab74",
         "size": 10007688
+      },
+      "windows/bin/moc.exe": {
+        "sha256": "f9c2590f862c1bc17df200057aa6adf4017336709a341708dea9148af6d78d61",
+        "size": 1083016
+      },
+      "windows/bin/rcc.exe": {
+        "sha256": "822f8dc882e6de62190c3940530ae1e1988484a1a0b827bf680c79f0db16ad76",
+        "size": 147592
+      },
+      "windows/bin/uic.exe": {
+        "sha256": "4a2fab143754f395aa1f436612265e64a8cda6aea28b8e95a88b2ac939d847dd",
+        "size": 517256
       },
       "windows/lib/Qt6Core.lib": {
         "sha256": "9af5de87a4d04dc7c03014ee3d3b8152cb8c4164e1c3a03b471c221325e8d64a",

@@ -17,11 +17,9 @@ def _impl(ctx):
         return
 
     root = ctx.getenv("MOZC_XWIN_QT_ROOT")
-    host = ctx.getenv("MOZC_XWIN_QT_HOST")
-    if not root or not host:
-        fail("Set MOZC_XWIN_QT_ROOT and MOZC_XWIN_QT_HOST for --config=xwin")
+    if not root:
+        fail("Set MOZC_XWIN_QT_ROOT for --config=xwin")
     qt = ctx.path(root)
-    host_qt = ctx.path(host)
     if not qt.get_child("include").exists or not qt.get_child("lib").exists:
         fail("MOZC_XWIN_QT_ROOT does not look like a Qt installation: %s" % qt)
 
@@ -30,16 +28,17 @@ def _impl(ctx):
     ctx.symlink(qt.get_child("plugins"), "plugins")
 
     # The Windows Qt bin directory contains Windows executables. Expose the
-    # DLLs that the installer needs and replace the host tools with wrappers
-    # around the Linux Qt of the same version.
+    # DLLs that the installer needs and run the same-version Windows moc, uic,
+    # and rcc with Wine. The official Linux Qt of this version needs an older
+    # ICU than the runner image provides.
     ctx.file("bin/.keep", "")
     for dll in ["Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll"]:
         ctx.symlink(qt.get_child("bin").get_child(dll), "bin/" + dll)
     for tool in ["moc", "uic", "rcc"]:
         ctx.file(
             "bin/%s.exe" % tool,
-            "#!/bin/sh\nexport LD_LIBRARY_PATH=%s/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\nexec %s/libexec/%s \"$@\"\n"
-                % (str(host_qt).rstrip("/"), str(host_qt).rstrip("/"), tool),
+            "#!/bin/sh\nexport WINEPREFIX=/tmp/mozc-wine-qt\nexport WINEDEBUG=-all\nexec /usr/bin/wine %s/bin/%s.exe \"$@\"\n"
+                % (str(qt).rstrip("/"), tool),
             executable = True,
         )
     ctx.template("BUILD.bazel", ctx.path(Label("//bazel:BUILD.qt_win.bazel")))
@@ -48,7 +47,7 @@ qt_win_repository = repository_rule(
     implementation = _impl,
     configure = True,
     local = True,
-    environ = ["MOZC_XWIN_QT_ROOT", "MOZC_XWIN_QT_HOST"],
+    environ = ["MOZC_XWIN_QT_ROOT"],
     attrs = {
         "path": attr.string(mandatory = True),
     },
