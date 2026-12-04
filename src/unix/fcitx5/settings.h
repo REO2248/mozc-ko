@@ -60,13 +60,14 @@ enum class Layout {
   ShinSebeolsikP2 = config::KoreanConfig::SHIN_SEBEOLSIK_P2,
   ShinSebeolsik2012 = config::KoreanConfig::SHIN_SEBEOLSIK_2012,
   Sebeolsik2014 = config::KoreanConfig::SEBEOLSIK_2014,
+  DubeolsikKukgyu = config::KoreanConfig::DUBEOLSIK_KUKGYU,
   Count,
 };
 enum class Order { LayoutDefault, Strict, Fill };
 enum class HistoryPolicy { Enabled, HanjaReadOnly, Disabled };
 FCITX_CONFIG_ENUM_NAME(Layout, "두벌식", "세벌식 390", "세벌식 최종",
                        "두벌식 옛한글", "세벌식 최종 옛한글", "신세벌식 P2",
-                       "신세벌식 2012", "갈마들이 공세벌식 3-2014")
+                       "신세벌식 2012", "갈마들이 공세벌식 3-2014", "국규건반")
 static_assert(std::size(_Layout_Names) == static_cast<size_t>(Layout::Count));
 static_assert(config::KoreanConfig::Layout_MAX + 1 ==
               static_cast<int>(Layout::Count));

@@ -25,6 +25,7 @@ TEST(FcitxSettingsTest, ImportsAndSerializesAllLayouts) {
       {config::KoreanConfig::SHIN_SEBEOLSIK_P2, "신세벌식 P2"},
       {config::KoreanConfig::SHIN_SEBEOLSIK_2012, "신세벌식 2012"},
       {config::KoreanConfig::SEBEOLSIK_2014, "갈마들이 공세벌식 3-2014"},
+      {config::KoreanConfig::DUBEOLSIK_KUKGYU, "국규건반"},
   };
   for (const auto& entry : kCases) {
     config::KoreanConfig korean;

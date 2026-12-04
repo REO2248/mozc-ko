@@ -63,6 +63,7 @@ exports_files(glob([
     )
     for name, var in [
         ("keymap_dubeolsik", "kKeymapDubeolsik"),
+        ("keymap_dubeolsik_kukgyu", "kKeymapDubeolsikKukgyu"),
         ("keymap_dubeolsik_old", "kKeymapDubeolsikOld"),
         ("keymap_sebeolsik_390", "kKeymapSebeolsik390"),
         ("keymap_sebeolsik_final", "kKeymapSebeolsikFinal"),
@@ -138,6 +139,7 @@ mozc_cc_library(
         ":gen_automaton_shin_sebeolsik",
         ":gen_automaton_sebeolsik_2014",
         ":gen_keymap_dubeolsik",
+        ":gen_keymap_dubeolsik_kukgyu",
         ":gen_keymap_dubeolsik_old",
         ":gen_keymap_sebeolsik_390",
         ":gen_keymap_sebeolsik_final",

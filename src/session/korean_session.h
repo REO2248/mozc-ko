@@ -33,6 +33,7 @@ enum class KoreanLayout {
   kShinSebeolsikP2,
   kShinSebeolsik2012,
   kSebeolsik2014,
+  kDubeolsikKukgyu,
 };
 
 // Physical keys reach the layout only after the host classifies IME commands,

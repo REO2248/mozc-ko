@@ -55,6 +55,11 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
           hangul::LoadBuiltinLayout("sebeolsik-2014").value();
       return compiled;
     }
+    case KoreanLayout::kDubeolsikKukgyu: {
+      static const auto compiled =
+          hangul::LoadBuiltinLayout("dubeolsik-kukgyu").value();
+      return compiled;
+    }
     default: {
       static const auto compiled =
           hangul::LoadBuiltinLayout("dubeolsik").value();
@@ -73,7 +78,8 @@ void KoreanSession::PrepareLayouts() {
        {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
         KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
         KoreanLayout::kSebeolsikOld, KoreanLayout::kShinSebeolsikP2,
-        KoreanLayout::kShinSebeolsik2012, KoreanLayout::kSebeolsik2014}) {
+        KoreanLayout::kShinSebeolsik2012, KoreanLayout::kSebeolsik2014,
+        KoreanLayout::kDubeolsikKukgyu}) {
     LoadLayout(layout);
   }
 }

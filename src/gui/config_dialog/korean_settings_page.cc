@@ -122,7 +122,7 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
                       {tr("두벌식"), tr("세벌식 390"), tr("세벌식 최종"),
                        tr("두벌식 옛한글"), tr("세벌식 최종 옛한글"),
                        tr("신세벌식 P2"), tr("신세벌식 2012"),
-                       tr("갈마들이 공세벌식 3-2014")});
+                       tr("갈마들이 공세벌식 3-2014"), tr("국규건반")});
   const auto catalog =
       hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
   for (const auto& layout : catalog.layouts) {
