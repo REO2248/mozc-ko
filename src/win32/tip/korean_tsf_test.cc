@@ -1928,6 +1928,46 @@ TEST_F(KoreanTsfTest, LegacyTransitoryPassThroughEnterIsReplayedAfterCommit) {
   EXPECT_EQ(service_.text_at_replay, L"학");
 }
 
+TEST_F(KoreanTsfTest, LegacyTransitoryConsumedKeysAreNotReplayed) {
+  // Only a key the handler declined is handed back to the host. Enter and
+  // Backspace are claimed and applied, so the host must see them once through
+  // TSF and never a second time through native replay.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  Type("gk");
+  ASSERT_TRUE(State().session.IsComposing());
+  Key(VK_BACK);
+  EXPECT_EQ(service_.replays, 0) << "an applied Backspace must not be replayed";
+  Key(VK_RETURN);
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_FALSE(store_->text.empty());
+  EXPECT_EQ(service_.replays, 0) << "an applied Enter must not be replayed";
+}
+
+TEST_F(KoreanTsfTest, LiveCompositionBoundaryKeyIsNotReplayed) {
+  // A Chromium-style native transitory store keeps a live composition. The
+  // boundary key is handed back through TSF, not through the commit-only
+  // native replay path.
+  store_->transitory = true;
+  ASSERT_FALSE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  service_.replay_accepts = true;
+  Type("gk");
+  ASSERT_TRUE(State().composition);
+  Key(VK_TAB);
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
+TEST_F(KoreanTsfTest, FullTsfBoundaryKeyIsNotReplayed) {
+  // A full TSF context must never take the commit-only native replay path.
+  service_.replay_accepts = true;
+  Type("gk");
+  ASSERT_TRUE(State().composition);
+  Key(VK_TAB);
+  EXPECT_FALSE(State().composition);
+  EXPECT_EQ(service_.replays, 0);
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryQueuedTabCommitsThenReplaysOnce) {
   // The store refuses the synchronous lock, so the key is queued and the host
   // gets it back through native replay once the held preedit is committed.
