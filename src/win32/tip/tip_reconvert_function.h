@@ -73,8 +73,10 @@ class TipReconvertFunction : public TipComImplements<ITfFnReconversion> {
   STDMETHODIMP Reconvert(ITfRange* absl_nullable range) override;
 
  private:
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
   TipCandidateOnFinalize OnCandidateFinalize(
       wil::com_ptr_nothrow<ITfRange> range) const;
+#endif
 
   wil::com_ptr_nothrow<TipTextService> text_service_;
 };

@@ -31,7 +31,7 @@ struct KoreanSuggestion {
 struct KoreanSuggestionOptions {
   bool completion = true;
   bool next_word = true;
-  bool typo = true;
+  bool typo = false;
   bool number = true;
   bool date = true;
   bool emoji = true;

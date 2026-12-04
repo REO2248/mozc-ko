@@ -124,7 +124,7 @@ TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
       loaded.korean_config().engine_options().has_compound_vowel_by_strokes());
 }
 
-TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
+TEST(KoreanConfigTest, RegistryLayoutOverridesTheStoredLayout) {
   const auto read = [](const wchar_t* name) -> std::optional<uint32_t> {
     const std::wstring_view key(name);
     if (key == L"KoreanLayout") return 1;
@@ -134,8 +134,9 @@ TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
     return std::nullopt;
   };
   KoreanConfig settings;
+  settings.set_layout(KoreanConfig::DUBEOLSIK);
   settings.set_typo(false);
-  const auto merged = WithKoreanRegistryDefaults(settings, read);
+  const auto merged = WithKoreanRegistrySettings(settings, read);
   EXPECT_EQ(merged.layout(), KoreanConfig::SEBEOLSIK_390);
   EXPECT_FALSE(merged.right_ctrl_converts());
   EXPECT_TRUE(merged.right_alt_toggles());
@@ -143,7 +144,7 @@ TEST(KoreanConfigTest, FallsBackToRegistryOnlyForAbsentFields) {
   EXPECT_FALSE(merged.typo());
   EXPECT_TRUE(merged.completion());
   EXPECT_FALSE(merged.has_completion());
-  EXPECT_FALSE(settings.has_layout());
+  EXPECT_EQ(settings.layout(), KoreanConfig::DUBEOLSIK);
 }
 
 TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
@@ -153,7 +154,7 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
     if (std::wstring_view(name) == L"KoreanCompletion") return 0;
     return std::nullopt;
   };
-  const auto initial = WithKoreanRegistryDefaults(stored, first_registry);
+  const auto initial = WithKoreanRegistrySettings(stored, first_registry);
   KoreanConfig edited = initial;
   ApplyKoreanSettingsEdits(initial, edited, &stored);
   EXPECT_FALSE(stored.has_layout());
@@ -165,7 +166,7 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
     if (std::wstring_view(name) == L"KoreanCompletion") return 0;
     return std::nullopt;
   };
-  const auto effective = WithKoreanRegistryDefaults(stored, updated_registry);
+  const auto effective = WithKoreanRegistrySettings(stored, updated_registry);
   EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_OLD);
   EXPECT_TRUE(effective.completion());
 }

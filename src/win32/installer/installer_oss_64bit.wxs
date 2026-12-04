@@ -145,6 +145,7 @@
       <ComponentRef Id="MozcSymbolData" />
       <ComponentRef Id="MozcHanjaNotice" />
       <ComponentRef Id="MozcHanjaContextNotice" />
+      <ComponentRef Id="MozcUnicodeNotice" />
       <ComponentRef Id="MozcTIP64" />
       <?if $(var.MozcTIP64ArmPath) != "" and $(var.MozcTIP64XPath) != "" ?>
         <ComponentRef Id="MozcTIP64Arm" />
@@ -359,6 +360,9 @@
           </Component>
           <Component Id="MozcHanjaContextNotice">
             <File Id="hanja_context_notice.txt" Name="hanja_context_notice.txt" Source="$(var.ContextNoticePath)" Vital="yes" />
+          </Component>
+          <Component Id="MozcUnicodeNotice">
+            <File Id="unicode_notice.txt" Name="unicode_notice.txt" Source="$(var.UnicodeNoticePath)" Vital="yes" />
           </Component>
           <Component Id="CreditsEn">
             <File Id="credits_en.html" Name="credits_en.html" DiskId="1" Checksum="yes" Vital="yes" Source="$(var.DocumentsDir)/credits_en.html" />

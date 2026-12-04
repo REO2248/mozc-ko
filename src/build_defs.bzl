@@ -177,9 +177,15 @@ def _mozc_gen_win32_resource_file(
     """
     Generates a resource file from the specified resource file and template.
     """
-    args = []
     if utf8:
-        args.append("--utf8")
+        args = ["--utf8"]
+    else:
+        # Windows rc.exe reads the default UTF-16 output, but llvm-rc in the
+        # xwin cross build only reads UTF-8 (see the codepage below).
+        args = select({
+            "//:xwin": ["--utf8"],
+            "//conditions:default": [],
+        })
     mozc_run_build_tool(
         name = name,
         srcs = {
@@ -237,6 +243,12 @@ def mozc_win32_resource_from_template(
         manifests = manifests,
         resources = resources,
         defines = _rc_defines,
+        # llvm-rc reads the UTF-8 script above, while Windows rc.exe reads the
+        # default UTF-16 script with codepage 1200.
+        codepage = select({
+            "//:xwin": 65001,
+            "//conditions:default": 1200,
+        }),
         tags = tags,
         target_compatible_with = target_compatible_with,
         **kwargs

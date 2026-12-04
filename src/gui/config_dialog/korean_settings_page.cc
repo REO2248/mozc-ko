@@ -117,7 +117,9 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   keyboard_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
   layout_ = AddChoice(keyboard_form, tr("H&angul layout"),
                       {tr("두벌식"), tr("세벌식 390"), tr("세벌식 최종"),
-                       tr("두벌식 옛한글"), tr("세벌식 최종 옛한글")});
+                       tr("두벌식 옛한글"), tr("세벌식 최종 옛한글"),
+                       tr("신세벌식 P2"), tr("신세벌식 2012"),
+                       tr("갈마들이 공세벌식 3-2014")});
   const auto catalog =
       hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
   for (const auto& layout : catalog.layouts) {
@@ -253,7 +255,8 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
 void KoreanSettingsPage::Load(
     const KoreanConfig& settings,
     config::Config::HistoryLearningLevel history_policy, bool incognito) {
-  layout_->setCurrentIndex(settings.layout());
+  loaded_layout_ = settings.layout();
+  layout_->setCurrentIndex(loaded_layout_);
   if (!settings.custom_layout_id().empty()) {
     const auto id = QString::fromStdString(settings.custom_layout_id());
     int index = layout_->findData(id);
@@ -280,6 +283,12 @@ void KoreanSettingsPage::Load(
   no_space_keys_->setCurrentIndex(settings.no_space_keys());
   no_space_toggle_->setCurrentIndex(settings.no_space_toggle());
   history_policy_->setCurrentIndex(history_policy);
+}
+
+config::KoreanConfig::Layout KoreanSettingsPage::selected_layout() const {
+  return layout_->currentData().toString().isEmpty()
+             ? static_cast<KoreanConfig::Layout>(layout_->currentIndex())
+             : loaded_layout_;
 }
 
 void KoreanSettingsPage::Save(const config::Config& initial,

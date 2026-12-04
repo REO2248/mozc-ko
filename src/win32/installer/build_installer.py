@@ -70,14 +70,9 @@ def exec_command(args: list[str], cwd: str) -> None:
     raise ChildProcessError('\n'.join(msgs))
 
 
-def run_wix4(args) -> None:
-  """Run 'dotnet tool run wix build ...'.
-
-  Args:
-    args: args
-  """
-  arch = args.arch
-
+def find_redist_dir(args) -> pathlib.Path:
+  if args.crt_redist_dir:
+    return pathlib.Path(args.crt_redist_dir).resolve()
   vcvarsall_hint = None
   if args.vs_install_dir:
     vcvarsall_hint = str(
@@ -101,7 +96,12 @@ def run_wix4(args) -> None:
   crt_subdir = (
       'Microsoft.VC145.CRT' if vc_tools_minor >= 50 else 'Microsoft.VC143.CRT'
   )
-  redist_64bit = redist_root.joinpath(arch).joinpath(crt_subdir)
+  return redist_root / args.arch / crt_subdir
+
+
+def run_wix4(args) -> None:
+  """Build the MSI with WiX on Windows or with Windows dotnet under Wine."""
+  redist_64bit = find_redist_dir(args)
   version_file = pathlib.Path(args.version_file).resolve()
   version = mozc_version.MozcVersion(version_file)
   credit_file = pathlib.Path(args.credit_file).resolve()
@@ -140,7 +140,7 @@ def run_wix4(args) -> None:
       f'{wix_path}',
       'build',
       '-nologo',
-      '-arch', arch,
+      '-arch', args.arch,
       '-define', f'MozcVersion={version.GetVersionString()}',
       '-define', f'UpgradeCode={upgrade_code}',
       '-define', f'OmahaGuid={omaha_guid}',
@@ -165,11 +165,23 @@ def run_wix4(args) -> None:
       '-src', args.wxs_path,
   ]
   if branding == 'Mozc':
+    # Korean prediction loads kPredictionModel directly from the TIP image.
+    # Validate the full payload in each DLL WiX is about to package.
+    prediction_bundle = pathlib.Path(args.prediction_bundle).read_bytes()
+    tips = [mozc_tip32, mozc_tip64]
+    if (args.enable_win_universal_installer and args.mozc_tip64arm
+        and args.mozc_tip64x):
+      tips.extend([pathlib.Path(args.mozc_tip64arm),
+                   pathlib.Path(args.mozc_tip64x)])
+    for tip in tips:
+      if not prediction_bundle or prediction_bundle not in tip.read_bytes():
+        raise ValueError(f'{tip} is missing the Korean prediction bundle')
     commands += [
         '-define', f'HanjaDataPath={pathlib.Path(args.hanja_data).resolve()}',
         '-define', f'SymbolDataPath={pathlib.Path(args.symbol_data).resolve()}',
         '-define', f'HanjaNoticePath={pathlib.Path(args.hanja_notice).resolve()}',
         '-define', f'ContextNoticePath={pathlib.Path(args.context_notice).resolve()}',
+        '-define', f'UnicodeNoticePath={pathlib.Path(args.unicode_notice).resolve()}',
     ]
   if args.mozc_tip64arm and args.mozc_tip64x:
     mozc_tip64arm = pathlib.Path(args.mozc_tip64arm).resolve()
@@ -180,6 +192,21 @@ def run_wix4(args) -> None:
     ]
     if args.enable_win_universal_installer:
       commands += ['-define', 'MozcUniversalInstaller=Yes']
+  if args.wine_dotnet:
+    # Wine's default Z: drive maps the Linux filesystem.
+    def windows_path(path) -> str:
+      return 'Z:' + pathlib.Path(path).resolve().as_posix()
+
+    for index, argument in enumerate(commands[:-1]):
+      if argument in ('-out', '-src'):
+        commands[index + 1] = windows_path(commands[index + 1])
+      elif argument == '-define':
+        key, value = commands[index + 1].split('=', 1)
+        if value.startswith('/'):
+          commands[index + 1] = f'{key}={windows_path(value)}'
+    commands = [
+        'wine', args.wine_dotnet, windows_path(wix_path), *commands[1:]
+    ]
   exec_command(commands, cwd=os.getcwd())
 
 
@@ -203,9 +230,13 @@ def main():
   parser.add_argument('--symbol_data', type=str)
   parser.add_argument('--hanja_notice', type=str)
   parser.add_argument('--context_notice', type=str)
+  parser.add_argument('--unicode_notice', type=str)
+  parser.add_argument('--prediction_bundle', type=str)
   parser.add_argument('--qt_core_dll', type=str)
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)
+  parser.add_argument('--wine_dotnet', type=str)
+  parser.add_argument('--crt_redist_dir', type=str)
   parser.add_argument('--branding', type=str)
   parser.add_argument(
       '--debug_build', dest='debug_build', default=False, action='store_true'

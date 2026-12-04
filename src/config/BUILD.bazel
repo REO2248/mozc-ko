@@ -41,6 +41,7 @@ mozc_cc_library(
     hdrs = ["korean_config.h"],
     visibility = [
         "//gui/config_dialog:__pkg__",
+        "//unix/fcitx5:__pkg__",
         "//win32/tip:__pkg__",
     ],
     deps = [

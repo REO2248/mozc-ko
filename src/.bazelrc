@@ -40,6 +40,19 @@ build:windows_env --host_platform=//:host-windows-clang-cl
 build:windows_env --repo_env=BAZEL_WIN32_WINNT=/D_WIN32_WINNT=0x0A00
 build:windows_env --action_env=BAZEL_VC
 
+# Cross-compile the Windows target while executing build tools on Linux.
+common:xwin --noenable_platform_specific_config --define TARGET=xwin
+common:xwin --enable_runfiles
+common:xwin --repo_env=MOZC_XWIN_ROOT --repo_env=MOZC_XWIN_LLVM
+build:xwin --platforms=//:windows-x86_64 --extra_toolchains=@mozc_xwin//:all
+build:xwin --build_tag_filters=-nowin --features=-windows_export_all_symbols
+build:xwin --action_env=MOZC_XWIN_FINGERPRINT
+build:xwin --cxxopt=/std:c++20 --cxxopt=/Zc:__cplusplus --copt=/J --copt=/utf-8 --copt=-fms-compatibility-version=19.44
+build:xwin --host_cxxopt=-std=c++20 --host_copt=-funsigned-char
+build:xwin --per_file_copt="external/.*@/w"
+build:xwin --per_file_copt="external/protobuf[+]/upb/wire/encode.c@/D__SEH__=1"
+test:xwin --test_tag_filters=-nowin
+
 ## Compiler options
 common:linux_env   --config=compiler_gcc_like
 common:android_env --config=compiler_gcc_like

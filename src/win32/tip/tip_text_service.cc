@@ -972,17 +972,17 @@ class TipTextServiceImpl
       return E_INVALIDARG;
     }
     *unknown = nullptr;
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    return E_NOINTERFACE;
-#endif
     if (::IsEqualGUID(IID_ITfFnReconversion, iid)) {
       *unknown = MakeComPtr<TipReconvertFunction>(this).detach();
-    } else if (::IsEqualGUID(TipPreferredTouchKeyboard::GetIID(), iid)) {
-      *unknown = TipPreferredTouchKeyboard::New().detach();
-    } else {
-      return E_NOINTERFACE;
+      return *unknown ? S_OK : E_OUTOFMEMORY;
     }
-    return *unknown ? S_OK : E_OUTOFMEMORY;
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+    if (::IsEqualGUID(TipPreferredTouchKeyboard::GetIID(), iid)) {
+      *unknown = TipPreferredTouchKeyboard::New().detach();
+      return *unknown ? S_OK : E_OUTOFMEMORY;
+    }
+#endif
+    return E_NOINTERFACE;
   }
 
   // ITfCompartmentEventSink
@@ -1634,8 +1634,7 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
-      GetKoreanHanjaTables();
-      KoreanSession::PrepareHanjaModels();
+      // Explicit Hanja conversion initializes its tables and models on demand.
       KoreanSession::PrepareLayouts();
       // Initialize the system's grapheme data before the first TSF key.
       HasGraphemeBoundaries({}, L"가", {});
@@ -1958,6 +1957,9 @@ wil::com_ptr_nothrow<TipTextService> TipTextServiceFactory::Create() {
 bool TipTextServiceFactory::OnDllProcessAttach(HINSTANCE module_handle,
                                                bool static_loading) {
   g_module = module_handle;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  SystemUtil::SetWindowsTipModule(module_handle);
+#endif
   g_tls_index = ::TlsAlloc();
   if (!TipTextServiceImpl::OnDllProcessAttach(module_handle)) {
     return false;

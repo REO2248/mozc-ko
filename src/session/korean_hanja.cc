@@ -109,7 +109,7 @@ std::string CandidateAnnotation(const hanja::Dictionary& dictionary,
   return annotation;
 }
 
-void PromotePreferred(const hanja::History& history, std::string_view reading,
+bool PromotePreferred(const hanja::History& history, std::string_view reading,
                       std::vector<Candidate>& rows) {
   const auto preferred = history.Preferred(reading);
   const auto start =
@@ -120,9 +120,15 @@ void PromotePreferred(const hanja::History& history, std::string_view reading,
   if (it != rows.end()) {
     std::rotate(start, it, it + 1);
   }
+  return it != rows.end();
 }
 
 }  // namespace
+
+const ko_morph::Segmenter* GetHanjaSegmenter() {
+  const auto& segmenter = HanjaSegmenter();
+  return segmenter ? &*segmenter : nullptr;
+}
 
 const std::vector<KoreanSession::Candidate>* KoreanSession::candidates() const {
   return conversion_    ? conversion_->rows.get()
@@ -169,6 +175,16 @@ void KoreanSession::MarkHanjaPresented() {
   } else if (suggestions_) {
     suggestions_->presented = true;
   }
+}
+
+KoreanSession::HanjaSpan KoreanSession::HanjaCandidateSpan() const {
+  const auto& conversion = *conversion_;
+  if (conversion.per_character) {
+    const size_t index = conversion.offset / kSyllableBytes;
+    return {conversion.original_offsets[index],
+            conversion.original_offsets[index + 1]};
+  }
+  return HanjaNounSpan().value_or(HanjaSpan{0, conversion.original.size()});
 }
 
 bool KoreanSession::DiscardStaleHanja() {
@@ -295,10 +311,9 @@ void KoreanSession::PrepareHanjaModels() {
 
 void KoreanSession::RankHanja(std::string_view reading,
                               std::vector<Candidate>& rows) const {
-  if (conversion_->history) {
-    PromotePreferred(*conversion_->history, reading, rows);
-  }
-  RankHanjaByContext(reading, conversion_->context_words, rows);
+  const bool preferred = conversion_->history &&
+                         PromotePreferred(*conversion_->history, reading, rows);
+  RankHanjaByContext(reading, conversion_->context_words, preferred, rows);
 }
 
 bool KoreanSession::ShowHanjaWord() {
@@ -354,6 +369,21 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
     conversion.context_words =
         HanjaContextWords(request.left_context, request.right_context);
     FindHanjaSpans();
+    // Prefer the whole compound when the analysis reaches its end. An exact
+    // user entry can also override the boundary before a particle or ending.
+    const HanjaSpan whole{0, conversion.normalized.size()};
+    auto& spans = conversion.spans;
+    if (!spans.empty() && spans.front() != whole &&
+        (spans.back().end == whole.end ||
+         (user_dictionary_ && !user_dictionary_
+                                   ->Lookup(KoreanUserDictionary::Match::kExact,
+                                            conversion.normalized, 1)
+                                   .empty()))) {
+      std::erase(spans, whole);
+      spans.insert(spans.begin(), whole);
+      if (ShowHanjaWord()) return true;
+      spans.erase(spans.begin());
+    }
     if (ShowHanjaWord()) return true;
     if (conversion.normalized.size() > kSyllableBytes) {
       conversion.per_character = true;
@@ -452,15 +482,21 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
       return ui();
     }
     const bool has_proper_span =
-        !conversion_->spans.empty() &&
-        conversion_->spans.front().end - conversion_->spans.front().begin <
-            conversion_->normalized.size();
+        std::ranges::any_of(conversion_->spans, [&](HanjaSpan span) {
+          return span.end - span.begin < conversion_->normalized.size();
+        });
     if (!conversion_->per_character &&
         conversion_->normalized.size() > kSyllableBytes) {
       if (has_proper_span &&
           conversion_->span_index < conversion_->spans.size()) {
         ++conversion_->span_index;
-        if (ShowHanjaWord()) return ui();
+        const auto& spans = conversion_->spans;
+        const HanjaSpan whole{0, conversion_->normalized.size()};
+        if ((conversion_->span_index < spans.size() ||
+             spans.front() != whole) &&
+            ShowHanjaWord()) {
+          return ui();
+        }
       }
       conversion_->per_character = true;
       if (!AdvanceHanja()) {

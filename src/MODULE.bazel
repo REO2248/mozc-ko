@@ -235,7 +235,7 @@ pkg_config_repository(
 pkg_config_repository(
     name = "fcitx5_core",
     exec_os = ["linux"],
-    packages = ["Fcitx5Module"],
+    packages = ["Fcitx5Core", "Fcitx5Module"],
 )
 
 # Unicode grapheme boundaries for the Fcitx5 document adapter.
@@ -282,6 +282,10 @@ windows_sdk_repository = use_repo_rule(
 windows_sdk_repository(
     name = "windows_sdk",
 )
+
+xwin_repository = use_repo_rule("//bazel/xwin:repository.bzl", "xwin_repository")
+
+xwin_repository(name = "mozc_xwin")
 
 # dotnet tool repository (to load "wix")
 dotnet_tool_repository = use_repo_rule(

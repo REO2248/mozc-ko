@@ -67,10 +67,15 @@ exports_files(glob([
         ("keymap_sebeolsik_390", "kKeymapSebeolsik390"),
         ("keymap_sebeolsik_final", "kKeymapSebeolsikFinal"),
         ("keymap_sebeolsik_old", "kKeymapSebeolsikOld"),
+        ("keymap_shin_sebeolsik_p2", "kKeymapShinSebeolsikP2"),
+        ("keymap_shin_sebeolsik_2012", "kKeymapShinSebeolsik2012"),
+        ("keymap_sebeolsik_2014", "kKeymapSebeolsik2014"),
         ("automaton_dubeolsik", "kAutomatonDubeolsik"),
         ("automaton_dubeolsik_old", "kAutomatonDubeolsikOld"),
         ("automaton_sebeolsik", "kAutomatonSebeolsik"),
         ("automaton_sebeolsik_old", "kAutomatonSebeolsikOld"),
+        ("automaton_shin_sebeolsik", "kAutomatonShinSebeolsik"),
+        ("automaton_sebeolsik_2014", "kAutomatonSebeolsik2014"),
     ]
 ]
 
@@ -130,11 +135,16 @@ mozc_cc_library(
         ":gen_automaton_dubeolsik_old",
         ":gen_automaton_sebeolsik",
         ":gen_automaton_sebeolsik_old",
+        ":gen_automaton_shin_sebeolsik",
+        ":gen_automaton_sebeolsik_2014",
         ":gen_keymap_dubeolsik",
         ":gen_keymap_dubeolsik_old",
         ":gen_keymap_sebeolsik_390",
         ":gen_keymap_sebeolsik_final",
         ":gen_keymap_sebeolsik_old",
+        ":gen_keymap_shin_sebeolsik_p2",
+        ":gen_keymap_shin_sebeolsik_2012",
+        ":gen_keymap_sebeolsik_2014",
     ],
     hdrs = ["layout.h"],
     deps = [
@@ -221,6 +231,7 @@ mozc_cc_test(
     size = "small",
     srcs = ["layout_test.cc"],
     deps = [
+        ":jamo",
         ":keycode",
         ":layout",
         "//testing:gunit_main",
@@ -260,7 +271,6 @@ mozc_cc_test(
         ":layout",
         ":test_case_runner",
         "//testing:gunit_main",
-        "@com_google_absl//absl/random",
         "@com_google_absl//absl/strings",
     ],
 )

@@ -1,9 +1,8 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <unistd.h>
-
 #include <bitset>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -11,19 +10,26 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "absl/cleanup/cleanup.h"
-#include "fcitx-config/configuration.h"
+#include "base/system_util.h"
 #include "fcitx-config/iniparser.h"
-#include "fcitx-config/option.h"
 #include "fcitx-module/notifications/notifications_public.h"
 #include "fcitx-utils/capabilityflags.h"
 #include "fcitx-utils/dbus/objectvtable.h"
+#include "fcitx-utils/event.h"
+#include "fcitx-utils/eventdispatcher.h"
 #include "fcitx-utils/fs.h"
 #include "fcitx-utils/log.h"
 #include "fcitx-utils/standardpath.h"
+#include "fcitx-utils/stringutils.h"
 #include "fcitx-utils/unixfd.h"
 #include "fcitx/addonfactory.h"
 #include "fcitx/addoninstance.h"
@@ -39,87 +45,191 @@
 #include "fcitx/surroundingtext.h"
 #include "fcitx/text.h"
 #include "fcitx/userinterfacemanager.h"
+#include "google/protobuf/text_format.h"
 #include "hangul/user_layouts.h"
+#include "protocol/config.pb.h"
 #include "unix/fcitx5/document.h"
 #include "unix/fcitx5/key_event.h"
 #include "unix/fcitx5/korean_ipc.h"
 #include "unix/fcitx5/korean_ipc.pb.h"
+#include "unix/fcitx5/settings.h"
 
 namespace mozc::fcitx5ko {
+
+namespace {
+constexpr char kSaveError[] =
+    "Could not save Mozc Korean settings. Check permissions for "
+    "fcitx5/conf/mozc-ko.conf in your configuration directory.";
+}  // namespace
+
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
+constexpr uint64_t kHealthProbeIntervalUs = 25'000;
 
-constexpr char kConfigPath[] = "conf/mozc-ko.conf";
-constexpr char kUseSettingsFile[] = "@settings";
-constexpr char kSaveError[] =
-    "Could not save the Hangul layout selection. Check permissions for "
-    "fcitx5/conf/mozc-ko.conf in your configuration directory.";
-
-struct LayoutChoices : fcitx::EnumAnnotation {
-  std::string selected;
-  bool save_failed = false;
-
-  void dumpDescription(fcitx::RawConfig& config) const {
-    fcitx::EnumAnnotation::dumpDescription(config);
-    const auto catalog =
-        hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
-    config.setValueByPath("Enum/0", kUseSettingsFile);
-    config.setValueByPath("EnumI18n/0", "Use settings file");
-    int index = 1;
-    bool available = selected == kUseSettingsFile;
-    for (const auto& layout : catalog.layouts) {
-      const std::string row = std::to_string(index++);
-      config.setValueByPath("Enum/" + row, layout->id);
-      config.setValueByPath("EnumI18n/" + row,
-                            layout->name + " (" + layout->id + ")");
-      available |= selected == layout->id;
+// An empty result means a file could not be opened or was not a regular file.
+// A successful result with no descriptor means that the path did not exist.
+std::optional<fcitx::StandardPathFile> OpenSettingsFile(
+    const std::string& path) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+  if (fd < 0) {
+    struct stat info;
+    if (errno == ENOENT && lstat(path.c_str(), &info) != 0 && errno == ENOENT) {
+      return fcitx::StandardPathFile{};
     }
-    if (!available) {
-      const std::string row = std::to_string(index);
-      config.setValueByPath("Enum/" + row, selected);
-      config.setValueByPath("EnumI18n/" + row, "Unavailable: " + selected);
-    }
-    if (save_failed || !catalog.errors.empty()) {
-      std::string diagnostics = save_failed ? kSaveError : "";
-      for (const std::string& error : catalog.errors) {
-        if (!diagnostics.empty()) diagnostics += '\n';
-        diagnostics += error;
-      }
-      config.setValueByPath("Tooltip", diagnostics);
-    }
+    return std::nullopt;
   }
-};
+  fcitx::StandardPathFile file(fd, path);
+  struct stat info;
+  if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+    return std::nullopt;
+  }
+  return file;
+}
 
-FCITX_CONFIGURATION(
-    AddonConfig,
-    fcitx::OptionWithAnnotation<std::string, LayoutChoices> layout{
-        this, "Layout", "Custom Hangul layout", kUseSettingsFile};);
+std::optional<std::string> ReadSettingsText(FILE* input) {
+  constexpr size_t kMaxSettingsBytes = 65536;
+  std::string text(kMaxSettingsBytes + 1, '\0');
+  text.resize(std::fread(text.data(), 1, text.size(), input));
+  if (std::ferror(input) || text.size() > kMaxSettingsBytes ||
+      text.find('\0') != std::string::npos) {
+    return std::nullopt;
+  }
+  return text;
+}
 
-bool SaveConfig(const AddonConfig& config) {
+// A layout-only INI from the custom layout addon overlays the legacy textproto.
+bool ParseSettingsIni(std::string_view text, Settings& settings,
+                      std::optional<std::string>& legacy_layout) {
+  // SaveSettings writes flat options. Fcitx's general-purpose INI reader
+  // silently skips malformed lines, which could turn missing values into
+  // defaults that enable history.
   fcitx::RawConfig raw;
-  config.save(raw);
-  auto file = fcitx::StandardPath::global().openUserTemp(
-      fcitx::StandardPath::Type::PkgConfig, kConfigPath);
-  if (!file.isValid()) return false;
+  while (!text.empty()) {
+    const size_t newline = text.find('\n');
+    const auto line = fcitx::stringutils::trimView(text.substr(0, newline));
+    text.remove_prefix(newline == text.npos ? text.size() : newline + 1);
+    if (line.empty() || line.starts_with('#')) {
+      continue;
+    }
+    const size_t separator = line.find('=');
+    if (separator == line.npos) {
+      return false;
+    }
+    const std::string name(fcitx::stringutils::trimView(line.substr(0, separator)));
+    const auto value = fcitx::stringutils::unescapeForValue(
+        fcitx::stringutils::trimView(line.substr(separator + 1)));
+    if (!value || name.empty() || name.starts_with('[') ||
+        name.find('/') != name.npos || raw.get(name)) {
+      return false;
+    }
+    raw.setValueByPath(name, *value);
+  }
 
-  // Fcitx 5.1.12's safeSaveAsIni cannot report a failed final rename. Take
-  // the descriptor so that error paths close it exactly once.
-  const int raw_fd = file.release();
-  bool saved = false;
-  const absl::Cleanup remove_temp = [&] {
-    if (!saved) unlink(file.tempPath().c_str());
-  };
-  fcitx::UnixFD fd(raw_fd);
+  if (const auto layout = raw.get("Layout"); layout && raw.subItemsSize() == 1) {
+    if (layout->value() == kUseSettingsFile ||
+        hangul::IsValidUserLayoutId(layout->value())) {
+      legacy_layout = layout->value();
+      return true;
+    }
+    return false;
+  }
+  if (!raw.get("CustomLayout")) {
+    raw.setValueByPath("CustomLayout", kUseSettingsFile);
+  }
+
+  // Validate the entire snapshot, including values the configuration loader
+  // would silently replace with defaults. Accept old history policy labels.
+  const auto history = raw.get("HistoryPolicy");
+  HistoryPolicy policy;
+  if (!history || !HistoryPolicyMarshaller::Parse(policy, *history)) {
+    return false;
+  }
+  fcitx::DefaultMarshaller<HistoryPolicy>{}.marshall(*history, policy);
+  settings.load(raw);
+  fcitx::RawConfig canonical;
+  settings.save(canonical);
+  return canonical == raw;
+}
+
+std::optional<Settings> ReadLegacySettings() {
+  Settings settings;
+  const std::string path =
+      SystemUtil::GetUserProfileDirectory() + "/korean-fcitx5.textproto";
+  auto file = OpenSettingsFile(path);
+  if (!file) return std::nullopt;
+  if (!file->isValid()) return settings;
+  auto input = fcitx::fs::openFD(*file, "rb");
+  if (!input) return std::nullopt;
+  const auto text = ReadSettingsText(input.get());
+  config::KoreanConfig korean;
+  if (!text || !google::protobuf::TextFormat::ParseFromString(*text, &korean)) {
+    return std::nullopt;
+  }
+  if (!hangul::IsValidUserLayoutId(korean.custom_layout_id())) {
+    korean.clear_custom_layout_id();
+  }
+  settings.Import(korean);
+  return settings;
+}
+
+std::optional<Settings> ReadSettings() {
+  Settings settings;
+  std::optional<fcitx::StandardPathFile> file(std::in_place);
+  fcitx::StandardPath::global().scanDirectories(
+      fcitx::StandardPath::Type::PkgConfig,
+      [&](const std::string& dir, bool) {
+        file = OpenSettingsFile(dir + "/" + kSettingsPath);
+        return file && !file->isValid();
+      });
+  if (!file) {
+    return std::nullopt;
+  }
+  if (!file->isValid()) return ReadLegacySettings();
+  auto input = fcitx::fs::openFD(*file, "rb");
+  if (!input) return std::nullopt;
+  const auto text = ReadSettingsText(input.get());
+  std::optional<std::string> legacy_layout;
+  if (!text || !ParseSettingsIni(*text, settings, legacy_layout)) {
+    return std::nullopt;
+  }
+  if (!legacy_layout) {
+    if (!hangul::IsValidUserLayoutId(*settings.custom_layout)) {
+      settings.custom_layout.setValue(kUseSettingsFile);
+    }
+    return settings;
+  }
+  auto legacy = ReadLegacySettings();
+  if (legacy && *legacy_layout != kUseSettingsFile) {
+    legacy->custom_layout.setValue(*legacy_layout);
+  }
+  return legacy;
+}
+
+bool SaveSettings(const Settings& settings) {
+  fcitx::RawConfig raw;
+  settings.save(raw);
+  auto file = fcitx::StandardPath::global().openUserTemp(
+      fcitx::StandardPath::Type::PkgConfig, kSettingsPath);
+  if (!file.isValid()) {
+    return false;
+  }
+  // Fcitx5 5.1.12's safeSaveAsIni cannot report a failed final rename.
+  absl::Cleanup remove_temp = [&file] { file.removeTemp(); };
+  fcitx::UnixFD fd(file.fd());
   auto output = fcitx::fs::openFD(fd, "wb");
   if (!output || !fcitx::writeAsIni(raw, output.get()) ||
-      std::fflush(output.get()) != 0 || fsync(raw_fd) != 0 ||
+      std::fflush(output.get()) != 0 || fsync(file.fd()) != 0 ||
       std::fclose(output.release()) != 0 ||
       std::rename(file.tempPath().c_str(), file.path().c_str()) != 0) {
     return false;
   }
-  saved = true;
+  close(file.release());
   return true;
+}
+
+[[noreturn]] void ReportConfigError(const char* message) {
+  throw fcitx::dbus::MethodCallError("org.freedesktop.DBus.Error.Failed", message);
 }
 
 class PresentedCandidateList final : public fcitx::CommonCandidateList {
@@ -170,9 +280,11 @@ struct PendingLearning {
 
 struct State : fcitx::InputContextProperty {
   uint64_t id = 0;
+  uint64_t composition_exit_count = 0;
   bool active = true;
   bool offer_invalidated = false;
   std::string preedit;
+  std::string commit_preedit;
   std::optional<Offer> offer;
   std::optional<PendingLearning> learning;
 };
@@ -201,8 +313,27 @@ class Candidate final : public fcitx::CandidateWord {
 class Addon final : public fcitx::InputMethodEngineV2 {
  public:
   explicit Addon(fcitx::Instance& instance)
-      : instance_(instance), endpoint_(Endpoint::ForProfile()) {
-    reloadConfig();
+      : instance_(instance),
+        endpoint_(Endpoint::ForProfile()) {
+    if (const auto settings = ReadSettings()) {
+      settings_ = *settings;
+    } else {
+      settings_.incognito.setValue(true);
+      settings_.hanja_learning.setValue(false);
+      settings_.history_policy.setValue(HistoryPolicy::Disabled);
+      Notify("Could not read Mozc Korean settings. Started in incognito mode.",
+             /*error=*/true);
+    }
+    proto_settings_ = settings_.ToProto();
+
+    history_dispatcher_.attach(&instance_.eventLoop());
+    health_retry_ = instance_.eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
+        [this](fcitx::EventSourceTime*, uint64_t) {
+          ProbeServer();
+          return true;
+        });
+    health_retry_->setEnabled(false);
     instance_.inputContextManager().registerProperty("mozc-ko", &factory_);
     capability_watch_ = instance_.watchEvent(
         fcitx::EventType::InputContextCapabilityAboutToChange,
@@ -233,40 +364,86 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
   const fcitx::Configuration* getConfig() const override {
-    auto& annotation = config_.layout.annotation();
-    annotation.selected = hangul::IsValidUserLayoutId(*config_.layout)
-                              ? *config_.layout
-                              : kUseSettingsFile;
-    annotation.save_failed = save_failed_;
-    return &config_;
+    auto& choices = settings_.custom_layout.annotation();
+    const auto catalog =
+        hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
+    choices.layouts.clear();
+    for (const auto& layout : catalog.layouts) {
+      choices.layouts.emplace_back(layout->id, layout->name + " (" + layout->id + ")");
+    }
+    choices.diagnostics = save_failed_ ? kSaveError : "";
+    for (const auto& error : catalog.errors) {
+      if (!choices.diagnostics.empty()) choices.diagnostics += '\n';
+      choices.diagnostics += error;
+    }
+    choices.selected = hangul::IsValidUserLayoutId(*settings_.custom_layout)
+                           ? *settings_.custom_layout
+                           : kUseSettingsFile;
+    return &settings_;
   }
 
-  void setConfig(const fcitx::RawConfig& config) override {
-    AddonConfig edited = config_;
-    edited.load(config, true);
-    save_failed_ = !SaveConfig(edited);
-    if (!save_failed_) {
-      config_ = edited;
+  void setConfig(const fcitx::RawConfig& raw) override {
+    Settings next = settings_;
+    next.load(raw, /*partial=*/true);
+    if (!hangul::IsValidUserLayoutId(*next.custom_layout)) {
+      next.custom_layout.setValue(kUseSettingsFile);
+    }
+    save_failed_ = !SaveSettings(next);
+    if (save_failed_) {
+      Notify(kSaveError, /*error=*/true);
+      ReportConfigError(kSaveError);
+    }
+    ApplySettings(next);
+  }
+
+  void reloadConfig() override {
+    if (const auto settings = ReadSettings()) {
+      ApplySettings(*settings);
+    } else {
+      Notify("Could not reload Mozc Korean settings. Kept the current settings.",
+             /*error=*/true);
+    }
+  }
+
+  const fcitx::Configuration* getSubConfig(
+      const std::string& path) const override {
+    return path == kClearHistoryPath ? &clear_history_settings_ : nullptr;
+  }
+
+  void setSubConfig(const std::string& path,
+                    const fcitx::RawConfig& raw) override {
+    if (path != kClearHistoryPath) {
       return;
     }
-    FCITX_WARN() << kSaveError;
-    if (auto* notifications =
-            instance_.addonManager().addon("notifications", true)) {
-      notifications->call<fcitx::INotifications::sendNotification>(
-          "Mozc Korean", 0, "dialog-error", "Mozc Korean", kSaveError,
-          std::vector<std::string>{}, -1, fcitx::NotificationActionCallback{},
-          fcitx::NotificationClosedCallback{});
+    ClearHistorySettings clear;
+    clear.load(raw);
+    if (!*clear.confirmed || history_worker_.joinable()) {
+      return;
     }
-    throw fcitx::dbus::MethodCallError("org.freedesktop.DBus.Error.Failed",
-                                       kSaveError);
+    InvalidateOffers(/*finish_composition=*/false);
+    history_worker_ = std::jthread([this] {
+      Request request;
+      request.set_operation(Request::CLEAR_HISTORY);
+      Response response;
+      const bool cleared = endpoint_ &&
+                           endpoint_->Exchange(request, &response) &&
+                           response.history_cleared();
+      history_dispatcher_.schedule([this, cleared] {
+        history_worker_.join();
+        InvalidateOffers(/*finish_composition=*/false);
+        Notify(cleared ? "Korean history was cleared."
+                       : "Could not confirm that Korean history was cleared.",
+               /*error=*/!cleared);
+      });
+    });
   }
-
-  void reloadConfig() override { fcitx::readAsIni(config_, kConfigPath); }
 
   void keyEvent(const fcitx::InputMethodEntry&,
                 fcitx::KeyEvent& event) override {
     Key key;
-    if (!endpoint_ || !TranslateKey(event, key)) {
+    if (!endpoint_ || !TranslateKey(event, key) ||
+        (key.kind() == Key::RIGHT_ALT && !*settings_.right_alt_toggles) ||
+        (key.kind() == Key::RIGHT_CTRL && !*settings_.right_ctrl_converts)) {
       return;
     }
     const auto sym = event.rawKey().sym();
@@ -294,6 +471,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     auto& ic = *event.inputContext();
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
+    const bool focus_out = event.type() == fcitx::EventType::InputContextFocusOut;
     // Fcitx can deactivate the old IM before the capability watcher runs.
     // The old flags in that callback do not describe the new field.
     const bool switching =
@@ -304,13 +482,20 @@ class Addon final : public fcitx::InputMethodEngineV2 {
         ic.hasFocus();
     // Fcitx commits client preedit at focus-out. Panel-only preedit is ours.
     const bool owns_focus_out_commit =
-        event.type() == fcitx::EventType::InputContextFocusOut &&
-        !flags.test(Capability::Preedit);
-    if ((switching || owns_focus_out_commit) && !DirectInput(ic) &&
+        focus_out && !flags.test(Capability::Preedit);
+    const bool commit_on_exit = (focus_out || switching) && !DirectInput(ic);
+    if (commit_on_exit) {
+      ++state.composition_exit_count;
+    }
+    std::string commit;
+    if (commit_on_exit && (switching || owns_focus_out_commit) &&
         !state.preedit.empty()) {
-      ic.commitString(state.preedit);
+      commit = std::exchange(state.preedit, {});
     }
     reset(entry, event);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   std::string subModeLabelImpl(const fcitx::InputMethodEntry&,
@@ -334,6 +519,49 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
  private:
+  void Notify(const char* message, bool error) {
+    if (error) {
+      FCITX_WARN() << message;
+    }
+    if (auto* notifications =
+            instance_.addonManager().addon("notifications", true)) {
+      notifications->call<fcitx::INotifications::sendNotification>(
+          "Mozc Korean", 0, error ? "dialog-error" : "input-keyboard",
+          "Mozc Korean", message, std::vector<std::string>{}, -1,
+          fcitx::NotificationActionCallback{},
+          fcitx::NotificationClosedCallback{});
+    }
+  }
+
+  void ApplySettings(const Settings& next) {
+    if (settings_ == next) {
+      return;
+    }
+    config::Config proto = next.ToProto();
+    const auto& before = proto_settings_.korean_config();
+    const auto& after = proto.korean_config();
+    InvalidateOffers(before.layout() != after.layout() ||
+                     before.engine_options().SerializeAsString() !=
+                         after.engine_options().SerializeAsString());
+    settings_ = next;
+    proto_settings_ = std::move(proto);
+  }
+
+  void InvalidateOffers(bool finish_composition) {
+    instance_.inputContextManager().foreach([&](fcitx::InputContext* ic) {
+      auto& state = GetState(*ic);
+      state.learning.reset();
+      DropOffer(*ic, state, false);
+      // Configuration changes remove the offer explicitly. The next key,
+      // including Enter, acts on the composition without a candidate revision.
+      state.offer_invalidated = false;
+      if (finish_composition && !state.preedit.empty()) {
+        FinishComposition(*ic, state);
+      }
+      return true;
+    });
+  }
+
   State& GetState(fcitx::InputContext& ic) {
     return *ic.propertyFor(&factory_);
   }
@@ -356,27 +584,32 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   }
 
   void Close(fcitx::InputContext& ic, State& state) {
-    if (endpoint_ && state.id) {
-      Request request;
-      request.set_operation(Request::CLOSE);
-      request.set_session_id(state.id);
-      endpoint_->Exchange(request, nullptr);
-    }
-    state.id = 0;
+    const uint64_t id = std::exchange(state.id, 0);
     state.offer.reset();
     state.offer_invalidated = false;
     state.learning.reset();
     state.preedit.clear();
+    state.commit_preedit.clear();
     ic.inputPanel().reset();
     ic.updatePreedit();
     UpdatePanel(ic);
+    if (endpoint_ && id) {
+      Request request;
+      request.set_operation(Request::CLOSE);
+      request.set_session_id(id);
+      endpoint_->Exchange(request, nullptr);
+    }
   }
 
   void FinishComposition(fcitx::InputContext& ic, State& state) {
-    if (ic.hasFocus() && !DirectInput(ic) && !state.preedit.empty()) {
-      ic.commitString(std::exchange(state.preedit, {}));
+    std::string commit;
+    if (ic.hasFocus() && !DirectInput(ic) && !state.commit_preedit.empty()) {
+      commit = std::exchange(state.commit_preedit, {});
     }
     Close(ic, state);
+    if (!commit.empty()) {
+      ic.commitString(commit);
+    }
   }
 
   bool Visible(fcitx::InputContext& ic, const Offer& offer,
@@ -427,12 +660,45 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
   }
 
+  bool PollServerHealth() {
+    if (!server_healthy_ && health_probe_.isValid()) {
+      // Connecting to the listen queue does not establish server health.
+      if (const auto ready = Endpoint::PollHealthProbe(health_probe_.fd())) {
+        server_healthy_ = *ready;
+        health_probe_.reset();
+        if (server_healthy_) {
+          health_retry_->setEnabled(false);
+        }
+      }
+    }
+    return server_healthy_;
+  }
+
+  void ProbeServer() {
+    if (PollServerHealth()) {
+      return;
+    }
+    // Keep at most one PING outstanding and retry even when no keys arrive.
+    if (!health_probe_.isValid()) {
+      health_probe_.give(endpoint_->StartHealthProbe());
+    }
+    health_retry_->setNextInterval(kHealthProbeIntervalUs);
+    health_retry_->setOneShot();
+  }
+
   bool Send(fcitx::InputContext& ic, Key key, char digit = 0) {
     auto& state = GetState(ic);
     const auto flags = ic.capabilityFlags();
     if (DirectInput(ic)) {
       if (state.id || !state.preedit.empty() || state.offer) {
         Close(ic, state);
+      }
+      return false;
+    }
+    if (!PollServerHealth()) {
+      if (state.id || !state.preedit.empty() || !state.commit_preedit.empty() ||
+          state.offer) {
+        FinishComposition(ic, state);
       }
       return false;
     }
@@ -502,21 +768,15 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     request.set_operation(Request::KEY);
     request.set_session_id(state.id);
     request.set_active(state.active);
-    if (!state.id && *config_.layout != kUseSettingsFile) {
-      request.set_custom_layout_id(
-          hangul::IsValidUserLayoutId(*config_.layout) ? *config_.layout : "");
-    }
+    *request.mutable_settings() = proto_settings_;
     *request.mutable_key() = std::move(key);
     Response response;
     if (!endpoint_->Exchange(request, &response)) {
-      // The server might have changed its state after the deadline. Commit
-      // only the preedit we already own before forwarding a focus/boundary key.
-      if (request.key().kind() == Key::SPACE ||
-          request.key().action() == Key::TAB) {
-        FinishComposition(ic, state);
-      } else {
-        Close(ic, state);
-      }
+      // The server might already have applied the key. Keep the last preedit
+      // confirmed by the frontend and pass the current key through once.
+      server_healthy_ = false;
+      ProbeServer();
+      FinishComposition(ic, state);
       return false;
     }
 
@@ -556,13 +816,48 @@ class Addon final : public fcitx::InputMethodEngineV2 {
     }
 
     DropOffer(ic, state, false);
-    state.id = response.session_id();
+    const uint64_t session_id = response.session_id();
+    const uint64_t composition_exit_count = state.composition_exit_count;
+    state.id = session_id;
     state.learning.reset();
+    const bool active_changed = state.active != response.active();
+    state.active = response.active();
+    if (context_edited) {
+      // A host callback can synchronously focus out. Withdraw the old
+      // preedit before editing, and publish the new one after the commit.
+      state.commit_preedit.clear();
+      UpdatePreedit(ic, state, {});
+    }
     if (deletion.size) {
       ic.deleteSurroundingText(deletion.offset, deletion.size);
     }
     if (!response.commit().empty()) {
       ic.commitString(response.commit());
+    }
+    const bool consumed = response.consumed();
+    if (state.id != session_id || !ic.hasFocus() || DirectInput(ic)) {
+      if (state.id == session_id) {
+        Close(ic, state);
+      }
+      // The old preedit was withdrawn before the host callback. A focus-out
+      // or explicit IM switch can only commit this remainder after the prefix.
+      if (state.composition_exit_count != composition_exit_count &&
+          !DirectInput(ic) &&
+          !response.commit_preedit().empty()) {
+        ic.commitString(response.commit_preedit());
+      }
+      return consumed;
+    }
+    state.commit_preedit = std::move(*response.mutable_commit_preedit());
+    UpdatePreedit(ic, state, response.preedit());
+    if (active_changed) {
+      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    }
+    if (state.id != session_id || !ic.hasFocus() || DirectInput(ic)) {
+      if (state.id == session_id) {
+        Close(ic, state);
+      }
+      return consumed;
     }
     if (response.acknowledge() && context_edited && document && expected &&
         *expected != *document) {
@@ -572,34 +867,33 @@ class Addon final : public fcitx::InputMethodEngineV2 {
                         : std::nullopt};
       ConfirmLearning(state, ReadDocument(ic));
     }
-
-    if (state.active != response.active()) {
-      state.active = response.active();
-      ic.updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
-    }
-    const bool consumed = response.consumed();
-    Present(ic, state, std::move(response), document, expected);
+    PresentCandidates(ic, state, std::move(response), document, expected);
     return consumed;
   }
 
-  void Present(fcitx::InputContext& ic, State& state, Response response,
-               const std::optional<Document>& before,
-               const std::optional<Document>& expected) {
-    const bool preedit_changed = state.preedit != response.preedit();
-    if (preedit_changed) {
-      state.preedit = response.preedit();
-      auto& panel = ic.inputPanel();
-      fcitx::Text text;
-      if (!state.preedit.empty()) {
-        text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
-        text.setCursor(static_cast<int>(state.preedit.size()));
-      }
-      const bool client = ic.capabilityFlags().test(Capability::Preedit);
-      panel.setClientPreedit(client ? text : fcitx::Text());
-      panel.setPreedit(client ? fcitx::Text() : text);
-      ic.updatePreedit();
-      UpdatePanel(ic);
+  void UpdatePreedit(fcitx::InputContext& ic, State& state,
+                     std::string_view next_preedit) {
+    if (state.preedit == next_preedit) {
+      return;
     }
+    state.preedit.assign(next_preedit);
+    auto& panel = ic.inputPanel();
+    fcitx::Text text;
+    if (!state.preedit.empty()) {
+      text = fcitx::Text(state.preedit, fcitx::TextFormatFlag::Underline);
+      text.setCursor(static_cast<int>(state.preedit.size()));
+    }
+    const bool client = ic.capabilityFlags().test(Capability::Preedit);
+    panel.setClientPreedit(client ? text : fcitx::Text());
+    panel.setPreedit(client ? fcitx::Text() : text);
+    ic.updatePreedit();
+    UpdatePanel(ic);
+  }
+
+  void PresentCandidates(fcitx::InputContext& ic, State& state,
+                         Response response,
+                         const std::optional<Document>& before,
+                         const std::optional<Document>& expected) {
     if (!response.candidates_size()) {
       return;
     }
@@ -660,12 +954,19 @@ class Addon final : public fcitx::InputMethodEngineV2 {
 
   fcitx::Instance& instance_;
   const std::optional<Endpoint> endpoint_;
-  AddonConfig config_;
+  bool server_healthy_ = true;
+  fcitx::UnixFD health_probe_;
+  std::unique_ptr<fcitx::EventSourceTime> health_retry_;
+  Settings settings_;
   bool save_failed_ = false;
+  config::Config proto_settings_;
+  ClearHistorySettings clear_history_settings_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>
       capability_watch_, document_watch_;
   fcitx::FactoryFor<State> factory_{
       [](fcitx::InputContext&) { return new State; }};
+  fcitx::EventDispatcher history_dispatcher_;
+  std::jthread history_worker_;
 };
 
 void Candidate::select(fcitx::InputContext* ic) const {

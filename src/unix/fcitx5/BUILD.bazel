@@ -23,6 +23,7 @@ cc_library(
 proto_library(
     name = "korean_ipc_proto",
     srcs = ["korean_ipc.proto"],
+    deps = ["//protocol:config_proto"],
 )
 
 cc_proto_library(
@@ -38,6 +39,7 @@ cc_binary(
         "document.h",
         "key_event.cc",
         "key_event.h",
+        "settings.h",
     ],
     additional_linker_inputs = ["addon.lds"],
     linkopts = [
@@ -49,9 +51,13 @@ cc_binary(
     deps = [
         ":endpoint",
         ":korean_ipc_cc_proto",
+        "//base:system_util",
         "//hangul:keycode",
+        "//hangul:layout_cc_proto",
+        "//protocol:config_cc_proto",
         "//hangul:user_layouts",
         "@com_google_absl//absl/cleanup",
+        "@com_google_protobuf//:protobuf",
         "@fcitx5_core",
         "@icu_linux",
     ],
@@ -75,6 +81,37 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "korean_ipc_test",
+    size = "small",
+    srcs = ["korean_ipc_test.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_ipc_cc_proto",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/cleanup",
+    ],
+)
+
+cc_test(
+    name = "settings_test",
+    size = "small",
+    srcs = [
+        "settings.h",
+        "settings_test.cc",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//hangul:layout_cc_proto",
+        "//protocol:config_cc_proto",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@fcitx5_core",
+    ],
+)
+
 mozc_embed_file(
     name = "hanja_table",
     srcs = ["//hanja:hanja_data"],
@@ -87,6 +124,40 @@ mozc_embed_file(
     srcs = ["//hanja:symbol_data"],
     out = "symbol_table.inc",
     var_name = "kSymbolTable",
+)
+
+cc_binary(
+    name = "mozc-ko-server",
+    srcs = ["korean_server_main.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        ":korean_server",
+        "//base:init_mozc",
+        "//base:run_level",
+        "@com_google_absl//absl/log",
+    ],
+)
+
+genrule(
+    name = "runtime_licenses",
+    srcs = [
+        "@com_google_absl//:LICENSE",
+        "@com_google_protobuf//:LICENSE",
+        "@com_google_protobuf//third_party/utf8_range:LICENSE",
+    ],
+    outs = ["third-party-licenses.txt"],
+    cmd = """
+      {
+        printf 'Abseil (Apache-2.0)\\n\\n'
+        cat $(location @com_google_absl//:LICENSE)
+        printf '\\nProtocol Buffers (BSD-3-Clause)\\n\\n'
+        cat $(location @com_google_protobuf//:LICENSE)
+        printf '\\nutf8_range (MIT)\\n\\n'
+        cat $(location @com_google_protobuf//third_party/utf8_range:LICENSE)
+      } > "$@"
+    """,
+    target_compatible_with = ["@platforms//os:linux"],
 )
 
 cc_library(
@@ -103,14 +174,12 @@ cc_library(
         ":korean_ipc_cc_proto",
         "//base:embedded_file",
         "//base:random",
-        "//base:system_util",
+        "//config:korean_config",
         "//hangul:keycode",
         "//hangul:user_layouts",
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:config_cc_proto",
         "//session:korean_session",
-        "@com_google_absl//absl/log",
-        "@com_google_protobuf//:protobuf",
     ],
 )

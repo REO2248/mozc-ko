@@ -10,6 +10,9 @@ namespace mozc::ko_rewriter {
 
 inline constexpr size_t kMaxRepairInputBytes = 256;
 
+// Prepare the shared two-set layout before a time-limited repair.
+void PrepareModeRepair();
+
 // Replays ASCII letter keys as standard 두벌식. Preserves all other bytes,
 // which also end the active composition. No implicit ㅇ is inserted.
 // Returns inputs over kMaxRepairInputBytes unchanged.

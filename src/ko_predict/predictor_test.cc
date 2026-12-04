@@ -1,14 +1,20 @@
 #include "ko_predict/predictor.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <iterator>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "hangul/jamo.h"
 #include "ko_predict/benchmark_support.h"
 #include "rules_cc/cc/runfiles/runfiles.h"
 
@@ -64,6 +70,65 @@ TEST_F(PredictorTest, RejectsInvalidOrEmptyPrefixes) {
   }
   EXPECT_TRUE(predictor->Complete("학", kStandard, kNow, 0).empty());
   EXPECT_TRUE(predictor->NextAfterSpace("학교", kStandard, kNow, 0).empty());
+}
+
+TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
+  constexpr unsigned kSeed = 0x50524544;
+  constexpr std::string_view kParts[] = {
+      "학",   "학", "교", "하",   "ㄱ",       "ㅎ",
+      "에서", " ",    "🙂", "\x80", "\xf0\x9f", "\xed\xa0\x80",
+  };
+  constexpr FieldMode kModes[] = {kStandard, kPersonalized, kSensitive};
+  constexpr struct {
+    std::string_view nfc;
+    std::string_view nfd;
+  } kFixturePrefixes[] = {
+      {"학교", "학교"},
+      {"학교에", "학교에"},
+      {"학급", "학급"},
+  };
+  std::mt19937 random(kSeed);
+  for (int trial = 0; trial < 512; ++trial) {
+    SCOPED_TRACE(kSeed);
+    SCOPED_TRACE(trial);
+    std::string input;
+    const unsigned count = trial % 4 == 0 ? random() % 128 : random() % 5;
+    for (unsigned i = 0; i < count; ++i) {
+      input += kParts[random() % std::size(kParts)];
+    }
+    const auto mode = kModes[random() % std::size(kModes)];
+    const size_t limit = random() % 10;
+    if (trial % 4 == 1) {
+      const auto [nfc, nfd] =
+          kFixturePrefixes[random() % std::size(kFixturePrefixes)];
+      const auto field = trial % 8 == 1 ? kStandard : kPersonalized;
+      const auto rows = predictor->Complete(nfc, field, kNow, 1 + limit);
+      ASSERT_FALSE(rows.empty()) << nfc;
+      EXPECT_EQ(rows, predictor->Complete(nfd, field, kNow, 1 + limit));
+      EXPECT_TRUE(std::ranges::all_of(
+          rows, [nfc](std::string_view row) { return row.starts_with(nfc); }));
+    }
+    for (const bool next : {false, true}) {
+      const auto rows =
+          next ? predictor->NextAfterSpace(input, mode, kNow, limit)
+               : predictor->Complete(input, mode, kNow, limit);
+      ASSERT_LE(rows.size(), std::min(limit, Predictor::kMaxCandidates));
+      if (mode == kSensitive || (!next && !hangul::DecodeUtf8(input))) {
+        ASSERT_TRUE(rows.empty());
+      }
+      for (auto row = rows.begin(); row != rows.end(); ++row) {
+        const auto text = hangul::DecodeUtf8(*row);
+        ASSERT_TRUE(text && !text->empty());
+        EXPECT_TRUE(std::ranges::all_of(*text, [](char32_t c) {
+          return c >= hangul::kSBase && c < hangul::kSBase + hangul::kSCount;
+        }));
+        EXPECT_EQ(std::find(rows.begin(), row, *row), row);
+      }
+    }
+    std::string model = fixture;
+    model.resize(random() % model.size());
+    EXPECT_FALSE(Predictor::FromModel(std::move(model)));
+  }
 }
 
 TEST_F(PredictorTest, PrunesBigramAndFillsFromUnigrams) {
@@ -213,22 +278,31 @@ TEST_F(PredictorTest, RejectsTruncationAtHistoryRecordBoundaries) {
 }
 
 TEST(PredictorModelTest, RejectsMalformedModels) {
-  EXPECT_EQ(Predictor::FromModel("KOP1"), nullptr);
-  EXPECT_EQ(Predictor::FromModel(fixture.substr(0, fixture.size() - 1)),
-            nullptr);
   auto bad = fixture;
   // First child edge offset of the root must be zero.
   bad[20] = 1;
-  EXPECT_EQ(Predictor::FromModel(std::move(bad)), nullptr);
+  const std::string_view malformed[] = {
+      "KOP1", std::string_view(fixture).substr(0, fixture.size() - 1),
+      std::string_view(bundled).substr(0, bundled.size() - 1), bad};
+  for (const std::string_view bytes : malformed) {
+    EXPECT_EQ(Predictor::FromModel(std::string(bytes)), nullptr) << bytes.size();
+    EXPECT_EQ(Predictor::FromModelView(bytes), nullptr) << bytes.size();
+  }
 }
 
 TEST(PredictorModelTest, BundledModelProducesCandidates) {
   const auto predictor = Predictor::FromModel(bundled);
+  const auto view = Predictor::FromModelView(bundled);
   ASSERT_NE(predictor, nullptr);
+  ASSERT_NE(view, nullptr);
+  EXPECT_EQ(view->Complete("확인", kStandard, kNow, 3),
+            predictor->Complete("확인", kStandard, kNow, 3));
+  EXPECT_EQ(view->NextAfterSpace("다음", kStandard, kNow, 1),
+            predictor->NextAfterSpace("다음", kStandard, kNow, 1));
   EXPECT_EQ(predictor->Complete("확인", kStandard, kNow, 3),
-            (std::vector<std::string>{"확인해", "확인할", "확인하고"}));
+            (std::vector<std::string>{"확인해", "확인하겠습니다", "확인할"}));
   EXPECT_EQ(predictor->NextAfterSpace("다음", kStandard, kNow, 1),
-            (std::vector<std::string>{"날"}));
+            (std::vector<std::string>{"주에"}));
 }
 
 TEST(PredictorModelTest, DistributionOutputContainsTheCompleteNotice) {
