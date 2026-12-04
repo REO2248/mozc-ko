@@ -7,6 +7,9 @@ out="$root/dist"
 # them with a different ProductVersion: equal versions are what left the old
 # mozc_tip64.dll in place on upgrade.
 expected_build=${MOZC_VERSION:-$(python3 "$root/tools/ko/mozc_build_number.py")}
+# MOZC_VERSION may be a full four-part version; compare the build field.
+expected_build=${expected_build#*.*.}
+expected_build=${expected_build%%.*}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 pin=$(python3 -c '
 import json, re, sys
