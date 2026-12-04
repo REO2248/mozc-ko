@@ -1745,6 +1745,70 @@ TEST_F(KoreanTsfTest, LegacyTransitoryFocusLossCommitsPendingSyllable) {
   EXPECT_EQ(store_->text, L"하");
 }
 
+// The single transitory context is re-attached to another control without a
+// focus notification. The held preedit belongs to the old control, which can no
+// longer be written through this context, so it is dropped instead of being
+// committed into the new control.
+class ReattachedWindow {
+ public:
+  explicit ReattachedWindow(TextStore& store)
+      : store_(store), original_(store.window) {
+    other_ = ::CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 320, 240,
+                               nullptr, nullptr, ::GetModuleHandleW(nullptr),
+                               nullptr);
+  }
+  ~ReattachedWindow() {
+    store_.window = original_;
+    if (other_) ::DestroyWindow(other_);
+  }
+  bool ok() const { return other_ != nullptr; }
+  void Attach() { store_.window = other_; }
+
+ private:
+  TextStore& store_;
+  HWND original_;
+  HWND other_ = nullptr;
+};
+
+TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnLayoutChange) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("gk");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_EQ(State().session.Preedit(), "하");
+  other.Attach();
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"") << "nothing is written into the new control";
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnNextKey) {
+  MarkLegacyTransitory();
+  ReattachedWindow other(*store_);
+  ASSERT_TRUE(other.ok());
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  other.Attach();
+  Type("r");
+  EXPECT_EQ(State().session.Preedit(), "ㄱ")
+      << "the new control starts a clean syllable";
+  EXPECT_EQ(store_->text, L"");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryLayoutChangeInSameWindowKeepsPreedit) {
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "하");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"하");
+}
+
 TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
   // Case 1 in TipTransitoryExtension: the transitory context names a parent
   // document manager with a real (non-transitory) full store. Reads can use

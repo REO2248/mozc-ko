@@ -112,6 +112,11 @@ class TipEditSessionImpl {
   // sessions. Korean preedit stays in the session and only committed text is
   // written to such a store.
   static bool UsesCommitOnlyKoreanInput(ITfContext* context);
+
+  // The window currently attached to |context|, or nullptr if unknown. A
+  // transitory context can be re-attached to another window without a focus
+  // notification.
+  static HWND GetAttachedWindow(ITfContext* context);
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   // Overrides the host process detection used for the Chromium spacing
   // workaround. std::nullopt restores detection from the process name.

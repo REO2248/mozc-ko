@@ -168,6 +168,7 @@ struct KoreanContextState {
     pending_caret.reset();
     last_caret.reset();
     session.Reset();
+    held_window = nullptr;
     // Keep the identity only for a later EndComposition. Its visible text
     // belongs to the host and must never be replaced by a new syllable.
     abandoned = !!composition;
@@ -175,6 +176,11 @@ struct KoreanContextState {
   }
 
   KoreanSession session;
+  // Window attached to the context when the commit-only path last held a
+  // preedit inside the session. A transitory context is re-attached to another
+  // control without a focus event, so this is how the held preedit is known to
+  // belong to a control that is no longer the target.
+  HWND held_window = nullptr;
   wil::com_ptr_nothrow<ITfRange> suggestion_range;
   wil::com_ptr_nothrow<ITfRange> suggestion_caret;
   wil::com_ptr_nothrow<ITfRange> suggestion_previous_word;
