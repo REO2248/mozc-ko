@@ -25,13 +25,45 @@ def eojeol(line):
             yield token
 
 
+def adjacent_pairs(tokens):
+    return set(zip(tokens, tokens[1:]))
+
+
+class AdjacentPairIndex:
+    """Find near-duplicates with an inverted index of normalized eojeol pairs."""
+
+    def __init__(self):
+        self.sizes = []
+        self.postings = defaultdict(list)
+
+    def add(self, pairs):
+        if len(pairs) >= 6:
+            index = len(self.sizes)
+            self.sizes.append(len(pairs))
+            for pair in pairs:
+                self.postings[pair].append(index)
+
+    def matches(self, pairs, *, containment=False):
+        # Require six different pairs to avoid clustering common short messages.
+        if len(pairs) < 6:
+            return False
+        hits = Counter(i for pair in pairs for i in self.postings.get(pair, ()))
+        return any(
+            5 * overlap >= 4 * (len(pairs) + self.sizes[i] - overlap)
+            or (containment and overlap == min(len(pairs), self.sizes[i]))
+            for i, overlap in hits.items()
+        )
+
+    def overlaps_training(self, line):
+        return self.matches(adjacent_pairs(tuple(eojeol(line))), containment=True)
+
+
 def diversity(lines):
     vocab = Counter()
     clauses = Counter()
     fragments = Counter()
     seen = Deduplicator()
-    ngrams = []
-    postings = defaultdict(list)
+    pair_index = AdjacentPairIndex()
     near = 0
     for line in lines:
         tokens = tuple(eojeol(line))
@@ -40,20 +72,9 @@ def diversity(lines):
         fragments.update(set(zip(tokens, tokens[1:], tokens[2:], tokens[3:], tokens[4:])))
         duplicate = not seen.add(line)
 
-        # An inverted index counts exact adjacent-pair intersections. Require
-        # six different pairs so common short chat messages are not clustered.
-        pairs = set(zip(tokens, tokens[1:]))
-        if len(pairs) >= 6:
-            prior_hits = Counter(i for pair in pairs for i in postings[pair])
-            duplicate |= any(
-                5 * overlap >= 4 * (len(pairs) + ngrams[i] - overlap)
-                for i, overlap in prior_hits.items()
-            )
-            index = len(ngrams)
-            ngrams.append(len(pairs))
-            for pair in pairs:
-                postings[pair].append(index)
-        near += duplicate
+        pairs = adjacent_pairs(tokens)
+        near += duplicate or pair_index.matches(pairs)
+        pair_index.add(pairs)
 
     token_count = sum(vocab.values())
     line_count = len(lines)
@@ -70,14 +91,25 @@ def diversity(lines):
     }
 
 
-def diversity_failures(metrics, domains, spacing_cases):
+def lexical_failures(metrics):
     criteria = {
         "eojeol_tokens": metrics["eojeol_tokens"] >= MIN_TOKENS,
         "eojeol_types": metrics["eojeol_types"] >= MIN_TYPES,
         "type_token_ratio": metrics["type_token_ratio"] >= MIN_TYPE_TOKEN_RATIO,
+    }
+    return [name for name, passed in criteria.items() if not passed]
+
+
+def diversity_failures(metrics, domains, spacing_cases, *, batches=None):
+    if batches is None:
+        failures = lexical_failures(metrics)
+    else:
+        failures = [f"{batch}.{failure}" for batch, values in batches.items()
+                    for failure in lexical_failures(values)]
+    criteria = {
         "max_clause_reuse": metrics["max_clause_reuse"] <= MAX_CLAUSE_REUSE,
         "near_duplicate_rate": metrics["near_duplicate_rate"] <= MAX_NEAR_DUPLICATE_RATE,
         "domains": domains >= MIN_DOMAINS,
         "spacing_cases": spacing_cases >= MIN_SPACING_CASES,
     }
-    return [name for name, passed in criteria.items() if not passed]
+    return failures + [name for name, passed in criteria.items() if not passed]

@@ -32,6 +32,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <iterator>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -159,6 +161,43 @@ TEST_F(UserDictionaryStorageTest, FailedLoadCannotReplaceCorruptFile) {
   EXPECT_TRUE(absl::IsFailedPrecondition(storage.Save()));
   ASSERT_OK_AND_ASSIGN(const auto persisted, FileUtil::GetContents(path));
   EXPECT_EQ(bytes, persisted);
+}
+
+TEST_F(UserDictionaryStorageTest, SeededKoreanDictionaryFiles) {
+  // Bound the generated input and let the test runner enforce the deadline.
+  constexpr unsigned kSeed = 0x44494354;
+  constexpr std::string_view kReadings[] = {"학교", "인사", "오늘"};
+  constexpr std::string_view kValues[] = {"學校", "안녕하세요", "기록𠮷🙂"};
+  std::mt19937 random(kSeed);
+  const auto path = GetUserDictionaryFile();
+  UserDictionaryStorage reader(path);
+  for (int trial = 0; trial < 64; ++trial) {
+    SCOPED_TRACE(absl::StrCat("seed=", kSeed, " trial=", trial));
+    user_dictionary::UserDictionaryStorage file;
+    auto* dictionary = file.add_dictionaries();
+    dictionary->set_id(1);
+    dictionary->set_name("내 사전");
+    const size_t count = 1 + random() % 64;
+    for (size_t i = 0; i < count; ++i) {
+      auto* entry = dictionary->add_entries();
+      entry->set_key(kReadings[random() % std::size(kReadings)]);
+      entry->set_value(kValues[random() % std::size(kValues)]);
+      entry->set_comment("설명 " + std::to_string(i));
+      entry->set_korean_pos("NNP");
+    }
+    const std::string bytes = file.SerializeAsString();
+    ASSERT_OK(FileUtil::SetContents(path, bytes));
+    ASSERT_OK(reader.Load());
+    EXPECT_EQ(reader.GetProto().SerializeAsString(), bytes);
+
+    // The only top-level dictionary is length-delimited, so cutting any of
+    // its bytes (without removing the entire record) makes the file invalid.
+    const size_t cut = 1 + random() % (bytes.size() - 1);
+    ASSERT_OK(
+        FileUtil::SetContents(path, std::string_view(bytes).substr(0, cut)));
+    EXPECT_TRUE(absl::IsDataLoss(reader.Load()));
+    EXPECT_EQ(reader.GetProto().SerializeAsString(), bytes);
+  }
 }
 
 TEST_F(UserDictionaryStorageTest, KoreanUnicodeTextExports) {

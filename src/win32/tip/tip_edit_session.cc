@@ -131,6 +131,7 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
     auto& key = state_->keys.front();
     const HRESULT result = Apply(cookie, key);
     key.consumed = key.consumed || eaten_;
+    eaten_ = key.consumed;
     state_->key_requested = false;
     if (FAILED(result)) {
       if (!async_) {
@@ -943,16 +944,10 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         return std::nullopt;
       },
       [&] {
-        // An Enter at the head of the queue can commit an existing
-        // composition asynchronously even when native replay is unavailable.
-        // Passing it through while ending the composition inserts a newline.
-        const bool commit_enter =
-            state->keys.size() == 1 && key.open &&
-            key.key.kind == KoreanSession::Key::Kind::kEnter &&
-            state->composition && state->session.IsComposing() &&
-            !state->close.pending && !state->abandoned;
+        // A claimed composition Enter needs no native replay, even when
+        // another key already owns the async edit session.
         const bool can_defer =
-            commit_enter || !native ||
+            key.consumed || !native ||
             (key.keyboard_valid && service->CanDeferKoreanInput(key.window));
         if (can_defer && state->keys.size() > 1) {
           // The queued head owns its callback and retry budget.
@@ -962,17 +957,16 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         if (can_defer && RequestKoreanKeyAsync(service, context, state)) {
           return true;
         }
-        // The original message is still in the caller's hands. Never eat it
-        // when no callback can finish the edit or deliver an untouched key.
+        // Deliver untouched host keys if no callback can run. A key already
+        // claimed for composition must still be eaten.
         state->keys.pop_back();
         if (state->keys.empty()) {
           state->AbandonEdit();
-          if (!can_defer || commit_enter) {
-            const bool submitted = SubmitKorean(service, context, false);
-            return applied != FALSE || (commit_enter && submitted);
+          if (!can_defer || key.consumed) {
+            SubmitKorean(service, context, false);
           }
         }
-        return applied != FALSE;
+        return applied != FALSE || key.consumed;
       });
   return S_OK;
 }

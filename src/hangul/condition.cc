@@ -169,6 +169,7 @@ class Condition::Parser {
     if (t == "false") return Add({Op::kFalse});
     if (t == "repeat") return Add({Op::kRepeat});
     if (t == "last_repeat") return Add({Op::kLastRepeat});
+    if (t == "T_combined") return Add({Op::kFinalCombined});
     if (t == "last_key") {
       const std::string_view op = Next();
       if (op != "==" && op != "!=") {
@@ -279,6 +280,8 @@ bool Condition::EvalNode(int i, const ConditionInput& in) const {
       return in.repeat;
     case Op::kLastRepeat:
       return in.last_repeat;
+    case Op::kFinalCombined:
+      return in.final_combined;
     case Op::kNot: return !EvalNode(n.a, in);
     case Op::kAnd: return EvalNode(n.a, in) && EvalNode(n.b, in);
     case Op::kOr: return EvalNode(n.a, in) || EvalNode(n.b, in);

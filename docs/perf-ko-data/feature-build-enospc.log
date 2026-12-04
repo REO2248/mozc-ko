@@ -1,0 +1,43 @@
+Shared dependencies: C:\Users\re22\AppData\Local\mozc-ko\deps\x64-402e5a33f293dd2f\third_party
+From src: bazelisk "--bazelrc=C:\Users\re22\AppData\Local\mozc-ko\shared.bazelrc" build //:package --config release_build
+BAZEL_LLVM=C:\Users\re22\AppData\Local\mozc-ko\deps\x64-402e5a33f293dd2f\third_party\llvm
+BAZEL_REAL=C:\Users\re22\AppData\Local\bazelisk\downloads\sha256\e45277210da3fc1999e474edce5d9e73b37a6fdc0b78418880d9adad12276c4e\bin\bazel.exe
+BAZEL_VC=C:\Program Files\Microsoft Visual Studio\2022\Community\VC
+Starting local Bazel server (9.0.2) and connecting to it...
+INFO: Reading 'startup' options from d:\documents\orca\workspaces\mozc-ko\perf\src\.bazelrc: --windows_enable_symlinks
+Server crashed during startup. Now printing d:\bz\perf\euy3p2fu\server\jvm.out
+OpenJDK 64-Bit Server VM warning: Options -Xverify:none and -noverify were deprecated in JDK 13 and will likely be removed in a future release.
+ディスクに十分な空き領域がありません。
+com.google.devtools.build.lib.util.AbruptExitException: ディスクに十分な空き領域がありません。
+	at com.google.devtools.build.lib.bazel.BazelFileSystemModule.getFileSystem(BazelFileSystemModule.java:79)
+	at com.google.devtools.build.lib.runtime.BlazeRuntime.newRuntime(BlazeRuntime.java:1368)
+	at com.google.devtools.build.lib.runtime.BlazeRuntime.serverMain(BlazeRuntime.java:1205)
+	at com.google.devtools.build.lib.runtime.BlazeRuntime.main(BlazeRuntime.java:924)
+	at com.google.devtools.build.lib.bazel.Bazel.main(Bazel.java:110)
+Caused by: java.io.IOException: ディスクに十分な空き領域がありません。
+	at java.base/java.io.FileOutputStream.writeBytes(Native Method)
+	at java.base/java.io.FileOutputStream.write(Unknown Source)
+	at java.base/java.io.InputStream.transferTo(Unknown Source)
+	at com.google.devtools.build.lib.jni.JniLoader.loadLibrary(JniLoader.java:99)
+	at com.google.devtools.build.lib.jni.JniLoader.<clinit>(JniLoader.java:60)
+	at com.google.devtools.build.lib.platform.SystemSuspensionModule.<clinit>(SystemSuspensionModule.java:30)
+	at java.base/jdk.internal.misc.Unsafe.ensureClassInitialized0(Native Method)
+	at java.base/jdk.internal.misc.Unsafe.ensureClassInitialized(Unknown Source)
+	at java.base/jdk.internal.reflect.MethodHandleAccessorFactory.ensureClassInitialized(Unknown Source)
+	at java.base/jdk.internal.reflect.MethodHandleAccessorFactory.newConstructorAccessor(Unknown Source)
+	at java.base/jdk.internal.reflect.ReflectionFactory.newConstructorAccessor(Unknown Source)
+	at java.base/java.lang.reflect.Constructor.acquireConstructorAccessor(Unknown Source)
+	at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Unknown Source)
+	at java.base/java.lang.reflect.Constructor.newInstance(Unknown Source)
+	at com.google.devtools.build.lib.runtime.BlazeRuntime.createBlazeModules(BlazeRuntime.java:946)
+	at com.google.devtools.build.lib.runtime.BlazeRuntime.main(BlazeRuntime.java:913)
+	... 1 more
+	Suppressed: java.lang.UnsatisfiedLinkError: no windows_jni in java.library.path: d:\\bz\\perf\\install\\596da02078b5082f391f501fd4e3b44e;d:\\bz\\perf\\install\\596da02078b5082f391f501fd4e3b44e\\embedded_tools\\jdk\\bin;d:\\bz\\perf\\install\\596da02078b5082f391f501fd4e3b44e\\embedded_tools\\jdk\\bin\\server
+		at java.base/java.lang.ClassLoader.loadLibrary(Unknown Source)
+		at java.base/java.lang.Runtime.loadLibrary0(Unknown Source)
+		at java.base/java.lang.System.loadLibrary(Unknown Source)
+		at com.google.devtools.build.lib.jni.JniLoader.<clinit>(JniLoader.java:57)
+		... 12 more
+BAZEL_LLVM=C:\Users\re22\AppData\Local\mozc-ko\deps\x64-402e5a33f293dd2f\third_party\llvm
+BAZEL_REAL=C:\Users\re22\AppData\Local\bazelisk\downloads\sha256\e45277210da3fc1999e474edce5d9e73b37a6fdc0b78418880d9adad12276c4e\bin\bazel.exe
+BAZEL_VC=C:\Program Files\Microsoft Visual Studio\2022\Community\VC

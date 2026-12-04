@@ -68,6 +68,11 @@ class SystemUtil {
   // build but available from those tests.
   static void SetUserProfileDirectory(const std::string& path);
 
+#ifdef _WIN32
+  // Supplies the loaded TIP's module handle so it finds its bundled files.
+  static void SetWindowsTipModule(void* module);
+#endif
+
   // return the directory name where the mozc server exist.
   static std::string GetServerDirectory();
 

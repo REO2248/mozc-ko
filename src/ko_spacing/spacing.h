@@ -10,6 +10,7 @@
 namespace mozc::ko_spacing {
 
 inline constexpr size_t kMaxSyllables = 64;
+inline constexpr size_t kMaxCompositionSyllables = 128;
 inline constexpr size_t kMaxInputBytes = 1024;
 inline constexpr size_t kPreviewRightSyllables = 5;
 
@@ -48,6 +49,9 @@ struct SpacingOptions {
   // right syllables. Appending Hangul to an ordinary run leaves previously
   // scored gaps unchanged when their constraints and protection stay the same.
   SpacingMode mode = SpacingMode::kComplete;
+  // Live no-space compositions can opt into a longer window, up to
+  // kMaxCompositionSyllables. Other callers keep the default limit.
+  size_t max_syllables = kMaxSyllables;
 };
 
 // Proposes insertions in ascending byte order for modern precomposed Hangul.

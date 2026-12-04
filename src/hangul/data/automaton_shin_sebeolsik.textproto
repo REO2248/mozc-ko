@@ -1,0 +1,30 @@
+# proto-file: hangul/layout.proto
+# proto-message: mozc.hangul.Automaton
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Modern Shin layouts distinguish ordinary left-hand vowels from their
+# right-hand compound prefixes. Araea combinations cover the basic
+# layouts' Jeju vowels (https://pat.im/978, https://pat.im/1136).
+
+id: "shin-sebeolsik"
+name: "신세벌식"
+base: "sebeolsik"
+
+combine { a: "Vㅗ" b: "Vㅏ" result: "Vㅘ" when: "!L || (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅐ" result: "Vㅙ" when: "!L || (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅗ" b: "Vㅣ" result: "Vㅚ" when: "!L || (last_key == Slash || last_key == KeyP || last_key == Shift+KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅓ" result: "Vㅝ" when: "!L || last_key == KeyO || last_key == Shift+KeyO" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅔ" result: "Vㅞ" when: "!L || last_key == KeyO || last_key == Shift+KeyO" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅜ" b: "Vㅣ" result: "Vㅟ" when: "!L || last_key == KeyO || last_key == Shift+KeyO" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "Vㅡ" b: "Vㅣ" result: "Vㅢ" when: "!L || last_key == KeyI" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "VU+119E" b: "Vㅣ" result: "VU+11A1" group: COMPOUND_VOWEL_BY_STROKES }
+combine { a: "VU+119E" b: "VU+119E" result: "VU+11A2" when: "(last_key == BracketLeft || last_key == KeyP)" group: COMPOUND_VOWEL_BY_STROKES }
+
+test { name: "P2 combines right ㅡ and left ㅣ"
+       keymap: "shin-sebeolsik-p2"
+       keys: "j i d"
+       expect: "–｜ㅇ → –｜으 → –｜의" }
+test { name: "2012 combines araea from the bracket with ㅣ"
+       keymap: "shin-sebeolsik-2012"
+       keys: "j [ d"
+       expect: "–｜ㅇ → –｜{Lㅇ,VU+119E} → –｜{Lㅇ,VU+11A1}" }

@@ -78,6 +78,8 @@ bool AppendKeys(char32_t cp, std::string& out) {
 
 }  // namespace
 
+void PrepareModeRepair() { Dubeolsik(); }
+
 std::string QwertyToHangul(std::string_view keys) {
   if (keys.size() > kMaxRepairInputBytes || keys.empty() || !Dubeolsik()) {
     return std::string(keys);
