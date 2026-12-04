@@ -392,6 +392,7 @@ message KoreanConfig {
     SHIN_SEBEOLSIK_P2 = 5;
     SHIN_SEBEOLSIK_2012 = 6;
     SEBEOLSIK_2014 = 7;
+    DUBEOLSIK_KUKGYU = 8;
   }
   optional Layout layout = 1 [default = DUBEOLSIK];
   optional mozc.hangul.Options engine_options = 2;

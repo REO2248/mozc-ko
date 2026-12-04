@@ -97,6 +97,10 @@
         <translation>交替式 公3ボル式 3-2014（갈마들이 공세벌식 3-2014）</translation>
     </message>
     <message>
+        <source>국규 건반</source>
+        <translation>国規鍵盤（국규 건반）</translation>
+    </message>
+    <message>
         <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
         <translation>한/영 キーで韓国語と英字を切り替え、한자 キーで漢字変換を開きます。</translation>
     </message>

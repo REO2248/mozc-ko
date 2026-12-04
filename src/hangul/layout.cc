@@ -59,6 +59,7 @@ namespace {
 #include "hangul/data/automaton_shin_sebeolsik.inc"
 #include "hangul/data/automaton_sebeolsik_2014.inc"
 #include "hangul/data/keymap_dubeolsik.inc"
+#include "hangul/data/keymap_dubeolsik_kukgyu.inc"
 #include "hangul/data/keymap_dubeolsik_old.inc"
 #include "hangul/data/keymap_sebeolsik_390.inc"
 #include "hangul/data/keymap_sebeolsik_final.inc"
@@ -74,6 +75,7 @@ struct Builtin {
 };
 constexpr Builtin kBuiltins[] = {
     {DataKind::kKeymap, "dubeolsik", kKeymapDubeolsik},
+    {DataKind::kKeymap, "dubeolsik-kukgyu", kKeymapDubeolsikKukgyu},
     {DataKind::kKeymap, "sebeolsik-390", kKeymapSebeolsik390},
     {DataKind::kKeymap, "sebeolsik-final", kKeymapSebeolsikFinal},
     {DataKind::kKeymap, "dubeolsik-old", kKeymapDubeolsikOld},

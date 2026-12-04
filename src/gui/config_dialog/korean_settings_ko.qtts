@@ -97,6 +97,10 @@
         <translation>갈마들이 공세벌식 3-2014</translation>
     </message>
     <message>
+        <source>국규 건반</source>
+        <translation>국규 건반</translation>
+    </message>
+    <message>
         <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
         <translation>한/영 키로 한글과 영문을 전환하고, 한자 키로 한자를 변환합니다.</translation>
     </message>

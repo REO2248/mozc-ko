@@ -79,6 +79,8 @@ KoreanLayout ToKoreanLayout(config::KoreanConfig::Layout layout) {
       return KoreanLayout::kShinSebeolsik2012;
     case config::KoreanConfig::SEBEOLSIK_2014:
       return KoreanLayout::kSebeolsik2014;
+    case config::KoreanConfig::DUBEOLSIK_KUKGYU:
+      return KoreanLayout::kDubeolsikKukgyu;
     case config::KoreanConfig::DUBEOLSIK_OLD:
       return KoreanLayout::kDubeolsikOld;
     case config::KoreanConfig::SEBEOLSIK_OLD:

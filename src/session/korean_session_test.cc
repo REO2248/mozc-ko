@@ -124,6 +124,32 @@ TEST(KoreanSessionTest, DubeolsikFinalMigrationAndCommitBoundaries) {
   }
 }
 
+TEST(KoreanSessionTest, KukgyuLayoutIsSelectableAndUsesItsKeymap) {
+  KoreanSession::PrepareLayouts();
+  KoreanSession session(KoreanLayout::kDubeolsikKukgyu);
+  const Step steps[] = {
+      {Physical(0x14), "ㅎ"},    // T
+      {Physical(0x24), "하"},    // J
+      {Physical(0x21), "한"},    // F
+      {{Kind::kSpace}, "", "한 "},
+      {Physical(0x1F), "ㄱ"},    // S
+      {Physical(0x26), "그"},    // L
+      {Physical(0x13), "글"},    // R
+      {Physical(0x12), "ㄷ", "글"},  // E starts the next syllable
+      {Physical(0x24), "다"},    // J
+      {Physical(0x13), "달"},    // R
+      {Physical(0x1F), "닭"},    // S: ㄹ+ㄱ = ㄺ
+      {Physical(0x1F, true), "ㄲ", "닭"},  // Shift+S starts the next syllable
+      {Physical(0x14), "ㅎ", "ㄲ"},        // T
+      {Physical(0x24), "하"},              // J
+      {Physical(0x1F), "학"},              // S: ㄱ final
+      {{Kind::kEnter}, "", "학"},
+  };
+  for (const Step& step : steps) {
+    CheckStep(session, step);
+  }
+}
+
 TEST(KoreanSessionTest, FirstKeyUsesPreparedLayoutOrBuiltinFallback) {
   KoreanSession::PrepareLayouts();
   const auto custom = hangul::LoadLayout(R"(
