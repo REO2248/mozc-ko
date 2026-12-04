@@ -223,6 +223,7 @@ mozc_cc_qt_library(
         "//gui/base:singleton_window_helper",
         "//gui/base:stats_config_util",
         "//hangul:layout_cc_proto",
+        "//hangul:user_layouts",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
         "//session:keymap",

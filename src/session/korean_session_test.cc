@@ -13,6 +13,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -26,6 +27,8 @@
 #include "base/file_util.h"
 #include "base/process_mutex.h"
 #include "base/system_util.h"
+#include "hangul/jamo.h"
+#include "hangul/layout.h"
 #include "hangul/layout.pb.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
@@ -99,6 +102,22 @@ TEST(KoreanSessionTest, DubeolsikFinalMigrationAndCommitBoundaries) {
   for (const Step& step : steps) {
     CheckStep(session, step);
   }
+}
+
+TEST(KoreanSessionTest, FirstKeyUsesPreparedLayoutOrBuiltinFallback) {
+  KoreanSession::PrepareLayouts();
+  const auto custom = hangul::LoadLayout(R"(
+    id: "example" base: "dubeolsik"
+    key { key: "KeyR" jamo: "Lㄴ" }
+  )");
+  ASSERT_TRUE(custom.ok()) << custom.status();
+  KoreanSession custom_session(KoreanLayout::kDubeolsik);
+  custom_session.SetInputMethod(KoreanLayout::kDubeolsik, {}, *custom);
+  CheckStep(custom_session, {Physical(0x13), "ㄴ"});
+
+  KoreanSession fallback(KoreanLayout::kDubeolsik);
+  fallback.SetInputMethod(KoreanLayout::kDubeolsik, {}, nullptr);
+  CheckStep(fallback, {Physical(0x13), "ㄱ"});
 }
 
 TEST(KoreanSessionTest, Sebeolsik390KeepsFixedFinalAndMapsPhysicalKeys) {
@@ -661,6 +680,132 @@ class KoreanHanjaTest : public testing::TestWithTempUserProfile {
   KoreanSession session{KoreanLayout::kDubeolsik};
   KoreanSession::HanjaRequest request{.learn = true};
 };
+
+TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
+  constexpr unsigned kSeed = 0x53455353;
+  constexpr Key kEscape{.kind = Kind::kBoundary,
+                        .candidate_action = CandidateAction::kCancel};
+  constexpr Key kCommands[] = {
+      {Kind::kHanja},
+      {Kind::kSpace},
+      {Kind::kEnter},
+      {Kind::kToggle},
+      {Kind::kToggleNoSpace},
+      {Kind::kBackspace},
+      kEscape,
+      {.kind = Kind::kBoundary, .candidate_action = CandidateAction::kNext},
+  };
+  constexpr uint8_t kOnsets[] = {0x13, 0x1F, 0x20, 0x22};  // R S D G
+  constexpr uint8_t kVowels[] = {0x24, 0x25, 0x26};        // J K L
+  KoreanSession::PrepareHanjaModels();
+  request.learn = false;
+  for (const auto layout :
+       {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
+        KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
+        KoreanLayout::kSebeolsikOld}) {
+    SCOPED_TRACE(static_cast<int>(layout));
+    session.SetInputMethod(layout, {});
+    session.SetNoSpaceMode(true);
+    session.SetNoSpaceToggleEnabled(true);
+    std::mt19937 random(kSeed);
+    bool active = true;
+    bool committed_no_space_prefix = false;
+    int hanja_offers = 0;
+    for (int i = 0; i < 4096; ++i) {
+      // Include long stretches without commit keys, as well as short,
+      // repeatable Hanja sequences amid the random transitions.
+      const uint8_t scan = kLetterScans[random() % std::size(kLetterScans)];
+      const bool shift = random() % 5 == 0;
+      const bool repeat = random() % 12 == 0;
+      Key key = Physical(scan, shift, repeat);
+      auto key_request = request;
+      if (const int phase = i % 512; phase == 0) {
+        key = {Kind::kEnter};
+      } else if (phase == 1) {
+        key = {Kind::kHanja};
+        key_request.reading = "학교";
+      } else if (phase == 2) {
+        key = i == 2 ? kEscape : kCommands[random() % std::size(kCommands)];
+      } else if (layout == KoreanLayout::kDubeolsik && i < 396) {
+        // Alternating onsets and vowels creates a long no-space composition
+        // that must cross the partial-commit boundary before Backspace.
+        key = i % 2 == 1 ? Physical(kOnsets[random() % std::size(kOnsets)])
+                         : Physical(kVowels[random() % std::size(kVowels)]);
+      } else if (layout == KoreanLayout::kDubeolsik && i < 400) {
+        key = Physical(i % 2 == 0 ? 0x13 : 0x25);  // End with R K R K.
+      } else if (layout == KoreanLayout::kDubeolsik && i == 400) {
+        ASSERT_TRUE(committed_no_space_prefix);
+        ASSERT_TRUE(session.HasNoSpacePreedit());
+        key = {Kind::kBackspace};
+      } else if (phase >= 256 && random() % 4 == 0) {
+        key = kCommands[random() % std::size(kCommands)];
+      }
+      SCOPED_TRACE(i);
+      SCOPED_TRACE(kSeed);
+      const bool was_composing = session.IsComposing();
+      const bool had_hanja = session.HasHanja();
+      const bool check_long_backspace =
+          layout == KoreanLayout::kDubeolsik && i == 400;
+      std::string expected_raw;
+      if (check_long_backspace) {
+        expected_raw = session.RawNoSpacePreedit();
+        constexpr std::string_view kLastSyllable = "가";
+        ASSERT_TRUE(expected_raw.ends_with(kLastSyllable));
+        expected_raw.resize(expected_raw.size() - kLastSyllable.size());
+        expected_raw += "ㄱ";
+      }
+      std::string reading;
+      if (key.kind == Kind::kHanja && key_request.reading.empty() && active) {
+        reading = session.HasNoSpacePreedit() ? session.FocusedNoSpaceReading()
+                                              : session.Preedit();
+        key_request.reading = reading;
+      }
+      const auto output = session.SendKey(key, active, &key_request);
+      if (key.kind == Kind::kBackspace) {
+        ASSERT_TRUE(output.commit.empty());
+        if (active && was_composing) ASSERT_TRUE(output.consumed);
+      }
+      if (check_long_backspace) {
+        ASSERT_EQ(session.RawNoSpacePreedit(), expected_raw);
+      }
+      if (key.candidate_action == CandidateAction::kCancel && had_hanja) {
+        ASSERT_FALSE(session.HasHanja());
+        ASSERT_TRUE(output.commit.empty());
+      }
+      if (i < 400 && output.segmented_preedit && !output.commit.empty()) {
+        committed_no_space_prefix = true;
+      }
+      if (output.toggle) active = !active;
+      if (key.kind == Kind::kHanja && session.HasHanja()) {
+        ++hanja_offers;
+        session.MarkHanjaPresented();
+      }
+      ASSERT_TRUE(hangul::DecodeUtf8(output.commit));
+      const auto decoded = hangul::DecodeUtf8(output.preedit);
+      ASSERT_TRUE(decoded);
+      if (output.segmented_preedit) {
+        std::string joined;
+        for (const auto& segment : output.segmented_preedit->segment()) {
+          const auto text = hangul::DecodeUtf8(segment.value());
+          ASSERT_TRUE(text);
+          ASSERT_EQ(text->size(), segment.value_length());
+          joined += segment.value();
+        }
+        ASSERT_EQ(joined, output.preedit);
+        ASSERT_LE(output.segmented_preedit->cursor(), decoded->size());
+      }
+      if (const auto* candidates = session.candidates(); candidates) {
+        ASSERT_LT(session.candidate_index(), candidates->size());
+        for (const auto& row : *candidates) {
+          ASSERT_TRUE(hangul::DecodeUtf8(row.text));
+          ASSERT_TRUE(hangul::DecodeUtf8(row.annotation));
+        }
+      }
+    }
+    EXPECT_GT(hanja_offers, 0);
+    session.Reset();
+  }
+}
 
 TEST_F(KoreanHanjaTest, NoSpaceHanjaConvertsOnlyFocusedSegment) {
   session.SetNoSpaceMode(true);

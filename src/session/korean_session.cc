@@ -3,6 +3,7 @@
 
 #include "session/korean_session.h"
 
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -67,9 +68,20 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
 KoreanSession::KoreanSession(KoreanLayout layout)
     : layout_(LoadLayout(layout)), engine_(layout_) {}
 
-void KoreanSession::SetInputMethod(KoreanLayout layout,
-                                   const hangul::Options& options) {
-  auto compiled = LoadLayout(layout);
+void KoreanSession::PrepareLayouts() {
+  for (const auto layout :
+       {KoreanLayout::kDubeolsik, KoreanLayout::kSebeolsik390,
+        KoreanLayout::kSebeolsikFinal, KoreanLayout::kDubeolsikOld,
+        KoreanLayout::kSebeolsikOld, KoreanLayout::kShinSebeolsikP2,
+        KoreanLayout::kShinSebeolsik2012, KoreanLayout::kSebeolsik2014}) {
+    LoadLayout(layout);
+  }
+}
+
+void KoreanSession::SetInputMethod(
+    KoreanLayout layout, const hangul::Options& options,
+    std::shared_ptr<const hangul::CompiledLayout> custom) {
+  auto compiled = custom ? std::move(custom) : LoadLayout(layout);
   if (compiled != layout_) {
     layout_ = std::move(compiled);
     engine_ = hangul::Engine(layout_);

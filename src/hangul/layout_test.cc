@@ -29,17 +29,181 @@
 
 #include "hangul/layout.h"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "hangul/jamo.h"
 #include "testing/gunit.h"
 
 namespace mozc::hangul {
 namespace {
+
+void ExpectSameCondition(const Condition& expected, const Condition& actual) {
+  EXPECT_EQ(actual.constant(), expected.constant());
+  if (expected.constant().has_value() && actual.constant().has_value()) {
+    return;
+  }
+  // Conditions read any of the three slots, the previous role and key, the two
+  // repeat flags, and the final-combination flag. Sweep every dimension with
+  // representative values so a difference in any operator is observable, not
+  // only in the two repeat flags the built-in rules happen to use today.
+  constexpr char32_t kEmpty = 0;
+  constexpr std::array<char32_t, 12> kJamo = {
+      U'ᄀ', U'ㄱ', U'ㅏ', U'ㅗ', U'ㅜ', U'ㅡ',
+      U'ㅣ', U'ᆨ', U'ᇂ', U'ᆞ', U'ᅡ', U'ᅵ'};
+  constexpr std::array<Role, 4> kLast = {Role::kNone, Role::kL, Role::kV,
+                                        Role::kT};
+  constexpr std::array<std::optional<uint32_t>, 3> kLastKey = {
+      std::nullopt, 0u, 42u};
+  constexpr std::array<std::array<char32_t, 3>, 4> kFilled = {{
+      {kEmpty, kEmpty, kEmpty},
+      {U'ᄀ', kEmpty, kEmpty},
+      {U'ᄀ', U'ㅏ', kEmpty},
+      {U'ᄀ', U'ㅏ', U'ᆨ'},
+  }};
+  const auto same = [&](const ConditionInput& input) {
+    EXPECT_EQ(actual.Eval(input), expected.Eval(input))
+        << "slot=" << static_cast<uint32_t>(input.slot[0]) << ","
+        << static_cast<uint32_t>(input.slot[1]) << ","
+        << static_cast<uint32_t>(input.slot[2])
+        << " last=" << static_cast<int>(input.last)
+        << " last_key="
+        << (input.last_key ? std::to_string(*input.last_key) : "none")
+        << " repeat=" << input.repeat
+        << " last_repeat=" << input.last_repeat
+        << " final_combined=" << input.final_combined;
+  };
+  for (const auto& slots : kFilled) {
+    for (const Role last : kLast) {
+      for (const auto& last_key : kLastKey) {
+        for (const bool repeat : {false, true}) {
+          for (const bool last_repeat : {false, true}) {
+            for (const bool final_combined : {false, true}) {
+              for (int index = 0; index < 3; ++index) {
+                for (const char32_t jamo : kJamo) {
+                  ConditionInput input;
+                  std::copy(slots.begin(), slots.end(), input.slot);
+                  input.slot[index] = jamo;
+                  input.last = last;
+                  input.last_key = last_key;
+                  input.repeat = repeat;
+                  input.last_repeat = last_repeat;
+                  input.final_combined = final_combined;
+                  same(input);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+void ExpectSameLayout(const CompiledLayout& expected,
+                      const CompiledLayout& actual) {
+  EXPECT_EQ(actual.id, expected.id);
+  EXPECT_EQ(actual.name, expected.name);
+  EXPECT_EQ(actual.automaton_id, expected.automaton_id);
+  EXPECT_EQ(actual.options.SerializeAsString(),
+            expected.options.SerializeAsString());
+  const auto key_fields = [](const KeyOutput& output) {
+    const auto& [either, role, jamo, initial, final] = output.jamo;
+    return std::tie(output.is_text, output.text, output.tone_mark, either, role,
+                    jamo, initial, final);
+  };
+  ASSERT_EQ(actual.keys.size(), expected.keys.size());
+  for (const auto& [key, outputs] : expected.keys) {
+    const auto found = actual.keys.find(key);
+    ASSERT_NE(found, actual.keys.end());
+    ASSERT_EQ(found->second.size(), outputs.size());
+    for (size_t i = 0; i < outputs.size(); ++i) {
+      EXPECT_EQ(key_fields(found->second[i]), key_fields(outputs[i]));
+      ExpectSameCondition(outputs[i].when, found->second[i].when);
+    }
+  }
+  ASSERT_EQ(actual.combine.size(), expected.combine.size());
+  for (const auto& [pair, rules] : expected.combine) {
+    const auto found = actual.combine.find(pair);
+    ASSERT_NE(found, actual.combine.end());
+    ASSERT_EQ(found->second.size(), rules.size());
+    for (size_t i = 0; i < rules.size(); ++i) {
+      EXPECT_EQ(found->second[i].result, rules[i].result);
+      EXPECT_EQ(found->second[i].group, rules[i].group);
+      ExpectSameCondition(rules[i].when, found->second[i].when);
+    }
+  }
+  ASSERT_EQ(actual.split.size(), expected.split.size());
+  for (const auto& [jamo, rule] : expected.split) {
+    const auto found = actual.split.find(jamo);
+    ASSERT_NE(found, actual.split.end());
+    EXPECT_EQ(found->second.keep, rule.keep);
+    EXPECT_EQ(found->second.move, rule.move);
+  }
+}
+
+TEST(LayoutTest, SeededLayoutFiles) {
+  constexpr unsigned kSeed = 0x4C41594F;
+  std::mt19937 random(kSeed);
+  constexpr std::string_view kProbeKeymap =
+      R"(id: "test" key { key: "KeyR" jamo: "Lㄱ" })";
+  for (const auto kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
+    for (const std::string& id : BuiltinIds(kind)) {
+      const auto original = BuiltinText(kind, id);
+      ASSERT_TRUE(original && !original->empty()) << id;
+      const auto baseline = kind == DataKind::kKeymap
+                                ? LoadLayout(*original)
+                                : LoadLayout(kProbeKeymap, nullptr, id);
+      ASSERT_TRUE(baseline.ok()) << baseline.status();
+      for (int trial = 0; trial < 64; ++trial) {
+        SCOPED_TRACE(absl::StrCat(id, " seed=", kSeed, " trial=", trial));
+        std::string input = *original;
+        if (trial % 4 == 0) {
+          input += "\n# additional comment\n";
+        } else if (trial % 4 == 1) {
+          input.resize(random() % input.size());
+        } else if (trial % 4 == 2) {
+          const size_t offset = random() % input.size();
+          input[offset] = static_cast<char>(random() % 256);
+        } else {
+          input += "\nunknown_field: true\n";
+        }
+        const DataResolver resolver =
+            [&](DataKind requested_kind,
+                std::string_view requested_id) -> std::optional<std::string> {
+          if (kind == DataKind::kAutomaton && requested_kind == kind &&
+              requested_id == id) {
+            return input;
+          }
+          return BuiltinText(requested_kind, requested_id);
+        };
+        const auto layout = kind == DataKind::kKeymap
+                                ? LoadLayout(input)
+                                : LoadLayout(kProbeKeymap, resolver, id);
+        if (trial % 4 == 0) {
+          ASSERT_TRUE(layout.ok()) << layout.status();
+          ExpectSameLayout(**baseline, **layout);
+        }
+        if (trial % 4 == 3) ASSERT_FALSE(layout.ok());
+        if (!layout.ok()) continue;
+        for (const auto& entry : (*layout)->keys) {
+          for (const auto& output : entry.second) {
+            if (output.is_text) ASSERT_TRUE(DecodeUtf8(output.text));
+          }
+        }
+      }
+    }
+  }
+}
 
 // Loads a keymap on the 두벌식 automaton; returns the error ("" if none).
 std::string KeymapError(std::string_view keymap) {
@@ -109,6 +273,27 @@ TEST(LayoutTest, KeymapInheritance) {
             0x1161);  // overridden
   EXPECT_TRUE(l.keys.at(PackKey(CodeIndex("KeyW"), 0))[0].jamo.either);
   EXPECT_FALSE(l.keys.contains(PackKey(CodeIndex("KeyQ"), kAltGr)));
+}
+
+TEST(LayoutTest, RequiresEffectiveKeysAfterInheritance) {
+  EXPECT_TRUE(Has(KeymapError(R"(id: "empty" name: "Empty")"),
+                  "no effective key mappings"));
+  const auto inherited = LoadLayout(R"(id: "child" base: "dubeolsik")");
+  ASSERT_TRUE(inherited.ok()) << inherited.status();
+  EXPECT_FALSE((*inherited)->keys.empty());
+}
+
+TEST(LayoutTest, LimitsTextOutputByUtf8Bytes) {
+  const std::string prefix = R"(key { key: "KeyA" text: ")";
+  const std::string suffix = R"(" })";
+  const std::string limit =
+      std::string(kMaxLayoutTextBytes - std::string_view("한").size(), 'a') +
+      "한";
+  EXPECT_TRUE(KeymapError(prefix + limit + suffix).empty());
+  EXPECT_TRUE(Has(KeymapError(prefix + limit + "a" + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
+  EXPECT_TRUE(Has(KeymapError(prefix + std::string(20 * 1024, 'a') + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
 }
 
 TEST(LayoutTest, AutomatonInheritance) {

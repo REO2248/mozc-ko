@@ -1,13 +1,22 @@
 // Copyright 2026, mozc-ko contributors.
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <poll.h>
+#include <sys/inotify.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -16,6 +25,7 @@
 #include "base/random.h"
 #include "config/korean_config.h"
 #include "hangul/keycode.h"
+#include "hangul/user_layouts.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -104,6 +114,68 @@ Action ToAction(Key::Action action) {
   }
 }
 
+// Discovery and destruction of the previous catalog stay off the IPC thread.
+class LayoutCatalog {
+ public:
+  LayoutCatalog()
+      : fd_(inotify_init1(IN_NONBLOCK | IN_CLOEXEC)),
+        directory_(hangul::UserLayoutDirectory()),
+        watch_(Watch()),
+        layouts_(hangul::LoadUserLayouts()),
+        worker_([this](std::stop_token stop) { WatchForChanges(stop); }) {}
+
+  ~LayoutCatalog() {
+    worker_.request_stop();
+    worker_.join();
+    if (fd_ >= 0) close(fd_);
+  }
+
+  std::shared_ptr<const hangul::CompiledLayout> Find(std::string_view id) {
+    if (id.empty()) return nullptr;
+    std::lock_guard lock(mutex_);
+    return layouts_.Find(id);
+  }
+
+ private:
+  int Watch() const {
+    if (fd_ < 0 || directory_.empty()) return -1;
+    return inotify_add_watch(fd_, directory_.c_str(),
+                             IN_ONLYDIR | IN_DONT_FOLLOW | IN_CLOSE_WRITE |
+                                 IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE |
+                                 IN_CREATE | IN_ATTRIB | IN_DELETE_SELF |
+                                 IN_MOVE_SELF);
+  }
+
+  void WatchForChanges(std::stop_token stop) {
+    if (fd_ < 0 || directory_.empty()) return;
+    while (!stop.stop_requested()) {
+      pollfd events{fd_, POLLIN, 0};
+      // Retry the watch if the user creates/replaces the directory later.
+      const int ready = poll(&events, 1, 250);
+      if (stop.stop_requested()) return;
+      const int next_watch = Watch();
+      const bool replaced = next_watch != watch_;
+      if (replaced && watch_ >= 0) inotify_rm_watch(fd_, watch_);
+      watch_ = next_watch;
+      std::array<char, 4096> buffer;
+      const bool changed =
+          ready > 0 && read(fd_, buffer.data(), buffer.size()) > 0;
+      if (replaced || changed) {
+        auto next = hangul::LoadUserLayouts();
+        std::lock_guard lock(mutex_);
+        std::swap(next, layouts_);
+      }
+    }
+  }
+
+  const int fd_;
+  const std::filesystem::path directory_;
+  int watch_;
+  std::mutex mutex_;
+  hangul::UserLayouts layouts_;
+  std::jthread worker_;
+};
+
 struct Context {
   explicit Context(bool active)
       : session(KoreanLayout::kDubeolsik), active(active) {
@@ -113,15 +185,24 @@ struct Context {
   }
 
   void ApplySettings(const config::Config& settings,
-                     bool relaxed_test_timing) {
+                     bool relaxed_test_timing,
+                     std::shared_ptr<const hangul::CompiledLayout> custom = nullptr) {
     auto serialized = settings.SerializeAsString();
+    const auto& korean = settings.korean_config();
     if (settings_bytes && *settings_bytes == serialized) {
+      if (custom_layout != custom && !session.IsComposing() &&
+          !session.candidates()) {
+        custom_layout = std::move(custom);
+        session.SetInputMethod(ToLayout(korean.layout()), korean.engine_options(),
+                               custom_layout);
+      }
       return;
     }
     settings_bytes = std::move(serialized);
     InvalidateHistory();
-    const auto& korean = settings.korean_config();
-    session.SetInputMethod(ToLayout(korean.layout()), korean.engine_options());
+    custom_layout = std::move(custom);
+    session.SetInputMethod(ToLayout(korean.layout()), korean.engine_options(),
+                           custom_layout);
     hanja_history = config::KoreanHanjaHistoryLevel(settings);
     const bool suggestions = !settings.incognito_mode() &&
                              settings.history_learning_level() ==
@@ -165,6 +246,7 @@ struct Context {
   }
 
   std::optional<std::string> settings_bytes;
+  std::shared_ptr<const hangul::CompiledLayout> custom_layout;
   KoreanSession session;
   bool active;
   uint64_t revision = 0;
@@ -179,7 +261,9 @@ class KoreanServer {
   explicit KoreanServer(bool relaxed_test_timing)
       : relaxed_test_timing_(relaxed_test_timing),
         dictionary_(hanja::Dictionary::Open(LoadEmbeddedFile(kHanjaTable))),
-        symbols_(hanja::SymbolTable::Open(LoadEmbeddedFile(kSymbolTable))) {}
+        symbols_(hanja::SymbolTable::Open(LoadEmbeddedFile(kSymbolTable))) {
+    KoreanSession::PrepareLayouts();
+  }
 
   void Dispatch(const Request& request, Response& response) {
     if (request.operation() == Request::CLEAR_HISTORY) {
@@ -221,7 +305,9 @@ class KoreanServer {
         break;
       case Request::KEY:
         if (request.has_key()) {
-          context.ApplySettings(request.settings(), relaxed_test_timing_);
+          context.ApplySettings(
+              request.settings(), relaxed_test_timing_,
+              layouts_.Find(request.settings().korean_config().custom_layout_id()));
           SendKey(context, request.key(), request.settings().korean_config(),
                   response);
         }
@@ -361,6 +447,7 @@ class KoreanServer {
   const bool relaxed_test_timing_;
   const std::optional<hanja::Dictionary> dictionary_;
   const std::optional<hanja::SymbolTable> symbols_;
+  LayoutCatalog layouts_;
   std::unordered_map<uint64_t, Context> contexts_;
   uint64_t clock_ = 0;
   uint64_t next_id_ = Random()();

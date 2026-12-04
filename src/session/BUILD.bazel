@@ -187,6 +187,8 @@ mozc_cc_test(
         "//base:file_util",
         "//base:process_mutex",
         "//base:system_util",
+        "//hangul:layout",
+        "//hangul:jamo",
         "//hangul:layout_cc_proto",
         "//hanja:dictionary",
         "//hanja:history",

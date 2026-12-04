@@ -95,6 +95,8 @@ Debian 13 WSL 2、Fcitx 5.1.12、Clang 19.1.7、Bazel 9.0.2 の `-c opt` ビル�
 
 単独字母の表示・確定形式と合成の各スイッチも調整できる。右 Alt と右 Ctrl の代替キーを個別に無効化しても、専用の 한/영 と 한자 キーは使える。誤打訂正と候補学習は既定でオフ。漢字の選択学習は独立した設定で、既定でオン。
 
+ユーザー配列は Mozc Korean の Fcitx5 設定で選べる。[ユーザー配列の作成とインポート（韓国語）](custom-layouts-ko.md)
+
 適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。
 
 履歴ポリシーの **Read existing Hanja history only** は既存の漢字順位を読み取り、学習と提案を停止する。**Disable suggestions and history** または **Incognito mode** では提案と漢字履歴を使わず、漢字キーによる辞書変換は使える。学習した候補と漢字の選択を削除するには、韓国語サーバーが動いている状態で **Clear Korean history** の設定を開き、確認項目をオンにして確定する。

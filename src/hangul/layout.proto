@@ -76,7 +76,8 @@ message Key {
   optional string key = 1;
   // Shorthand for a single unconditional `case`. Exactly one of jamo / text /
   // case may be used.
-  optional string jamo = 2;  // "Lㄱ", "Vㅏ", "Tㄱ", "Cㄱ", "LU+1140", ...
+  // "Lㄱ", "Vㅏ", "Tㄱ", "Cㄱ", "LU+1140", "CU+111A/U+11B6", ...
+  optional string jamo = 2;
   // A single Hangul tone mark (U+302E/U+302F) attaches to the current
   // syllable. Other text is committed as-is. Empty text just commits the
   // current syllable, providing a boundary without inserting a character.

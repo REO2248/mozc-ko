@@ -138,6 +138,10 @@ absl::StatusOr<KeyOutput> CompileOutput(std::string_view when,
         absl::StrCat(where, ": exactly one of jamo / text is required"));
   }
   if (text != nullptr) {
+    if (text->size() > kMaxLayoutTextBytes) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          where, ": text exceeds ", kMaxLayoutTextBytes, " UTF-8 bytes"));
+    }
     const auto chars = DecodeUtf8(*text);
     if (!chars.has_value()) {
       return absl::InvalidArgumentError(
@@ -277,6 +281,7 @@ absl::StatusOr<T> ParseText(std::string_view text) {
   T proto;
   Collector collector;
   google::protobuf::TextFormat::Parser parser;
+  parser.SetRecursionLimit(32);
   parser.RecordErrorsTo(&collector);
   if (!parser.ParseFromString(std::string(text), &proto)) {
     return absl::InvalidArgumentError(collector.error());
@@ -328,7 +333,31 @@ absl::StatusOr<std::vector<T>> LoadChain(std::string_view text, DataKind kind,
   return chain;
 }
 
+absl::Status ApplyAutomatonChain(std::string_view text,
+                                 const DataResolver& resolver,
+                                 CompiledLayout* layout) {
+  auto chain = LoadChain<Automaton>(text, DataKind::kAutomaton, resolver);
+  if (!chain.ok()) {
+    return layout->automaton_id.empty()
+               ? chain.status()
+               : Annotate(chain.status(),
+                          absl::StrCat("automaton ", layout->automaton_id));
+  }
+  for (const auto& automaton : *chain) {
+    if (absl::Status status = ApplyAutomaton(automaton, layout); !status.ok()) {
+      return Annotate(status, absl::StrCat("automaton ", automaton.id()));
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
+
+absl::Status ValidateAutomaton(std::string_view text,
+                               const DataResolver& resolver) {
+  CompiledLayout layout;
+  return ApplyAutomatonChain(text, OrBuiltin(resolver), &layout);
+}
 
 bool RuleActive(const CombineRule& rule, const Options& options) {
   switch (rule.group) {
@@ -390,16 +419,13 @@ absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadLayout(
     return absl::NotFoundError(
         absl::StrCat("unknown automaton \"", layout->automaton_id, "\""));
   }
-  absl::StatusOr<std::vector<Automaton>> automata =
-      LoadChain<Automaton>(*text, DataKind::kAutomaton, resolve);
-  if (!automata.ok()) {
-    return Annotate(automata.status(),
-                    absl::StrCat("automaton ", layout->automaton_id));
+  if (absl::Status status = ApplyAutomatonChain(*text, resolve, layout.get());
+      !status.ok()) {
+    return status;
   }
-  for (const Automaton& a : *automata) {
-    if (absl::Status s = ApplyAutomaton(a, layout.get()); !s.ok()) {
-      return Annotate(s, absl::StrCat("automaton ", a.id()));
-    }
+  if (layout->keys.empty()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("keymap ", layout->id, ": no effective key mappings"));
   }
   return layout;
 }

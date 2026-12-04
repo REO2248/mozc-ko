@@ -423,6 +423,12 @@ void WindowManager::UpdateLayout(const commands::RendererCommand& command) {
                      reinterpret_cast<LPARAM>(window));
     }
   }
+  if (positioned) {
+    main_window_->PublishAccessibility();
+  }
+  if (cascading_visible) {
+    cascading_window_->PublishAccessibility();
+  }
 }
 
 bool WindowManager::IsAvailable() const {

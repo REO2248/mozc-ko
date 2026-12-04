@@ -43,6 +43,13 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
   if (initial.field() != edited.field()) { \
     settings->set_##field(edited.field()); \
   }
+  if (initial.custom_layout_id() != edited.custom_layout_id()) {
+    if (edited.custom_layout_id().empty()) {
+      settings->clear_custom_layout_id();
+    } else {
+      settings->set_custom_layout_id(edited.custom_layout_id());
+    }
+  }
   COPY_IF_EDITED(right_alt_toggles)
   COPY_IF_EDITED(right_ctrl_converts)
   COPY_IF_EDITED(completion)

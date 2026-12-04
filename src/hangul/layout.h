@@ -33,6 +33,7 @@
 #ifndef MOZC_HANGUL_LAYOUT_H_
 #define MOZC_HANGUL_LAYOUT_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -43,6 +44,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "hangul/condition.h"
 #include "hangul/jamo.h"
@@ -50,6 +52,10 @@
 #include "hangul/layout.pb.h"
 
 namespace mozc::hangul {
+
+// Leave room in a 16 KiB Fcitx5 response for the preceding preedit and
+// metadata.
+inline constexpr size_t kMaxLayoutTextBytes = 8 * 1024;
 
 struct KeyOutput {
   Condition when;
@@ -112,6 +118,10 @@ absl::StatusOr<std::shared_ptr<const CompiledLayout>> LoadBuiltinLayout(
 // Parses one file (without its `base` chain); used by the test runner.
 absl::StatusOr<Keymap> ParseKeymap(std::string_view text);
 absl::StatusOr<Automaton> ParseAutomaton(std::string_view text);
+
+// Validates the automaton and all inherited rules independently of a keymap.
+absl::Status ValidateAutomaton(std::string_view text,
+                               const DataResolver& resolver);
 
 }  // namespace mozc::hangul
 

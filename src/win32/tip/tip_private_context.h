@@ -140,11 +140,18 @@ struct KoreanContextState {
   };
   std::optional<TestedKey> tested_key;
 
+  // Right Alt key-down is not always delivered through ITfKeyEventSink on a
+  // 101-key keyboard. Key-up is delivered, so modifier-tap detection tracks
+  // whether another key was used while Right Alt was held.
+  bool right_alt_used = false;
+
   // A render receipt grants authority for the current rows and focused row.
   // A hidden or reused renderer window revokes it before processing a key.
   bool CheckSuggestionVisibility(HWND receiver);
   void AcceptRendererReceipt(HWND receiver, WPARAM token, HWND window,
                              int32_t focus_revision);
+  bool CancelRendererCandidates(HWND receiver, WPARAM token, HWND window,
+                                int32_t focus_revision);
 
   void AbandonEdit() {
     CancelHanja();
@@ -214,6 +221,8 @@ class TipPrivateContext {
 
   void EnsureInitialized();
   bool RefreshKoreanConfig(const config::KoreanConfig& settings);
+  bool SetKoreanCustomLayout(
+      std::shared_ptr<const hangul::CompiledLayout> layout);
   void ApplyKoreanInputSettings();
   bool KoreanSuggestionSettingsCurrent() const;
   static bool ClearKoreanHistoryIfRequested();

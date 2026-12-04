@@ -34,6 +34,8 @@ namespace mozc {
 
 inline constexpr wchar_t kHanjaRendererReceipt[] =
     L"MozcKo.Hanja.RendererReceipt";
+inline constexpr wchar_t kHanjaRendererCancel[] =
+    L"MozcKo.Hanja.RendererCancel";
 inline constexpr wchar_t kHanjaVisibleToken[] = L"MozcKo.Hanja.VisibleToken";
 inline constexpr wchar_t kHanjaVisibleReceiver[] =
     L"MozcKo.Hanja.VisibleReceiver";

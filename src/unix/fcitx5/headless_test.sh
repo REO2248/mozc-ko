@@ -96,6 +96,100 @@ export XDG_RUNTIME_DIR="$temp/runtime"
 export FCITX_DATA_DIRS="$temp/share${stage:+:$data_dir}:$fcitx_datadir"
 export FCITX_ADDON_DIRS="$addon_dir:$fcitx_libdir"
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+layouts="$XDG_CONFIG_HOME/mozc-ko/layouts"
+mkdir -p "$layouts"
+{
+  cat <<'EOF'
+id: "demo"
+name: "새 자판"
+automaton: "demo"
+key { key: "KeyR" jamo: "Lㄴ" }
+key { key: "KeyK" jamo: "Vㅏ" }
+EOF
+  printf 'key { key: "KeyF" text: "%s" }\n' "$(printf 'x%.0s' {1..8192})"
+} > "$layouts/keymap_demo.textproto"
+echo 'id: "demo" base: "sebeolsik"' > "$layouts/automaton_demo.textproto"
+echo 'invalid layout' > "$layouts/keymap_bad.textproto"
+echo 'id: "empty" name: "Empty" automaton: "dubeolsik"' > "$layouts/keymap_empty.textproto"
+printf 'id: "oversized" name: "Oversized" base: "dubeolsik"\nkey { key: "KeyF" text: "%s" }\n' \
+  "$(printf 'x%.0s' {1..20480})" > "$layouts/keymap_oversized.textproto"
+padding=$(printf 'x%.0s' {1..24000})
+for ((number = 0; number < 120; ++number)); do
+  printf 'id: "stress-%d" name: "Stress test" base: "dubeolsik"\n# %s\n' "$number" "$padding" \
+    > "$layouts/keymap_stress-$number.textproto"
+done
+cat > "$temp/old.xml" <<'EOF'
+<hangul-keyboard type="jamo-yet" id="old">
+  <map id="0"><item key="0x73" value="0x1102"/></map>
+  <combination id="0">
+    <item first="0x1102" second="0x1102" result="0x1114"/>
+  </combination>
+</hangul-keyboard>
+EOF
+python3 ../tools/ko/import_layout.py "$temp/old.xml" --id old --output "$layouts" >/dev/null
+
+test_dbus_config() {
+  local temp=$1
+  export XDG_CONFIG_HOME="$temp/dbus-config"
+  mkdir -p "$XDG_CONFIG_HOME/fcitx5"
+  ln -s "$temp/config/mozc-ko" "$XDG_CONFIG_HOME/mozc-ko"
+  MOZC_KO_PROFILE_DIR="$temp/dbus-profile" MOZC_KO_TEST_CONFIG_DBUS=1 \
+    "$temp/headless_test" -D --disable all \
+    --enable mozc-ko,dbus,keyboard,notifications > "$temp/dbus.log" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+  config=fcitx://config/inputmethod/mozc-ko
+  controller=(busctl --user --timeout=3s call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1)
+  get() { "${controller[@]}" GetConfig s "$config"; }
+  set_layout() { "${controller[@]}" SetConfig sv "$config" "a{sv}" 1 CustomLayout s "$1"; }
+  # Ask the bus itself so a premature call cannot activate the system fcitx5.
+  owned=false
+  for ((attempt = 0; attempt < 200; ++attempt)); do
+    if busctl --user --timeout=1s call org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner \
+        s org.fcitx.Fcitx5 2>/dev/null | grep -q 'b true'; then
+      owned=true
+      break
+    fi
+    sleep 0.02
+  done
+  [[ $owned == true ]]
+  get > "$temp/dbus-initial"
+  # busctl escapes non-ASCII strings, so match the stable layout ID.
+  grep -q 's "demo"' "$temp/dbus-initial"
+  set_layout demo
+  get > "$temp/dbus-saved"
+  grep -q '"CustomLayout" s "demo"' "$temp/dbus-saved"
+  file="$XDG_CONFIG_HOME/fcitx5/conf/mozc-ko.conf"
+  grep -Fxq "CustomLayout=demo" "$file"
+  # The original custom-layout branch wrote only Layout. Verify migration.
+  printf "Layout=old\n" > "$file"
+  "${controller[@]}" ReloadAddonConfig s mozc-ko
+  get > "$temp/dbus-reloaded"
+  grep -q '"CustomLayout" s "old"' "$temp/dbus-reloaded"
+
+  rm "$file"
+  mkdir "$file" # Blocks the final rename even when running as root.
+  if set_layout demo > "$temp/dbus-save-error" 2>&1; then exit 1; fi
+  grep -q "Could not save Mozc Korean settings" "$temp/dbus-save-error"
+  get > "$temp/dbus-after-failure"
+  grep -q '"CustomLayout" s "old"' "$temp/dbus-after-failure"
+  grep -q "Could not save Mozc Korean settings" "$temp/dbus-after-failure"
+  grep -q "Test desktop notification: Could not save Mozc Korean settings" "$temp/dbus.log"
+  rmdir "$file"
+  set_layout @settings
+  get > "$temp/dbus-after-recovery"
+  grep -q '"CustomLayout" s "@settings"' "$temp/dbus-after-recovery"
+  if grep -q "Could not save Mozc Korean settings" "$temp/dbus-after-recovery"; then exit 1; fi
+}
+export -f test_dbus_config
+if ! timeout 15 dbus-run-session -- bash -euo pipefail -c 'test_dbus_config "$1"' bash "$temp"; then
+  cat "$temp"/dbus-* "$temp/dbus.log" 2>/dev/null || true
+  echo 'Fcitx5 input method D-Bus configuration test failed' >&2
+  exit 1
+fi
+echo 'PASS Fcitx input method D-Bus settings, save, reload, save error and recovery'
+
 # Default to relaxed functional checks. Set to 0 to exercise the production
 # IPC and candidate budgets throughout the suite.
 export MOZC_KO_TEST_RELAXED_TIMING="${MOZC_KO_TEST_RELAXED_TIMING:-1}"
@@ -103,9 +197,11 @@ start_server() {
   : > "$temp/server.log"
   "$server" --log_dir="$temp" >> "$temp/server.log" 2>&1 &
   server_pid=$!
-  local attempt
-  for ((attempt = 0; attempt < 100; ++attempt)); do
-    kill -0 "$server_pid"
+  # "endpoint ready" only means listen() succeeded; startup may still be slow
+  # under load, so wait against a wall-clock deadline instead of a fixed count.
+  local deadline=$((SECONDS + 20))
+  while ((SECONDS < deadline)); do
+    kill -0 "$server_pid" 2>/dev/null || return 1
     if grep -q "Korean Fcitx5 endpoint ready" "$temp/server.log" &&
        [[ -d "$MOZC_KO_PROFILE_DIR" ]]; then
       return 0
@@ -113,6 +209,27 @@ start_server() {
     sleep 0.02
   done
   echo 'Korean server failed to create a fresh profile and listen' >&2
+  return 1
+}
+# Wait for the headless client to publish its restart request. Under load the
+# client's own startup and 가 composition can take longer than a fixed count of
+# polls, so use a generous wall-clock ceiling like start_server and only stop
+# early when the client has already exited.
+wait_for_restart_request() {
+  local log=$1
+  local what=$2
+  local deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
+    if [[ -f "$temp/restart/request" ]]; then
+      return 0
+    fi
+    if ! kill -0 "$restart_client_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.02
+  done
+  cat "$log" >&2
+  echo "Headless client did not request $what" >&2
   return 1
 }
 start_server
@@ -207,26 +324,37 @@ stop_server
 mkdir "$temp/restart"
 MOZC_KO_TEST_RESTART_DIR="$temp/restart" timeout 20 "${headless[@]}" > "$temp/restart.log" 2>&1 &
 restart_client_pid=$!
-for ((attempt = 0; attempt < 100; ++attempt)); do
-  if [[ -f "$temp/restart/request" ]]; then
-    break
-  fi
-  if ! kill -0 "$restart_client_pid" 2>/dev/null; then
-    break
-  fi
-  sleep 0.02
-done
-if [[ ! -f "$temp/restart/request" ]]; then
-  cat "$temp/restart.log" >&2
-  echo 'Headless client did not request a server restart' >&2
-  exit 1
-fi
+wait_for_restart_request "$temp/restart.log" a server restart
 start_server
-touch "$temp/restart/ready"
+: > "$temp/restart/ready"
 if wait "$restart_client_pid"; then
   grep '^PASS ' "$temp/restart.log"
 else
   cat "$temp/restart.log" >&2
+  exit 1
+fi
+restart_client_pid=
+
+# Restart while a composition is live. The stale session must commit exactly
+# once and pass Space, then the same input context must recover even if the
+# replacement server is not scheduled for the first few keys. The IPC race
+# proxy injects the timeout deterministically so the test can run under the
+# production key deadline instead of the relaxed one.
+rm -f -- "$temp/restart/request" "$temp/restart/ready"
+MOZC_KO_TEST_RESTART_DIR="$temp/restart" \
+MOZC_KO_TEST_RESTART_DURING_COMPOSITION=1 \
+MOZC_KO_TEST_IPC_RACE=1 \
+MOZC_KO_TEST_RELAXED_TIMING=0 \
+  timeout 75 "${headless[@]}" > "$temp/restart_composition.log" 2>&1 &
+restart_client_pid=$!
+wait_for_restart_request "$temp/restart_composition.log" a restart during composition
+stop_server
+start_server
+: > "$temp/restart/ready"
+if wait "$restart_client_pid"; then
+  grep '^PASS ' "$temp/restart_composition.log"
+else
+  cat "$temp/restart_composition.log" >&2
   exit 1
 fi
 restart_client_pid=

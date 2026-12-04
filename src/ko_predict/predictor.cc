@@ -111,12 +111,9 @@ std::vector<std::string> PrefixKeys(std::string_view prefix) {
 
 class Model {
  public:
-  explicit Model(std::string bytes) : bytes_(std::move(bytes)) {}
-
-  bool Init() {
+  bool Init(std::string_view data) {
     constexpr size_t kBundleHeaderBytes = 8;
     constexpr size_t kHeaderBytes = 20;
-    std::string_view data(bytes_);
     if (data.starts_with("KPB1")) {
       if (data.size() < kBundleHeaderBytes) {
         return false;
@@ -301,7 +298,6 @@ class Model {
     return true;
   }
 
-  const std::string bytes_;
   std::string_view nodes_;
   std::string_view edges_;
   std::string_view words_;
@@ -502,19 +498,28 @@ void AddCandidate(std::string_view candidate, size_t limit,
 }  // namespace
 
 struct Predictor::Impl {
-  explicit Impl(std::string bytes)
-      : model(std::move(bytes)), history(std::make_unique<History>()) {}
-
+  std::string owned_bytes;
   Model model;
-  std::unique_ptr<History> history;
+  std::unique_ptr<History> history = std::make_unique<History>();
 };
 
 Predictor::Predictor(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Predictor::~Predictor() = default;
 
 std::unique_ptr<Predictor> Predictor::FromModel(std::string model) {
-  auto impl = std::make_unique<Impl>(std::move(model));
-  if (!impl->model.Init()) {
+  auto impl = std::make_unique<Impl>();
+  impl->owned_bytes = std::move(model);
+  const std::string_view bytes = impl->owned_bytes;
+  return Create(std::move(impl), bytes);
+}
+
+std::unique_ptr<Predictor> Predictor::FromModelView(std::string_view model) {
+  return Create(std::make_unique<Impl>(), model);
+}
+
+std::unique_ptr<Predictor> Predictor::Create(std::unique_ptr<Impl> impl,
+                                             std::string_view bytes) {
+  if (!impl->model.Init(bytes)) {
     return nullptr;
   }
   return std::unique_ptr<Predictor>(new Predictor(std::move(impl)));

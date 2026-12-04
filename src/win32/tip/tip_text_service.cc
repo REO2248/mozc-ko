@@ -70,6 +70,7 @@
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/win32_window_util.h"
+#include "win32/tip/korean_layout_loader.h"
 #include "win32/tip/korean_replay_keyboard.h"
 #include "win32/tip/tip_display_attributes.h"
 #include "win32/tip/tip_dll_module.h"
@@ -1142,6 +1143,18 @@ class TipTextServiceImpl
           ::PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
     }
   }
+  void PollKoreanLayout() override {
+    // The configuration timer remains a fallback. Polling here lets a load
+    // that finished between timer ticks apply before this key starts a new
+    // composition.
+    korean_layout_loader_.Poll();
+    bool update_ui = false;
+    for (const auto& [context, wrapper] : private_context_map_) {
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(
+          korean_layout_loader_.layout());
+    }
+    if (update_ui) PostUIUpdateMessage();
+  }
 
   bool KoreanSuggestionPolicyCurrent() const override {
     return korean_config_loaded_ &&
@@ -1264,8 +1277,34 @@ class TipTextServiceImpl
     }
   }
 
+  void ObserveKoreanRightAlt(const MSG& msg) {
+    const bool down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
+    const bool up = msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP;
+    if ((!down && !up) || (msg.lParam & TipEditSession::kKoreanReplay)) {
+      return;
+    }
+    const UINT vk = LOWORD(msg.wParam);
+    const bool extended = (static_cast<uint32_t>(msg.lParam) & (1u << 24)) != 0;
+    const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
+    auto* thread = GetThreadContext();
+    if (right_alt) {
+      if (down) {
+        const bool other_modifier =
+            (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
+            (::GetKeyState(VK_SHIFT) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+            (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+        thread->NoteRightAltDown(other_modifier);
+      }
+    } else if (down) {
+      thread->NoteKeyWhileRightAltDown();
+    }
+  }
+
   void OnKoreanMessage(MSG& msg) {
     korean_replay_keyboard_.Restore(&msg);
+    ObserveKoreanRightAlt(msg);
     const bool carrier =
         msg.hwnd == task_window_handle_ && msg.message == kKoreanWorkMessage;
     if (carrier && korean_replay_) {
@@ -1313,14 +1352,18 @@ class TipTextServiceImpl
       return;
     }
 
+    // A background layout load may have completed while no context existed.
+    PollKoreanLayout();
+
     // If this |context| has not been registered, create our own private data
     // then associate it with |context|.
     auto source = ComQuery<ITfSource>(context);
     if (!source) {
       // In general this should not happen.
       // Register private context without sink-cleanup callback.
-      private_context_map_.emplace(
-          context, std::make_unique<PrivateContextWrapper>([]() {}));
+      auto wrapper = std::make_unique<PrivateContextWrapper>([]() {});
+      wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
+      private_context_map_.emplace(context, std::move(wrapper));
       return;
     }
 
@@ -1345,19 +1388,20 @@ class TipTextServiceImpl
 #endif
 
     // Register private context with sink-cleanup callback.
-    private_context_map_.emplace(
-        context, std::make_unique<PrivateContextWrapper>(
-                     [=, source = std::move(source)]() {
-                       if (text_edit_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(text_edit_sink_cookie);
-                       }
-                       if (text_layout_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(text_layout_sink_cookie);
-                       }
-                       if (status_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(status_sink_cookie);
-                       }
-                     }));
+    auto wrapper = std::make_unique<PrivateContextWrapper>(
+        [=, source = std::move(source)]() {
+          if (text_edit_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(text_edit_sink_cookie);
+          }
+          if (text_layout_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(text_layout_sink_cookie);
+          }
+          if (status_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(status_sink_cookie);
+          }
+        });
+    wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
+    private_context_map_.emplace(context, std::move(wrapper));
   }
 
   void RemovePrivateContextIfExists(ITfContext* context) {
@@ -1631,8 +1675,8 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
-      GetKoreanHanjaTables();
-      KoreanSession::PrepareHanjaModels();
+      // Explicit Hanja conversion initializes its tables and models on demand.
+      KoreanSession::PrepareLayouts();
       // Initialize the system's grapheme data before the first TSF key.
       HasGraphemeBoundaries({}, L"가", {});
       WatchKoreanConfig();
@@ -1647,6 +1691,7 @@ class TipTextServiceImpl
     hanja_history_.reset();
 #endif
     korean_config_loaded_ = false;
+    korean_layout_loader_.Reset();
     ui_update_posted_ = false;
     if (korean_config_watch_) {
       ::FindCloseChangeNotification(korean_config_watch_);
@@ -1693,6 +1738,7 @@ class TipTextServiceImpl
       if (wrapper->get()->korean_state()->editing) return;
     }
     if (KoreanSuggestionPolicyCurrent()) {
+      PollKoreanLayout();
       FlushKoreanHanjaChoices();
       return;
     }
@@ -1729,6 +1775,8 @@ class TipTextServiceImpl
     FlushKoreanHanjaChoices();
 #endif
     const auto korean = config::ReadKoreanConfig(*settings);
+    korean_layout_loader_.Select(korean.custom_layout_id());
+    korean_layout_loader_.Poll();
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
                          !settings->incognito_mode() &&
                          settings->history_learning_level() ==
@@ -1736,6 +1784,7 @@ class TipTextServiceImpl
     bool update_ui = false;
     for (const auto& [context, wrapper] : private_context_map_) {
       update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
       update_ui |= wrapper->get()->korean_state()->InvalidateHanjaHistory(
           hanja_allowed, GetKoreanHanjaHistory().get());
       if (!allowed) {
@@ -1802,6 +1851,19 @@ class TipTextServiceImpl
     return message;
   }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  static UINT RendererCancelMessage() {
+    static const UINT message = ::RegisterWindowMessageW(kHanjaRendererCancel);
+    return message;
+  }
+
+  static UINT RendererMouseMessage() {
+    static const UINT message =
+        ::RegisterWindowMessageW(kMessageReceiverMessageName);
+    return message;
+  }
+#endif
+
   HRESULT InitRendererCallbackWindow() {
     if (::IsWindow(renderer_callback_window_handle_)) {
       return S_FALSE;
@@ -1820,6 +1882,23 @@ class TipTextServiceImpl
       renderer_callback_window_handle_ = nullptr;
       return E_FAIL;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (const UINT cancel_message = RendererCancelMessage()) {
+      // Losing this filter only disables cancellation from the candidate
+      // window; Close then fails closed. Log it so the failure is traceable.
+      if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                           cancel_message)) {
+        LOG(ERROR) << "ChangeMessageFilter failed for the renderer cancel "
+                      "message";
+      }
+    }
+    if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                         RendererMouseMessage())) {
+      ::DestroyWindow(renderer_callback_window_handle_);
+      renderer_callback_window_handle_ = nullptr;
+      return E_FAIL;
+    }
+#endif
     return S_OK;
   }
 
@@ -1841,13 +1920,40 @@ class TipTextServiceImpl
     }
 
     if (window_handle == self->renderer_callback_window_handle_) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (message != 0 && message == RendererCancelMessage()) {
+        return TipEditSession::CancelRendererCandidates(
+            self, wparam, reinterpret_cast<HWND>(lparam));
+      }
+#endif
       if (message == RendererCallbackMessage()) {
         self->OnRendererCallback(wparam, lparam);
         return 0;
       }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (message == RendererMouseMessage()) {
+        self->OnRendererMouseCallback(wparam, lparam);
+        return 0;
+      }
+#endif
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  void OnRendererMouseCallback(WPARAM wparam, LPARAM lparam) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    if (FAILED(thread_mgr_->GetFocus(&document_manager)) || !document_manager) {
+      return;
+    }
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (FAILED(document_manager->GetTop(&context)) || !context) {
+      return;
+    }
+    TipEditSession::OnRendererCallbackAsync(this, context.get(), wparam,
+                                            lparam);
+  }
+#endif
 
   void OnRendererCallback(WPARAM wparam, LPARAM lparam) {
     wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
@@ -1926,6 +2032,7 @@ class TipTextServiceImpl
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
   bool korean_config_loaded_ = false;
+  KoreanLayoutLoader korean_layout_loader_;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   std::shared_ptr<const hanja::History> hanja_history_;
   hanja::PendingChoices hanja_choices_;
@@ -1943,6 +2050,9 @@ wil::com_ptr_nothrow<TipTextService> TipTextServiceFactory::Create() {
 bool TipTextServiceFactory::OnDllProcessAttach(HINSTANCE module_handle,
                                                bool static_loading) {
   g_module = module_handle;
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  SystemUtil::SetWindowsTipModule(module_handle);
+#endif
   g_tls_index = ::TlsAlloc();
   if (!TipTextServiceImpl::OnDllProcessAttach(module_handle)) {
     return false;
