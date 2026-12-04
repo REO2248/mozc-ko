@@ -1885,7 +1885,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryReplayedKeyFollowsCommittedSyllable) {
 
 TEST_F(KoreanTsfTest, LegacyTransitoryPassThroughEnterIsReplayedAfterCommit) {
   const std::wstring path =
-      L"Software\mozc-ko-tsf-test-" + std::to_wstring(::GetCurrentProcessId());
+      L"Software\\mozc-ko-tsf-test-" + std::to_wstring(::GetCurrentProcessId());
   wil::unique_hkey root;
   ASSERT_EQ(::RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr,
                               REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
