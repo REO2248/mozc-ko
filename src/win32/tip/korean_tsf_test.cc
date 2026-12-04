@@ -425,7 +425,8 @@ class TextStore final
   bool HasPending() const { return pending != 0; }
   STDMETHODIMP GetStatus(TS_STATUS* status) override {
     *status = {.dwDynamicFlags = read_only ? DWORD{TS_SD_READONLY} : DWORD{0},
-               .dwStaticFlags = TS_SS_NOHIDDENTEXT};
+               .dwStaticFlags = TS_SS_NOHIDDENTEXT |
+                                (transitory ? DWORD{TS_SS_TRANSITORY} : 0)};
     return S_OK;
   }
   STDMETHODIMP GetAttribute(REFGUID id, VARIANT* value) override {
@@ -706,6 +707,7 @@ class TextStore final
   bool layout_from_caret = false;
   LONG layout_preedit_length = 0;
   bool read_only = false;
+  bool transitory = false;
   bool fail_selection = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
@@ -1570,6 +1572,25 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
       }
     }
   }
+  void MarkLegacyTransitory() {
+    store_->transitory = true;
+    // Undocumented CUAS marker also used by TipTransitoryExtension.
+    const GUID emulated_document = {
+        0xa94c5fd2,
+        0xc471,
+        0x4031,
+        {0x95, 0x46, 0x70, 0x9c, 0x17, 0x30, 0x0c, 0xb9}};
+    const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+    ASSERT_TRUE(compartments);
+    wil::com_ptr_nothrow<ITfCompartment> compartment;
+    ASSERT_TRUE(SUCCEEDED(
+        compartments->GetCompartment(emulated_document, &compartment)));
+    VARIANT value = {};
+    value.vt = VT_I4;
+    value.intVal = 1;
+    ASSERT_TRUE(SUCCEEDED(compartment->SetValue(owner_id_, &value)));
+  }
+
   KoreanContextState& State() {
     return *service_.private_context.korean_state();
   }
@@ -1601,6 +1622,15 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   bool com_ = false;
   std::string original_config_;
 };
+
+TEST_F(KoreanTsfTest, LegacyTransitoryInputCommitsCompletedSyllables) {
+  MarkLegacyTransitory();
+  Type("gk");
+  EXPECT_EQ(store_->text, L"") << "preedit stays internal in legacy stores";
+  Type("rry");
+  Key(VK_SPACE);
+  EXPECT_EQ(store_->text, L"학교 ");
+}
 
 constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
 
