@@ -423,4 +423,6 @@ message KoreanConfig {
   }
   optional NoSpaceToggle no_space_toggle = 18
       [default = NO_SPACE_TOGGLE_DISABLED];
+  // When present, use this user keymap. layout is the built-in fallback.
+  optional string custom_layout_id = 19;
 }

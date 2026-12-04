@@ -31,6 +31,7 @@ class KoreanSettingsPage : public QWidget {
   QPushButton* clear_history_button() const { return clear_history_; }
 
  private:
+  config::KoreanConfig::Layout loaded_layout_ = config::KoreanConfig::DUBEOLSIK;
   QComboBox* layout_;
   QComboBox* order_;
   QComboBox* isolated_jamo_;

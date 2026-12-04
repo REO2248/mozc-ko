@@ -4,6 +4,7 @@
 #include <linux/input-event-codes.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -48,6 +50,7 @@
 #include "fcitx/candidatelist.h"
 #include "fcitx/inputcontext.h"
 #include "fcitx/inputcontextmanager.h"
+#include "fcitx/inputmethodengine.h"
 #include "fcitx/inputpanel.h"
 #include "fcitx/instance.h"
 #include "fcitx/surroundingtext.h"
@@ -128,6 +131,7 @@ class Notifications final : public fcitx::AddonInstance {
       const std::string&, uint32_t, const std::string&, const std::string&,
       const std::string& body, const std::vector<std::string>&, int32_t,
       fcitx::NotificationActionCallback, fcitx::NotificationClosedCallback) {
+    std::cout << "Test desktop notification: " << body << '\n';
     messages_.push_back(body);
     if (on_message_) {
       instance_.eventDispatcher().schedule(on_message_);
@@ -141,6 +145,25 @@ class Notifications final : public fcitx::AddonInstance {
   fcitx::Instance& instance_;
   std::vector<std::string>& messages_;
   std::function<void()>& on_message_;
+};
+
+// The fcitx5 binary links its built-in keyboard addon, which a standalone test
+// binary cannot load. Supply the keyboard-us entry that the test profile names.
+class TestKeyboard final : public fcitx::InputMethodEngine {
+ public:
+  std::vector<fcitx::InputMethodEntry> listInputMethods() override {
+    std::vector<fcitx::InputMethodEntry> entries;
+    entries.emplace_back("keyboard-us", "English (US)", "en", "keyboard");
+    return entries;
+  }
+  void keyEvent(const fcitx::InputMethodEntry&, fcitx::KeyEvent&) override {}
+};
+
+class TestKeyboardFactory final : public fcitx::AddonFactory {
+ public:
+  fcitx::AddonInstance* create(fcitx::AddonManager*) override {
+    return new TestKeyboard;
+  }
 };
 
 class TestNotificationsFactory final : public fcitx::AddonFactory {
@@ -395,10 +418,10 @@ void Run(fcitx::Instance& instance, bool& draw,
     if (std::getenv("MOZC_KO_TEST_RESTART_DURING_COMPOSITION")) {
       Require(proxy != nullptr,
               "restart during composition needs the IPC race proxy");
-      const auto preedit = [&] {
+      const auto preedit = [ic] {
         return ic->inputPanel().clientPreedit().toString();
       };
-      const auto expect_commit = [&](std::string text) {
+      const auto expect_commit = [frontend](std::string text) {
         frontend->call<TestFrontend::pushCommitExpectation>(std::move(text));
       };
       // Compose 가 so the server restart happens with a live session.
@@ -1021,6 +1044,112 @@ void Run(fcitx::Instance& instance, bool& draw,
   Require(send(FcitxKey_4, KEY_4) && preedit() == "ㅛ",
           "Sebeolsik 390 layout setting ignored");
   ic->reset();
+  set_settings({{"Layout", "두벌식"}, {"Completion", "False"}});
+  std::cout << "PASS settings reload, Sebeolsik and direct-mode pass-through\n";
+
+  const char* config_home = std::getenv("XDG_CONFIG_HOME");
+  Require(config_home, "missing isolated Fcitx config home");
+  const auto layouts =
+      std::filesystem::path(config_home) / "mozc-ko" / "layouts";
+  fcitx::RawConfig description;
+  addon->getConfig()->dumpDescription(description);
+  const auto* choice = description.valueByPath("Settings/CustomLayout/Enum/1");
+  const auto* tooltip = description.valueByPath("Settings/CustomLayout/Tooltip");
+  Require(
+      choice && *choice == "demo" && tooltip &&
+          tooltip->find("keymap_bad.textproto") != std::string::npos &&
+          tooltip->find("no effective key mappings") != std::string::npos &&
+          tooltip->find("text exceeds 8192 UTF-8 bytes") != std::string::npos,
+      "Fcitx config did not list the validated layout and diagnostics");
+  fcitx::RawConfig edited;
+  edited.setValueByPath("CustomLayout", "demo");
+  addon->setConfig(edited);
+  for (int input = 0; input < 10; ++input) {
+    const auto other_uuid =
+        frontend->call<TestFrontend::createInputContext>("fresh");
+    auto* other = instance.inputContextManager().findByUUID(other_uuid);
+    Require(other, "missing fresh input context");
+    other->setCapabilityFlags(capabilities);
+    ic->focusOut();
+    other->focusIn();
+    instance.setCurrentInputMethod(other, "mozc-ko", true);
+    Require(frontend->call<TestFrontend::sendKeyEvent>(
+                other_uuid,
+                fcitx::Key(FcitxKey_r, fcitx::KeyStates(), KEY_R + 8), false) &&
+                other->inputPanel().clientPreedit().toString() == "ㄴ",
+            "first key in a new context did not use the preloaded layout");
+    other->reset();
+    other->focusOut();
+    frontend->call<TestFrontend::destroyInputContext>(other_uuid);
+    ic->focusIn();
+  }
+  std::cout
+      << "PASS first keys use the preloaded layout in 10 fresh contexts\n";
+
+  Require(
+      send(FcitxKey_r, KEY_R) && send(FcitxKey_k, KEY_K) && preedit() == "나",
+      "Fcitx layout selection did not reach the server");
+  expect_commit("나" + std::string(8192, 'x'));
+  Require(send(FcitxKey_f, KEY_F) && preedit().empty(),
+          "8192-byte text mapping did not commit with existing preedit");
+  std::cout << "PASS 8192-byte text mapping commits existing preedit\n";
+
+  edited.setValueByPath("CustomLayout", "old");
+  addon->setConfig(edited);
+  ic->reset();
+  Require(
+      send(FcitxKey_s, KEY_S) && send(FcitxKey_s, KEY_S) && preedit() == "ᄔᅠ",
+      "imported libhangul layout lost the old repeated initial");
+  expect_commit("ᄔᅠ");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "imported old initial did not commit");
+  std::cout << "PASS imported libhangul old layout types a repeated initial\n";
+
+  edited.setValueByPath("CustomLayout", "demo");
+  addon->setConfig(edited);
+  ic->reset();
+  const auto replaced = layouts / "keymap_demo.textproto";
+  std::filesystem::remove(replaced);
+  Require(mkfifo(replaced.c_str(), 0600) == 0,
+          "could not replace layout with FIFO");
+  const auto deadline = Clock::now() + std::chrono::seconds(2);
+  do {
+    ic->reset();
+    Require(send(FcitxKey_r, KEY_R) && (preedit() == "ㄴ" || preedit() == "ㄱ"),
+            "first key passed through during layout reload");
+    if (preedit() == "ㄱ") break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+  } while (Clock::now() < deadline);
+  Require(preedit() == "ㄱ", "layout reload did not fall back from FIFO");
+  std::cout
+      << "PASS first key stays consumed during reload and FIFO fallback\n";
+
+  edited.setValueByPath("CustomLayout", "empty");
+  addon->setConfig(edited);
+  ic->reset();
+  ga();
+  std::cout << "PASS keyless layout falls back to built-in composition\n";
+
+  const auto custom_config_path =
+      std::filesystem::path(config_home) / "fcitx5/conf/mozc-ko.conf";
+  {
+    fcitx::RawConfig raw;
+    addon->getConfig()->save(raw);
+    raw.setValueByPath("CustomLayout", std::string(8192, 'x'));
+    const auto close_file = [](FILE* fd) { std::fclose(fd); };
+    std::unique_ptr<FILE, decltype(close_file)> file(
+        std::fopen(custom_config_path.c_str(), "wb"), close_file);
+    Require(file && fcitx::writeAsIni(raw, file.get()),
+            "could not write test INI");
+  }
+  addon->reloadConfig();
+  ic->reset();
+  ga();
+  std::cout << "PASS oversized layout ID in INI falls back within IPC limit\n";
+  ic->reset();
+  edited.setValueByPath("CustomLayout", "@settings");
+  addon->setConfig(edited);
+
   set_settings({{"Layout", "신세벌식 P2"}, {"Typo", "True"}});
   Require(send(FcitxKey_j, KEY_J) && send(FcitxKey_t, KEY_T) &&
               send(FcitxKey_e, KEY_E) && preedit() == "엽",
@@ -1196,8 +1325,8 @@ void Run(fcitx::Instance& instance, bool& draw,
   }
   Require(failed && setting("Layout") == "세벌식 최종 옛한글" &&
               notifications.messages.size() == notice_count + 1 &&
-              notifications.messages.back() ==
-                  "Could not save Mozc Korean settings.",
+              notifications.messages.back().starts_with(
+                  "Could not save Mozc Korean settings."),
           "failed save applied a setting or missed its desktop notification");
   std::filesystem::remove(config_path);
   std::filesystem::rename(backup, config_path);
@@ -1427,10 +1556,17 @@ int main(int argc, char** argv) {
   }
   TestUiFactory ui;
   TestNotificationsFactory notifications;
+  TestKeyboardFactory keyboard;
+  fcitx::StaticAddonRegistry dbus_registry{{"notifications", &notifications},
+                                           {"keyboard", &keyboard}};
   fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui},
                                       {"notifications", &notifications}};
   fcitx::Instance instance(argc, argv);
   std::unique_ptr<fcitx::EventSourceTime> restart_timer;
+  if (std::getenv("MOZC_KO_TEST_CONFIG_DBUS")) {
+    instance.addonManager().registerDefaultLoader(&dbus_registry);
+    return instance.exec();
+  }
   instance.addonManager().registerDefaultLoader(&registry);
   instance.eventDispatcher().schedule([&] {
     Check(instance,

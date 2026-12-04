@@ -154,13 +154,15 @@ void ExpectSameLayout(const CompiledLayout& expected,
 TEST(LayoutTest, SeededLayoutFiles) {
   constexpr unsigned kSeed = 0x4C41594F;
   std::mt19937 random(kSeed);
+  constexpr std::string_view kProbeKeymap =
+      R"(id: "test" key { key: "KeyR" jamo: "Lㄱ" })";
   for (const auto kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
     for (const std::string& id : BuiltinIds(kind)) {
       const auto original = BuiltinText(kind, id);
       ASSERT_TRUE(original && !original->empty()) << id;
       const auto baseline = kind == DataKind::kKeymap
                                 ? LoadLayout(*original)
-                                : LoadLayout("id: \"test\"", nullptr, id);
+                                : LoadLayout(kProbeKeymap, nullptr, id);
       ASSERT_TRUE(baseline.ok()) << baseline.status();
       for (int trial = 0; trial < 64; ++trial) {
         SCOPED_TRACE(absl::StrCat(id, " seed=", kSeed, " trial=", trial));
@@ -186,7 +188,7 @@ TEST(LayoutTest, SeededLayoutFiles) {
         };
         const auto layout = kind == DataKind::kKeymap
                                 ? LoadLayout(input)
-                                : LoadLayout("id: \"test\"", resolver, id);
+                                : LoadLayout(kProbeKeymap, resolver, id);
         if (trial % 4 == 0) {
           ASSERT_TRUE(layout.ok()) << layout.status();
           ExpectSameLayout(**baseline, **layout);
@@ -271,6 +273,27 @@ TEST(LayoutTest, KeymapInheritance) {
             0x1161);  // overridden
   EXPECT_TRUE(l.keys.at(PackKey(CodeIndex("KeyW"), 0))[0].jamo.either);
   EXPECT_FALSE(l.keys.contains(PackKey(CodeIndex("KeyQ"), kAltGr)));
+}
+
+TEST(LayoutTest, RequiresEffectiveKeysAfterInheritance) {
+  EXPECT_TRUE(Has(KeymapError(R"(id: "empty" name: "Empty")"),
+                  "no effective key mappings"));
+  const auto inherited = LoadLayout(R"(id: "child" base: "dubeolsik")");
+  ASSERT_TRUE(inherited.ok()) << inherited.status();
+  EXPECT_FALSE((*inherited)->keys.empty());
+}
+
+TEST(LayoutTest, LimitsTextOutputByUtf8Bytes) {
+  const std::string prefix = R"(key { key: "KeyA" text: ")";
+  const std::string suffix = R"(" })";
+  const std::string limit =
+      std::string(kMaxLayoutTextBytes - std::string_view("한").size(), 'a') +
+      "한";
+  EXPECT_TRUE(KeymapError(prefix + limit + suffix).empty());
+  EXPECT_TRUE(Has(KeymapError(prefix + limit + "a" + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
+  EXPECT_TRUE(Has(KeymapError(prefix + std::string(20 * 1024, 'a') + suffix),
+                  "text exceeds 8192 UTF-8 bytes"));
 }
 
 TEST(LayoutTest, AutomatonInheritance) {

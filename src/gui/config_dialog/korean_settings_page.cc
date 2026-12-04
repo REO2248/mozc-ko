@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStringList>
 #include <QVBoxLayout>
 #include <array>
 #include <cstddef>
@@ -19,6 +20,7 @@
 
 #include "config/korean_config.h"
 #include "hangul/layout.pb.h"
+#include "hangul/user_layouts.h"
 #include "protocol/config.pb.h"
 
 namespace mozc::gui {
@@ -121,6 +123,24 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
                        tr("두벌식 옛한글"), tr("세벌식 최종 옛한글"),
                        tr("신세벌식 P2"), tr("신세벌식 2012"),
                        tr("갈마들이 공세벌식 3-2014")});
+  const auto catalog =
+      hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
+  for (const auto& layout : catalog.layouts) {
+    const auto id = QString::fromStdString(layout->id);
+    layout_->addItem(
+        tr("%1 (%2)").arg(QString::fromStdString(layout->name), id), id);
+  }
+  if (!catalog.errors.empty()) {
+    QStringList errors;
+    for (const auto& error : catalog.errors) {
+      errors.append(QString::fromStdString(error));
+    }
+    auto* diagnostics = new QLabel(errors.join(u'\n'));
+    diagnostics->setTextFormat(Qt::PlainText);
+    diagnostics->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    diagnostics->setWordWrap(true);
+    keyboard_form->addRow(diagnostics);
+  }
   setFocusProxy(layout_);
   auto* keys = new QLabel(
       tr("한/영 switches Korean/English. 한자 opens Hanja conversion."));
@@ -238,7 +258,17 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
 void KoreanSettingsPage::Load(
     const KoreanConfig& settings,
     config::Config::HistoryLearningLevel history_policy, bool incognito) {
-  layout_->setCurrentIndex(settings.layout());
+  loaded_layout_ = settings.layout();
+  layout_->setCurrentIndex(loaded_layout_);
+  if (!settings.custom_layout_id().empty()) {
+    const auto id = QString::fromStdString(settings.custom_layout_id());
+    int index = layout_->findData(id);
+    if (index < 0) {
+      layout_->addItem(tr("Unavailable custom layout (%1)").arg(id), id);
+      index = layout_->count() - 1;
+    }
+    layout_->setCurrentIndex(index);
+  }
   const auto& options = settings.engine_options();
   order_->setCurrentIndex(options.order());
   isolated_jamo_->setCurrentIndex(options.isolated_jamo());
@@ -259,12 +289,22 @@ void KoreanSettingsPage::Load(
 }
 
 config::KoreanConfig::Layout KoreanSettingsPage::selected_layout() const {
-  return static_cast<KoreanConfig::Layout>(layout_->currentIndex());
+  return layout_->currentData().toString().isEmpty()
+             ? static_cast<KoreanConfig::Layout>(layout_->currentIndex())
+             : loaded_layout_;
 }
 
 void KoreanSettingsPage::Save(const config::Config& initial,
                               config::Config* config) const {
   KoreanConfig edited;
+  const auto id = layout_->currentData().toString();
+  if (id.isEmpty()) {
+    edited.set_layout(
+        static_cast<KoreanConfig::Layout>(layout_->currentIndex()));
+  } else {
+    edited.set_layout(initial.korean_config().layout());
+    edited.set_custom_layout_id(id.toStdString());
+  }
   edited.set_no_space_mode(no_space_mode_->isChecked());
   edited.set_no_space_keys(
       static_cast<KoreanConfig::NoSpaceKeys>(no_space_keys_->currentIndex()));

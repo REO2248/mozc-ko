@@ -70,6 +70,7 @@
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/win32_window_util.h"
+#include "win32/tip/korean_layout_loader.h"
 #include "win32/tip/korean_replay_keyboard.h"
 #include "win32/tip/tip_display_attributes.h"
 #include "win32/tip/tip_dll_module.h"
@@ -1142,6 +1143,18 @@ class TipTextServiceImpl
           ::PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
     }
   }
+  void PollKoreanLayout() override {
+    // The configuration timer remains a fallback. Polling here lets a load
+    // that finished between timer ticks apply before this key starts a new
+    // composition.
+    korean_layout_loader_.Poll();
+    bool update_ui = false;
+    for (const auto& [context, wrapper] : private_context_map_) {
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(
+          korean_layout_loader_.layout());
+    }
+    if (update_ui) PostUIUpdateMessage();
+  }
 
   bool KoreanSuggestionPolicyCurrent() const override {
     return korean_config_loaded_ &&
@@ -1313,14 +1326,18 @@ class TipTextServiceImpl
       return;
     }
 
+    // A background layout load may have completed while no context existed.
+    PollKoreanLayout();
+
     // If this |context| has not been registered, create our own private data
     // then associate it with |context|.
     auto source = ComQuery<ITfSource>(context);
     if (!source) {
       // In general this should not happen.
       // Register private context without sink-cleanup callback.
-      private_context_map_.emplace(
-          context, std::make_unique<PrivateContextWrapper>([]() {}));
+      auto wrapper = std::make_unique<PrivateContextWrapper>([]() {});
+      wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
+      private_context_map_.emplace(context, std::move(wrapper));
       return;
     }
 
@@ -1345,19 +1362,20 @@ class TipTextServiceImpl
 #endif
 
     // Register private context with sink-cleanup callback.
-    private_context_map_.emplace(
-        context, std::make_unique<PrivateContextWrapper>(
-                     [=, source = std::move(source)]() {
-                       if (text_edit_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(text_edit_sink_cookie);
-                       }
-                       if (text_layout_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(text_layout_sink_cookie);
-                       }
-                       if (status_sink_cookie != TF_INVALID_COOKIE) {
-                         source->UnadviseSink(status_sink_cookie);
-                       }
-                     }));
+    auto wrapper = std::make_unique<PrivateContextWrapper>(
+        [=, source = std::move(source)]() {
+          if (text_edit_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(text_edit_sink_cookie);
+          }
+          if (text_layout_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(text_layout_sink_cookie);
+          }
+          if (status_sink_cookie != TF_INVALID_COOKIE) {
+            source->UnadviseSink(status_sink_cookie);
+          }
+        });
+    wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
+    private_context_map_.emplace(context, std::move(wrapper));
   }
 
   void RemovePrivateContextIfExists(ITfContext* context) {
@@ -1632,6 +1650,7 @@ class TipTextServiceImpl
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (::SetTimer(task_window_handle_, kKoreanConfigTimer, 250, nullptr)) {
       // Explicit Hanja conversion initializes its tables and models on demand.
+      KoreanSession::PrepareLayouts();
       // Initialize the system's grapheme data before the first TSF key.
       HasGraphemeBoundaries({}, L"가", {});
       WatchKoreanConfig();
@@ -1646,6 +1665,7 @@ class TipTextServiceImpl
     hanja_history_.reset();
 #endif
     korean_config_loaded_ = false;
+    korean_layout_loader_.Reset();
     ui_update_posted_ = false;
     if (korean_config_watch_) {
       ::FindCloseChangeNotification(korean_config_watch_);
@@ -1692,6 +1712,7 @@ class TipTextServiceImpl
       if (wrapper->get()->korean_state()->editing) return;
     }
     if (KoreanSuggestionPolicyCurrent()) {
+      PollKoreanLayout();
       FlushKoreanHanjaChoices();
       return;
     }
@@ -1728,6 +1749,8 @@ class TipTextServiceImpl
     FlushKoreanHanjaChoices();
 #endif
     const auto korean = config::ReadKoreanConfig(*settings);
+    korean_layout_loader_.Select(korean.custom_layout_id());
+    korean_layout_loader_.Poll();
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
                          !settings->incognito_mode() &&
                          settings->history_learning_level() ==
@@ -1735,6 +1758,7 @@ class TipTextServiceImpl
     bool update_ui = false;
     for (const auto& [context, wrapper] : private_context_map_) {
       update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
       update_ui |= wrapper->get()->korean_state()->InvalidateHanjaHistory(
           hanja_allowed, GetKoreanHanjaHistory().get());
       if (!allowed) {
@@ -1949,6 +1973,7 @@ class TipTextServiceImpl
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
   bool korean_config_loaded_ = false;
+  KoreanLayoutLoader korean_layout_loader_;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   std::shared_ptr<const hanja::History> hanja_history_;
   hanja::PendingChoices hanja_choices_;

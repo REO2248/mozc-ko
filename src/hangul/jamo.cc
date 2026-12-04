@@ -164,6 +164,16 @@ absl::StatusOr<JamoSpec> ParseJamoSpec(std::string_view text) {
     case 'T': spec.role = Role::kT; break;
     case 'C': {
       spec.either = true;
+      // Explicitly pair old conjoining forms that have no compatibility jamo.
+      if (const size_t slash = rest.find('/'); slash != rest.npos) {
+        const auto initial = ParseJamoOfRole(rest.substr(0, slash), Role::kL);
+        if (!initial.ok()) return initial.status();
+        const auto final = ParseJamoOfRole(rest.substr(slash + 1), Role::kT);
+        if (!final.ok()) return final.status();
+        spec.initial = *initial;
+        spec.final = *final;
+        return spec;
+      }
       for (const auto& consonant : kOldSharedConsonants) {
         if (rest == consonant.letter) {
           spec.initial = consonant.initial;

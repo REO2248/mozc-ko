@@ -17,6 +17,8 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -36,6 +38,8 @@
 #include "client/user_dictionary/user_dictionary_storage.h"
 #include "config/config_handler.h"
 #include "config/korean_config.h"
+#include "hangul/layout.h"
+#include "hangul/user_layouts.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/config.pb.h"
@@ -48,6 +52,7 @@
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 #include "win32/base/tsf_profile.h"
+#include "win32/tip/korean_layout_loader.h"
 #include "win32/tip/tip_edit_session.h"
 #include "win32/tip/tip_edit_session_impl.h"
 #include "win32/tip/tip_hanja_boundary.h"
@@ -1077,6 +1082,16 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   }
   TipThreadContext* GetThreadContext() override { return &thread; }
   void PostUIUpdateMessage() override { posted = true; }
+  void PollKoreanLayout() override {
+    if (korean_layout_loader == nullptr) return;
+    korean_layout_loader->Poll();
+    private_context.SetKoreanCustomLayout(korean_layout_loader->layout());
+    if (active_private_context != nullptr &&
+        active_private_context != &private_context) {
+      active_private_context->SetKoreanCustomLayout(
+          korean_layout_loader->layout());
+    }
+  }
   bool PostKoreanWork() override {
     work_posted = true;
     return true;
@@ -1213,6 +1228,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool work_posted = false;
   bool simulate_failed_watch = false;
   bool can_defer_input = true;
+  KoreanLayoutLoader* korean_layout_loader = nullptr;
   std::shared_ptr<const hanja::History> hanja_history;
   std::vector<hanja::Choice> pending_hanja_choices;
   std::optional<commands::RendererCommand> pending_render;
@@ -1974,6 +1990,163 @@ TEST_F(KoreanTsfTest, ReloadedSettingsPreserveAnInProgressComposition) {
   Key(VK_BACK);
   EXPECT_FALSE(State().session.IsComposing());
   EXPECT_EQ(store_->text, L"가");
+}
+
+TEST_F(KoreanTsfTest, FirstKeysComposeWhileCustomLayoutCatalogLoads) {
+  const auto temp = testing::MakeTempDirectoryOrDie();
+  const auto path = std::filesystem::path(Utf8ToWide(temp.path()));
+  const std::string padding(63 * 1024, 'x');
+  for (int i = 0; i < 127; ++i) {
+    const auto id = "stress-" + std::to_string(i);
+    std::ofstream file(path / ("keymap_" + id + ".textproto"));
+    file << "id: \"" << id << "\" name: \"Stress test\" base: \"dubeolsik\"\n# "
+         << padding;
+    ASSERT_TRUE(file.good());
+  }
+  {
+    std::ofstream file(path / "keymap_custom.textproto");
+    file << R"(
+      id: "custom" name: "Custom" base: "dubeolsik"
+      key { key: "KeyR" jamo: "Lㄴ" }
+    )";
+    ASSERT_TRUE(file.good());
+  }
+  const auto entered = std::make_shared<wil::unique_event>(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  const auto resume = std::make_shared<wil::unique_event>(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(*entered);
+  ASSERT_TRUE(*resume);
+  const auto unblock_worker = wil::scope_exit([&] { ::SetEvent(resume->get()); });
+  KoreanLayoutLoader loader([path, entered, resume](std::string_view id) {
+    ::SetEvent(entered->get());
+    if (::WaitForSingleObject(resume->get(), 10000) != WAIT_OBJECT_0) {
+      return std::shared_ptr<const hangul::CompiledLayout>();
+    }
+    return hangul::DiscoverUserLayouts(path).Find(id);
+  });
+  loader.Select("custom");
+  ASSERT_EQ(::WaitForSingleObject(entered->get(), 10000), WAIT_OBJECT_0);
+  EXPECT_FALSE(loader.Poll());
+  EXPECT_FALSE(loader.layout());
+  Key('R', 0x13);
+  ASSERT_EQ(State().session.Preedit(), "ㄱ");
+
+  ASSERT_TRUE(::SetEvent(resume->get()));
+  const auto deadline = Clock::now() + std::chrono::seconds(10);
+  while (!loader.Poll() && Clock::now() < deadline) ::Sleep(1);
+  ASSERT_TRUE(loader.layout());
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(loader.layout()));
+  Key('K', 0x25);
+  EXPECT_EQ(State().session.Preedit(), "가");
+  Key(VK_RETURN);
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄴ");
+
+  loader.Select("missing");
+  EXPECT_TRUE(loader.layout());
+  const auto fallback_deadline = Clock::now() + std::chrono::seconds(10);
+  while (!loader.Poll() && Clock::now() < fallback_deadline) ::Sleep(1);
+  ASSERT_FALSE(loader.layout());
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(loader.layout()));
+  Key('K', 0x25);
+  EXPECT_EQ(State().session.Preedit(), "나");
+  Key(VK_RETURN);
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
+}
+
+TEST_F(KoreanTsfTest, FinishedCustomLayoutAppliesToTheNextComposition) {
+  const auto temp = testing::MakeTempDirectoryOrDie();
+  const auto path = std::filesystem::path(Utf8ToWide(temp.path()));
+  {
+    std::ofstream file(path / "keymap_custom.textproto");
+    file << R"(
+      id: "custom" name: "Custom" base: "dubeolsik"
+      key { key: "KeyR" jamo: "Lㄴ" }
+    )";
+    ASSERT_TRUE(file.good());
+  }
+  const auto finished = std::make_shared<wil::unique_event>(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(*finished);
+  KoreanLayoutLoader loader([path, finished](std::string_view id) {
+    auto layout = hangul::DiscoverUserLayouts(path).Find(id);
+    ::SetEvent(finished->get());
+    return layout;
+  });
+  service_.korean_layout_loader = &loader;
+  const auto detach = wil::scope_exit(
+      [&] { service_.korean_layout_loader = nullptr; });
+  loader.Select("custom");
+  ASSERT_EQ(::WaitForSingleObject(finished->get(), 10000), WAIT_OBJECT_0);
+  ::Sleep(10);  // Let the worker publish its completion flag.
+
+  // No configuration timer runs in this fixture. The key path must adopt the
+  // finished load before this key starts the next composition.
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄴ");
+  Key(VK_RETURN);
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄴ");
+}
+
+TEST_F(KoreanTsfTest, StuckCustomLayoutLoadYieldsToANewSelection) {
+  const auto entered = std::make_shared<wil::unique_event>(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  const auto release = std::make_shared<wil::unique_event>(
+      ::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(*entered);
+  ASSERT_TRUE(*release);
+  const auto ready = hangul::LoadLayout(R"(
+    id: "ready" base: "dubeolsik"
+    key { key: "KeyR" jamo: "Lㄴ" }
+  )");
+  ASSERT_TRUE(ready.ok()) << ready.status();
+  KoreanLayoutLoader loader(
+      [entered, release, ready = *ready](std::string_view id) {
+        if (id == "stuck") {
+          ::SetEvent(entered->get());
+          ::WaitForSingleObject(release->get(), 30000);
+          return std::shared_ptr<const hangul::CompiledLayout>();
+        }
+        return ready;
+      },
+      std::chrono::milliseconds(20));
+  const auto unblock = wil::scope_exit([&] { ::SetEvent(release->get()); });
+  loader.Select("stuck");
+  ASSERT_EQ(::WaitForSingleObject(entered->get(), 10000), WAIT_OBJECT_0);
+  EXPECT_FALSE(loader.Poll());
+  ::Sleep(40);
+
+  // A newer selection must not wait forever for the stuck read.
+  loader.Select("ready");
+  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  while (!loader.layout() && Clock::now() < deadline) {
+    loader.Poll();
+    ::Sleep(1);
+  }
+  ASSERT_TRUE(loader.layout());
+  EXPECT_EQ(loader.layout()->id, "ready");
+}
+
+TEST_F(KoreanTsfTest,
+       PreparedCustomLayoutAndFallbackRespectCompositionBoundary) {
+  const auto custom = hangul::LoadLayout(R"(
+    id: "custom" base: "dubeolsik"
+    key { key: "KeyR" jamo: "Lㄴ" }
+  )");
+  ASSERT_TRUE(custom.ok()) << custom.status();
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(*custom));
+  Key('R', 0x13);
+  ASSERT_EQ(State().session.Preedit(), "ㄴ");
+
+  ASSERT_TRUE(service_.private_context.SetKoreanCustomLayout(nullptr));
+  Key('K', 0x25);
+  EXPECT_EQ(State().session.Preedit(), "나");
+  Key(VK_RETURN);
+  Key('R', 0x13);
+  EXPECT_EQ(State().session.Preedit(), "ㄱ");
 }
 
 TEST_F(KoreanTsfTest, AlternatingLayoutsAndFillUseConfiguredPhysicalKeys) {

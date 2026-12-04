@@ -171,6 +171,21 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
   EXPECT_TRUE(effective.completion());
 }
 
+TEST(KoreanConfigTest, CustomLayoutChoicePreservesBuiltinFallback) {
+  KoreanConfig initial;
+  initial.set_layout(KoreanConfig::SEBEOLSIK_390);
+  KoreanConfig stored = initial;
+  KoreanConfig edited = initial;
+  edited.set_custom_layout_id("my-layout");
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  EXPECT_EQ(stored.custom_layout_id(), "my-layout");
+  EXPECT_EQ(stored.layout(), KoreanConfig::SEBEOLSIK_390);
+
+  ApplyKoreanSettingsEdits(edited, initial, &stored);
+  EXPECT_FALSE(stored.has_custom_layout_id());
+  EXPECT_EQ(stored.layout(), KoreanConfig::SEBEOLSIK_390);
+}
+
 TEST(KoreanConfigTest, CompositionEditsPreserveChangesMadeAfterOpening) {
   KoreanConfig initial;
   initial.mutable_engine_options()->set_move_final(true);

@@ -46,6 +46,7 @@
 #include "fcitx/text.h"
 #include "fcitx/userinterfacemanager.h"
 #include "google/protobuf/text_format.h"
+#include "hangul/user_layouts.h"
 #include "protocol/config.pb.h"
 #include "unix/fcitx5/document.h"
 #include "unix/fcitx5/key_event.h"
@@ -54,6 +55,13 @@
 #include "unix/fcitx5/settings.h"
 
 namespace mozc::fcitx5ko {
+
+namespace {
+constexpr char kSaveError[] =
+    "Could not save Mozc Korean settings. Check permissions for "
+    "fcitx5/conf/mozc-ko.conf in your configuration directory.";
+}  // namespace
+
 namespace {
 
 using Capability = fcitx::CapabilityFlag;
@@ -90,7 +98,9 @@ std::optional<std::string> ReadSettingsText(FILE* input) {
   return text;
 }
 
-bool ParseSettingsIni(std::string_view text, Settings& settings) {
+// A layout-only INI from the custom layout addon overlays the legacy textproto.
+bool ParseSettingsIni(std::string_view text, Settings& settings,
+                      std::optional<std::string>& legacy_layout) {
   // SaveSettings writes flat options. Fcitx's general-purpose INI reader
   // silently skips malformed lines, which could turn missing values into
   // defaults that enable history.
@@ -116,6 +126,18 @@ bool ParseSettingsIni(std::string_view text, Settings& settings) {
     raw.setValueByPath(name, *value);
   }
 
+  if (const auto layout = raw.get("Layout"); layout && raw.subItemsSize() == 1) {
+    if (layout->value() == kUseSettingsFile ||
+        hangul::IsValidUserLayoutId(layout->value())) {
+      legacy_layout = layout->value();
+      return true;
+    }
+    return false;
+  }
+  if (!raw.get("CustomLayout")) {
+    raw.setValueByPath("CustomLayout", kUseSettingsFile);
+  }
+
   // Validate the entire snapshot, including values the configuration loader
   // would silently replace with defaults. Accept old history policy labels.
   const auto history = raw.get("HistoryPolicy");
@@ -130,6 +152,27 @@ bool ParseSettingsIni(std::string_view text, Settings& settings) {
   return canonical == raw;
 }
 
+std::optional<Settings> ReadLegacySettings() {
+  Settings settings;
+  const std::string path =
+      SystemUtil::GetUserProfileDirectory() + "/korean-fcitx5.textproto";
+  auto file = OpenSettingsFile(path);
+  if (!file) return std::nullopt;
+  if (!file->isValid()) return settings;
+  auto input = fcitx::fs::openFD(*file, "rb");
+  if (!input) return std::nullopt;
+  const auto text = ReadSettingsText(input.get());
+  config::KoreanConfig korean;
+  if (!text || !google::protobuf::TextFormat::ParseFromString(*text, &korean)) {
+    return std::nullopt;
+  }
+  if (!hangul::IsValidUserLayoutId(korean.custom_layout_id())) {
+    korean.clear_custom_layout_id();
+  }
+  settings.Import(korean);
+  return settings;
+}
+
 std::optional<Settings> ReadSettings() {
   Settings settings;
   std::optional<fcitx::StandardPathFile> file(std::in_place);
@@ -142,38 +185,25 @@ std::optional<Settings> ReadSettings() {
   if (!file) {
     return std::nullopt;
   }
-  if (file->isValid()) {
-    auto input = fcitx::fs::openFD(*file, "rb");
-    if (!input) {
-      return std::nullopt;
-    }
-    const auto text = ReadSettingsText(input.get());
-    if (!text || !ParseSettingsIni(*text, settings)) {
-      return std::nullopt;
+  if (!file->isValid()) return ReadLegacySettings();
+  auto input = fcitx::fs::openFD(*file, "rb");
+  if (!input) return std::nullopt;
+  const auto text = ReadSettingsText(input.get());
+  std::optional<std::string> legacy_layout;
+  if (!text || !ParseSettingsIni(*text, settings, legacy_layout)) {
+    return std::nullopt;
+  }
+  if (!legacy_layout) {
+    if (!hangul::IsValidUserLayoutId(*settings.custom_layout)) {
+      settings.custom_layout.setValue(kUseSettingsFile);
     }
     return settings;
   }
-
-  const std::string path =
-      SystemUtil::GetUserProfileDirectory() + "/korean-fcitx5.textproto";
-  file = OpenSettingsFile(path);
-  if (!file) {
-    return std::nullopt;
+  auto legacy = ReadLegacySettings();
+  if (legacy && *legacy_layout != kUseSettingsFile) {
+    legacy->custom_layout.setValue(*legacy_layout);
   }
-  if (!file->isValid()) {
-    return settings;
-  }
-  auto legacy = fcitx::fs::openFD(*file, "rb");
-  if (!legacy) {
-    return std::nullopt;
-  }
-  const auto text = ReadSettingsText(legacy.get());
-  config::KoreanConfig korean;
-  if (!text || !google::protobuf::TextFormat::ParseFromString(*text, &korean)) {
-    return std::nullopt;
-  }
-  settings.Import(korean);
-  return settings;
+  return legacy;
 }
 
 bool SaveSettings(const Settings& settings) {
@@ -295,6 +325,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
              /*error=*/true);
     }
     proto_settings_ = settings_.ToProto();
+
     history_dispatcher_.attach(&instance_.eventLoop());
     health_retry_ = instance_.eventLoop().addTimeEvent(
         CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC), 1'000,
@@ -332,15 +363,35 @@ class Addon final : public fcitx::InputMethodEngineV2 {
         });
   }
 
-  const fcitx::Configuration* getConfig() const override { return &settings_; }
+  const fcitx::Configuration* getConfig() const override {
+    auto& choices = settings_.custom_layout.annotation();
+    const auto catalog =
+        hangul::DiscoverUserLayouts(hangul::UserLayoutDirectory());
+    choices.layouts.clear();
+    for (const auto& layout : catalog.layouts) {
+      choices.layouts.emplace_back(layout->id, layout->name + " (" + layout->id + ")");
+    }
+    choices.diagnostics = save_failed_ ? kSaveError : "";
+    for (const auto& error : catalog.errors) {
+      if (!choices.diagnostics.empty()) choices.diagnostics += '\n';
+      choices.diagnostics += error;
+    }
+    choices.selected = hangul::IsValidUserLayoutId(*settings_.custom_layout)
+                           ? *settings_.custom_layout
+                           : kUseSettingsFile;
+    return &settings_;
+  }
 
   void setConfig(const fcitx::RawConfig& raw) override {
     Settings next = settings_;
     next.load(raw, /*partial=*/true);
-    if (!SaveSettings(next)) {
-      constexpr char error[] = "Could not save Mozc Korean settings.";
-      Notify(error, /*error=*/true);
-      ReportConfigError(error);
+    if (!hangul::IsValidUserLayoutId(*next.custom_layout)) {
+      next.custom_layout.setValue(kUseSettingsFile);
+    }
+    save_failed_ = !SaveSettings(next);
+    if (save_failed_) {
+      Notify(kSaveError, /*error=*/true);
+      ReportConfigError(kSaveError);
     }
     ApplySettings(next);
   }
@@ -907,6 +958,7 @@ class Addon final : public fcitx::InputMethodEngineV2 {
   fcitx::UnixFD health_probe_;
   std::unique_ptr<fcitx::EventSourceTime> health_retry_;
   Settings settings_;
+  bool save_failed_ = false;
   config::Config proto_settings_;
   ClearHistorySettings clear_history_settings_;
   std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>

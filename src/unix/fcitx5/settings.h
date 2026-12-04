@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "fcitx-config/configuration.h"
 #include "fcitx-config/enum.h"
@@ -17,6 +19,36 @@
 namespace mozc::fcitx5ko {
 
 inline constexpr char kSettingsPath[] = "conf/mozc-ko.conf";
+inline constexpr char kUseSettingsFile[] = "@settings";
+
+struct LayoutChoices : fcitx::EnumAnnotation {
+  std::string selected;
+  std::vector<std::pair<std::string, std::string>> layouts;
+  std::string diagnostics;
+
+  void dumpDescription(fcitx::RawConfig& config) const {
+    fcitx::EnumAnnotation::dumpDescription(config);
+    config.setValueByPath("Enum/0", kUseSettingsFile);
+    config.setValueByPath("EnumI18n/0", "Use built-in layout");
+    size_t index = 1;
+    bool available = selected == kUseSettingsFile;
+    for (const auto& [id, name] : layouts) {
+      const auto row = std::to_string(index++);
+      config.setValueByPath("Enum/" + row, id);
+      config.setValueByPath("EnumI18n/" + row, name);
+      available |= selected == id;
+    }
+    if (!available) {
+      const auto row = std::to_string(index);
+      config.setValueByPath("Enum/" + row, selected);
+      config.setValueByPath("EnumI18n/" + row, "Unavailable: " + selected);
+    }
+    if (!diagnostics.empty()) {
+      config.setValueByPath("Tooltip", diagnostics);
+    }
+  }
+};
+
 inline constexpr char kClearHistoryPath[] = "clear-history";
 
 enum class Layout {
@@ -147,6 +179,8 @@ class Settings : public fcitx::Configuration {
   const char* typeName() const override { return "Settings"; }
 
   fcitx::Option<Layout> layout{this, "Layout", "Hangul layout"};
+  fcitx::OptionWithAnnotation<std::string, LayoutChoices> custom_layout{
+      this, "CustomLayout", "Custom Hangul layout", kUseSettingsFile};
   MOZC_FCITX_key_switches(MOZC_FCITX_bool_option)
 
   fcitx::Option<Order> order{this, "Order", "Jamo input order"};
@@ -172,6 +206,9 @@ class Settings : public fcitx::Configuration {
     result.set_incognito_mode(*incognito);
     auto& korean = *result.mutable_korean_config();
     korean.set_layout(static_cast<config::KoreanConfig::Layout>(*layout));
+    if (*custom_layout != kUseSettingsFile) {
+      korean.set_custom_layout_id(*custom_layout);
+    }
     auto& engine = *korean.mutable_engine_options();
     if (*order != Order::LayoutDefault) {
       engine.set_order(static_cast<hangul::Options::Order>(*order));
@@ -203,6 +240,9 @@ class Settings : public fcitx::Configuration {
     layout.setValue(index >= 0 && index < static_cast<int>(Layout::Count)
                         ? static_cast<Layout>(index)
                         : Layout::Dubeolsik);
+    if (!korean.custom_layout_id().empty()) {
+      custom_layout.setValue(korean.custom_layout_id());
+    }
     const auto& engine = korean.engine_options();
     order.setValue(static_cast<Order>(engine.order()));
     isolated_jamo.setValue(static_cast<PreeditJamo>(engine.isolated_jamo()));
