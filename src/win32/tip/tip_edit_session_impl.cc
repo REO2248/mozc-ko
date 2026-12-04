@@ -70,6 +70,7 @@
 #include "win32/tip/tip_status.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
+#include "win32/tip/tip_transitory_extension.h"
 #include "win32/tip/tip_ui_handler.h"
 
 namespace mozc {
@@ -84,6 +85,16 @@ using ::mozc::commands::Status;
 using CompositionMode = ::mozc::commands::CompositionMode;
 using Segment = ::mozc::commands::Preedit::Segment;
 using Annotation = ::mozc::commands::Preedit::Segment::Annotation;
+
+bool UsesCommitOnlyKoreanInput(ITfContext* context) {
+  TF_STATUS status = {};
+  if (!context || FAILED(context->GetStatus(&status)) ||
+      (status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
+    return false;
+  }
+  const auto full = TipTransitoryExtension::AsFullContext(context);
+  return !full || full.get() != context;
+}
 
 std::shared_ptr<KoreanContextState> GetKoreanState(TipTextService* service,
                                                    ITfContext* context) {
@@ -2558,6 +2569,16 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           return Result::kInvalidated;
         }
         if (step == Step::kCaret) {
+          if (UsesCommitOnlyKoreanInput(context) && !state->composition) {
+            wil::com_ptr_nothrow<ITfRange> caret;
+            if (state->pending_caret &&
+                SUCCEEDED(state->pending_caret->Clone(&caret)) &&
+                SUCCEEDED(caret->Collapse(cookie, TF_ANCHOR_END))) {
+              state->last_caret = std::move(caret);
+            }
+            state->pending_caret.reset();
+            return Result::kApplied;
+          }
           if (!TipEditSession::IsFocusedContext(service, context)) {
             // This edit still owns the old text range, but its caret belongs to
             // the host after a focus change.
@@ -2732,6 +2753,25 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           }
           state->pending_caret = range;
           state->ClearRecentHangul();
+          return Result::kApplied;
+        }
+
+        if (UsesCommitOnlyKoreanInput(context) && !state->composition &&
+            (step == Step::kReplace || step == Step::kBeginPreedit)) {
+          // Legacy transitory stores lose composition ranges between edit
+          // sessions. Keep preedit internal and write only committed text.
+          if (step == Step::kReplace && !output.commit.empty()) {
+            const std::wstring committed = Utf8ToWide(output.commit);
+            const auto insert = ComQuery<ITfInsertAtSelection>(context);
+            wil::com_ptr_nothrow<ITfRange> inserted;
+            if (!insert || FAILED(insert->InsertTextAtSelection(
+                               cookie, 0, committed.data(), committed.size(),
+                               &inserted))) {
+              return Result::kRetry;
+            }
+            state->pending_caret = std::move(inserted);
+          }
+          *eaten = output.consumed;
           return Result::kApplied;
         }
 
