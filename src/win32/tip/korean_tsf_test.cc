@@ -3182,6 +3182,24 @@ TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
   }
 }
 
+TEST_F(KoreanTsfTest,
+       HanjaConvertsCompositionWithoutInputScopeAttributes) {
+  // WordPad accepts compositions but does not expose input scopes on or next
+  // to them. The live composition is enough evidence that Korean input is
+  // allowed in this store.
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  store_->SetDocument(L"이전 ");
+  store_->PlaceCaret(3);
+  Type("gkrry");
+  ASSERT_EQ(State().session.Preedit(), "교");
+  Key(VK_HANJA);
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"이전 學校");
+}
+
 TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   store_->layout_from_caret = true;
   store_->SetDocument(L"학교");
