@@ -397,15 +397,34 @@ class CandidateProvider final : public IRawElementProviderSimple,
         reinterpret_cast<WPARAM>(::GetPropW(hwnd, kHanjaVisibleToken));
     static const UINT cancel_message =
         ::RegisterWindowMessageW(kHanjaRendererCancel);
+    if (!::IsWindow(receiver) || !token || !cancel_message) {
+      return UIA_E_INVALIDOPERATION;
+    }
+    // A timed-out handshake already blocked this STA once. Reject immediate
+    // retries for the same token instead of letting a client queue another
+    // 200ms wait.
+    constexpr ULONGLONG kRetryCooldownMs = 1000;
+    const ULONGLONG now = ::GetTickCount64();
+    if (token == window_->accessibility_close_retry_token_.load(
+                     std::memory_order_relaxed) &&
+        now < window_->accessibility_close_retry_after_.load(
+                  std::memory_order_relaxed)) {
+      return UIA_E_INVALIDOPERATION;
+    }
     DWORD_PTR canceled = FALSE;
     // The TIP acknowledges only after canceling the matching conversion. It
     // posts its renderer update separately, so this call never waits on a
     // synchronous callback into the renderer.
-    if (!::IsWindow(receiver) || !token || !cancel_message ||
-        !::SendMessageTimeoutW(
+    if (!::SendMessageTimeoutW(
             receiver, cancel_message, token, reinterpret_cast<LPARAM>(hwnd),
-            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 200, &canceled) ||
-        canceled != TRUE) {
+            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 200, &canceled)) {
+      window_->accessibility_close_retry_token_.store(
+          token, std::memory_order_relaxed);
+      window_->accessibility_close_retry_after_.store(
+          now + kRetryCooldownMs, std::memory_order_relaxed);
+      return UIA_E_INVALIDOPERATION;
+    }
+    if (canceled != TRUE) {
       return UIA_E_INVALIDOPERATION;
     }
     // The posted renderer update may not have run yet. Drop the token so a

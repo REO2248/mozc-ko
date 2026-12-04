@@ -38,6 +38,7 @@
 #include <wil/resource.h>
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -243,6 +244,11 @@ class CandidateWindow : public ATL::CWindowImpl<CandidateWindow, ATL::CWindow,
   bool accessibility_pending_ = false;
   bool accessibility_open_ = false;
   std::wstring announced_name_;
+  // A synchronous UIA Close can wait on the TIP. Once that wait times out,
+  // refuse further attempts for the same visible token until this tick so a
+  // client cannot stall the STA.
+  std::atomic<uint64_t> accessibility_close_retry_after_{0};
+  std::atomic<uintptr_t> accessibility_close_retry_token_{0};
 };
 
 }  // namespace win32

@@ -1828,8 +1828,13 @@ class TipTextServiceImpl
     }
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     if (const UINT cancel_message = RendererCancelMessage()) {
-      WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
-                                      cancel_message);
+      // Losing this filter only disables cancellation from the candidate
+      // window; Close then fails closed. Log it so the failure is traceable.
+      if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                           cancel_message)) {
+        LOG(ERROR) << "ChangeMessageFilter failed for the renderer cancel "
+                      "message";
+      }
     }
 #endif
     return S_OK;

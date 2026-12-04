@@ -9,6 +9,7 @@
 #include <wil/resource.h>
 #include <wrl/implements.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <thread>
 #include <utility>
 
+#include "base/const.h"
 #include "base/win32/scoped_com.h"
 #include "protocol/candidate_window.pb.h"
 #include "renderer/win32/candidate_window.h"
@@ -48,6 +50,93 @@ void InspectWithUiaClient(Client client) {
   worker.join();
   ASSERT_TRUE(SUCCEEDED(hr));
 }
+
+// A receiver window on another thread that keeps its queue responsive but
+// delays the cancel handshake past the renderer's timeout.
+constexpr DWORD kStepTimeoutMs = 8000;
+
+class BlockingReceiver {
+ public:
+  explicit BlockingReceiver(DWORD delay_ms) : delay_ms_(delay_ms) {}
+  ~BlockingReceiver() { Stop(); }
+
+  bool Start() {
+    ready_.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!ready_) {
+      return false;
+    }
+    thread_ = std::thread([this] { Run(); });
+    return ::WaitForSingleObject(ready_.get(), kStepTimeoutMs) == WAIT_OBJECT_0;
+  }
+
+  void Stop() {
+    if (window_) {
+      ::PostMessageW(window_, WM_CLOSE, 0, 0);
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+  HWND window() const { return window_; }
+  int messages() const { return messages_.load(); }
+
+ private:
+  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam,
+                                  LPARAM lparam) {
+    auto* self = reinterpret_cast<BlockingReceiver*>(
+        ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+      const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lparam);
+      self = static_cast<BlockingReceiver*>(create->lpCreateParams);
+      ::SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                          reinterpret_cast<LONG_PTR>(self));
+    }
+    if (self == nullptr) {
+      return ::DefWindowProcW(hwnd, message, wparam, lparam);
+    }
+    if (message == WM_CLOSE) {
+      ::DestroyWindow(hwnd);
+      return 0;
+    }
+    if (message == WM_DESTROY) {
+      ::PostQuitMessage(0);
+      return 0;
+    }
+    if (message == self->cancel_message_) {
+      ++self->messages_;
+      ::Sleep(self->delay_ms_);
+      return 0;
+    }
+    return ::DefWindowProcW(hwnd, message, wparam, lparam);
+  }
+
+  void Run() {
+    cancel_message_ = ::RegisterWindowMessageW(kHanjaRendererCancel);
+    WNDCLASSW window_class{};
+    window_class.lpfnWndProc = WndProc;
+    window_class.hInstance = ::GetModuleHandleW(nullptr);
+    window_class.lpszClassName = L"MozcKoBlockingCancelReceiver";
+    ::RegisterClassW(&window_class);
+    window_ =
+        ::CreateWindowExW(0, window_class.lpszClassName, L"", 0, 0, 0, 0, 0,
+                          HWND_MESSAGE, nullptr, window_class.hInstance, this);
+    ::SetEvent(ready_.get());
+    MSG message{};
+    while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
+      ::TranslateMessage(&message);
+      ::DispatchMessageW(&message);
+    }
+    window_ = nullptr;
+  }
+
+  const DWORD delay_ms_;
+  wil::unique_handle ready_;
+  std::thread thread_;
+  HWND window_ = nullptr;
+  UINT cancel_message_ = 0;
+  std::atomic<int> messages_{0};
+};
 
 void CheckView(HWND hwnd, int selected_row, int first_position,
                const Rect& rendered_selection) {
@@ -192,10 +281,74 @@ TEST(CandidateAccessibilityTest, UiaClientReadsAnnotatedListAndSelection) {
   EXPECT_TRUE(window.DestroyWindow());
 }
 
+// A client that keeps calling Close must not be able to stall the renderer's
+// STA once the TIP cancellation handshake has timed out.
+TEST(CandidateAccessibilityTest, CloseCooldownAfterHungReceiver) {
+  const ScopedCOMInitializer com;
+  ASSERT_TRUE(SUCCEEDED(com.error_code()));
+  auto renderer = TextRenderer::Create(USER_DEFAULT_SCREEN_DPI);
+  ASSERT_TRUE(renderer);
+  CandidateWindow window(renderer.get());
+  ASSERT_TRUE(window.Create(nullptr));
+  commands::CandidateWindow candidates;
+  candidates.set_category(commands::CONVERSION);
+  candidates.set_size(1);
+  auto* water = candidates.add_candidate();
+  water->set_value("水");
+  water->set_index(0);
+  candidates.set_focused_index(0);
+  window.UpdateLayout(candidates);
+  const Size size = window.GetLayoutSize();
+  ASSERT_TRUE(window.SetWindowPos(HWND_TOPMOST, 40, 40, size.width, size.height,
+                                  SWP_NOACTIVATE | SWP_SHOWWINDOW));
+  BlockingReceiver receiver(400);
+  ASSERT_TRUE(receiver.Start());
+  const HWND hwnd = window.m_hWnd;
+  ::SetPropW(hwnd, kHanjaVisibleReceiver, receiver.window());
+  ::SetPropW(hwnd, kHanjaVisibleToken,
+             reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1)));
+  const auto clean_up = wil::scope_exit([&] {
+    ::RemovePropW(hwnd, kHanjaVisibleReceiver);
+    ::RemovePropW(hwnd, kHanjaVisibleToken);
+    receiver.Stop();
+    window.DestroyWindow();
+  });
+
+  InspectWithUiaClient([&] {
+    wil::com_ptr_nothrow<IUIAutomation> automation;
+    ASSERT_TRUE(SUCCEEDED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr,
+                                             CLSCTX_INPROC_SERVER,
+                                             IID_PPV_ARGS(automation.put()))));
+    wil::com_ptr_nothrow<IUIAutomationElement> list;
+    ASSERT_TRUE(SUCCEEDED(automation->ElementFromHandle(hwnd, list.put())));
+    wil::com_ptr_nothrow<IUIAutomationWindowPattern> window_pattern;
+    ASSERT_EQ(list->GetCurrentPatternAs(UIA_WindowPatternId,
+                                        IID_PPV_ARGS(window_pattern.put())),
+              S_OK);
+    ASSERT_TRUE(window_pattern);
+    const auto measure = [&] {
+      const auto start = std::chrono::steady_clock::now();
+      EXPECT_EQ(window_pattern->Close(), UIA_E_INVALIDOPERATION);
+      return std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::steady_clock::now() - start)
+          .count();
+    };
+    const auto first = measure();
+    const auto second = measure();
+    RecordProperty("first_close_ms", std::to_string(first));
+    RecordProperty("second_close_ms", std::to_string(second));
+    // The first call waits for the whole handshake timeout. The retry is
+    // refused immediately instead of blocking the STA for another timeout.
+    EXPECT_GE(first, 180);
+    EXPECT_LT(second, 100);
+    EXPECT_TRUE(::IsWindowVisible(hwnd));
+  });
+  EXPECT_EQ(receiver.messages(), 1);
+}
+
 // The client runs in a second process, so this also exercises UIA's event
 // routing and COM marshaling across the popup's process boundary.
 constexpr UINT kClientStep = WM_APP + 1;
-constexpr DWORD kStepTimeoutMs = 8000;
 constexpr wchar_t kWater[] = L"水, 뜻: 물, 음: 수";
 constexpr wchar_t kHand[] = L"手, 뜻: 손, 음: 수";
 
