@@ -12,7 +12,7 @@ if pin is None:
     sys.exit(0)
 if not re.fullmatch(r"[a-fA-F0-9]{64}", pin["sha256"]):
     raise ValueError("Invalid Windows input SHA-256")
-if not re.fullmatch(r"(?:native-deps/[A-Za-z0-9._-]+|ci-ref-[0-9a-f]{7,40})", pin["tag"]):
+if not re.fullmatch(r"native-deps/[A-Za-z0-9._-]+", pin["tag"]):
     raise ValueError("Invalid Windows input release tag")
 print(pin["tag"], pin["sha256"])
 ')
@@ -24,8 +24,9 @@ read -r tag sha256 <<< "$pin"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 reference="$work/windows-reference.msi"
+tag_path=${tag//\//%2F}
 curl -fsSL --retry 3 -H "Authorization: token ${GITEA_TOKEN:?}" \
-  "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/mozc-ko.msi" -o "$reference"
+  "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag_path/mozc-ko.msi" -o "$reference"
 printf '%s  %s\n' "$sha256" "$reference" | sha256sum -c
 mkdir -p "$work/extracted" "$work/qt/bin" "$work/qt/plugins/platforms" "$work/dotnet" "$work/wix"
 msiextract -C "$work/extracted" "$reference"
