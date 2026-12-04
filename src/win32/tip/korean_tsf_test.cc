@@ -1791,6 +1791,68 @@ TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnLayoutChange) {
   EXPECT_EQ(store_->text, L"") << "nothing is written into the new control";
 }
 
+TEST_F(KoreanTsfTest, OpenHanjaListEatsSelectionKeyWhenInputCannotBeDeferred) {
+  // The host refuses the synchronous lock and no message hook can queue the
+  // key. An open candidate list still owns Enter, Space and the digits, so
+  // the key must not fall through to the document or be replayed.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  ASSERT_NE(State().hanja_visibility_token, 0u) << "the list must be shown";
+  service_.can_defer_input = false;
+  const int replays = service_.replays;
+  const std::wstring before = store_->text;
+  store_->deny_sync = true;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
+  EXPECT_EQ(service_.replays, replays);
+  EXPECT_EQ(store_->text, before);
+}
+
+TEST_F(KoreanTsfTest, OpenHanjaListEatsDigitWhenInputCannotBeDeferred) {
+  // The host refuses the synchronous lock and no message hook can queue the
+  // key. An open candidate list still owns Enter, Space and the digits, so
+  // the key must not fall through to the document or be replayed.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  ASSERT_NE(State().hanja_visibility_token, 0u) << "the list must be shown";
+  service_.can_defer_input = false;
+  const int replays = service_.replays;
+  const std::wstring before = store_->text;
+  store_->deny_sync = true;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW('1', MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              '1', flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), '1',
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten) << "the key must not be delivered to the host";
+  EXPECT_EQ(service_.replays, replays);
+  EXPECT_EQ(store_->text, before);
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryReattachDropsHeldPreeditOnNextKey) {
   MarkLegacyTransitory();
   ReattachedWindow other(*store_);
@@ -2142,6 +2204,90 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   EXPECT_EQ(State().session.candidate_reading(), "학교");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaEnterSelectsCandidateWithoutReplay) {
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  const int replays = service_.replays;
+  Key(VK_RETURN);
+  EXPECT_EQ(service_.replays, replays)
+      << "a candidate selection key must never be replayed to the host";
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDigitSelectsCandidateWithoutReplay) {
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  const int replays = service_.replays;
+  Key('1');
+  EXPECT_EQ(service_.replays, replays)
+      << "a candidate selection key must never be replayed to the host";
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaEnterQueuedSelectsCandidateWithoutReplay) {
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  const int replays = service_.replays;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_RETURN, 0, false);
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(service_.replays, replays)
+      << "a candidate selection key must never be replayed to the host";
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDigitQueuedSelectsCandidateWithoutReplay) {
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  const int replays = service_.replays;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key('1', 0, false);
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(service_.replays, replays)
+      << "a candidate selection key must never be replayed to the host";
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, UnknownTransitoryHanjaEnterSelectsCandidateWithoutReplay) {
+  store_->transitory = true;
+  store_->no_hidden_text = false;
+  service_.replay_accepts = true;
+  EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  TypePhysical("gkrry");
+  EXPECT_EQ(service_.replays, 0);
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  EXPECT_EQ(service_.replays, 0);
+  EXPECT_FALSE(State().replay_pending);
+  const int replays = service_.replays;
+  Key(VK_RETURN);
+  EXPECT_EQ(service_.replays, replays);
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryTracksCommittedSyllable) {

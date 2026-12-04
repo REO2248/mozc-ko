@@ -1010,13 +1010,22 @@ HRESULT TipEditSession::OnKoreanKey(TipTextService* service,
         // Deliver untouched host keys if no callback can run. A key already
         // claimed for composition must still be eaten.
         state->keys.pop_back();
+        // An open Hanja list owns Enter, Space, digits and the navigation
+        // keys. If no edit can run, close the list and keep them from the
+        // host; they must neither reach the document nor be replayed.
+        const bool hanja_list_key =
+            native && state->keys.empty() && state->session.HasHanja() &&
+            (key.key.kind == KoreanSession::Key::Kind::kEnter ||
+             key.key.kind == KoreanSession::Key::Kind::kSpace ||
+             key.key.candidate_action !=
+                 KoreanSession::Key::CandidateAction::kNone);
         if (state->keys.empty()) {
           state->AbandonEdit();
-          if (!can_defer || key.consumed) {
+          if (!can_defer || key.consumed || hanja_list_key) {
             SubmitKorean(service, context, false);
           }
         }
-        return applied != FALSE || key.consumed;
+        return applied != FALSE || key.consumed || hanja_list_key;
       });
   return S_OK;
 }
