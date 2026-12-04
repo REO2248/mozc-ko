@@ -313,7 +313,7 @@ KEY     := キーマップと同じ物理キー名（Slash、Shift+KeyV など�
 | 種類 | ID | ファイル | 内容 |
 |---|---|---|---|
 | キーマップ | `dubeolsik` | `data/keymap_dubeolsik.textproto` | 두벌식 KS X 5002。26字＋Shift 7字（ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ）。数字・記号は素通し |
-| キーマップ | `dubeolsik-kukgyu` | `data/keymap_dubeolsik_kukgyu.textproto` | 국규건반。`dubeolsik` オートマトンをそのまま使う 2ボル式の別配列。子音は上段・ホーム段に寄せ、`s k` → `가`。数字・記号は素通し |
+| キーマップ | `dubeolsik-kukgyu` | `data/keymap_dubeolsik_kukgyu.textproto` | 국규건반。`dubeolsik` オートマトンをそのまま使う 2ボル式の別配列。子音は左手の上段・ホーム段・下段に配置し、`s j` → `가`、`s k` → `기`。数字・記号は素通し |
 | キーマップ | `sebeolsik-390` | `data/keymap_sebeolsik_390.textproto` | 세벌식 390。全キー（記号含む） |
 | キーマップ | `sebeolsik-final` | `data/keymap_sebeolsik_final.textproto` | 세벌식 최종（3-91）。27終声すべて直接入力可。記号配置も含む |
 | キーマップ | `shin-sebeolsik-p2` / `shin-sebeolsik-2012` | `data/keymap_shin_sebeolsik_p2.textproto` / `data/keymap_shin_sebeolsik_2012.textproto` | 신세벌식 P2（2018年4月改訂）と 2012（2015年3月改訂）の基本配列 |

@@ -2,9 +2,10 @@
 # proto-message: mozc.hangul.Keymap
 #
 # 국규건반 (国規鍵盤): a 두벌식 variant. It runs the standard 두벌식
-# automaton ("dubeolsik"); only the keymap differs. Consonants sit on the
-# home and top rows, and the medials regroup around ㅣ on the home row.
-# Keys not listed (digits, symbols) pass through to the host.
+# automaton ("dubeolsik"); only the keymap differs. Consonants occupy the
+# left side of the top, home, and bottom rows, and the medials sit on the
+# right with ㅣ on the home row. Keys not listed (digits, symbols) pass
+# through to the host.
 
 id: "dubeolsik-kukgyu"
 name: "국규건반"

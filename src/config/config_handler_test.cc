@@ -126,6 +126,20 @@ TEST_F(ConfigHandlerTest, KoreanSettingsRoundTrip) {
       loaded.korean_config().engine_options().has_compound_vowel_by_strokes());
 }
 
+TEST(KoreanConfigTest, LayoutEnumValuesAreStable) {
+  // Stored configs and the Windows KoreanLayout DWORD persist these numbers,
+  // so adding a layout must append a new value instead of renumbering.
+  EXPECT_EQ(static_cast<int>(KoreanConfig::DUBEOLSIK), 0);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SEBEOLSIK_390), 1);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SEBEOLSIK_FINAL), 2);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::DUBEOLSIK_OLD), 3);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SEBEOLSIK_OLD), 4);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SHIN_SEBEOLSIK_P2), 5);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SHIN_SEBEOLSIK_2012), 6);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::SEBEOLSIK_2014), 7);
+  EXPECT_EQ(static_cast<int>(KoreanConfig::DUBEOLSIK_KUKGYU), 8);
+}
+
 TEST(KoreanConfigTest, RegistryLayoutOverridesTheStoredLayout) {
   const auto read = [](const wchar_t* name) -> std::optional<uint32_t> {
     const std::wstring_view key(name);

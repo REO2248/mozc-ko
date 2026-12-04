@@ -2935,6 +2935,12 @@ TEST_F(KoreanTsfTest, AlternatingLayoutsAndFillUseConfiguredPhysicalKeys) {
   EXPECT_EQ(State().session.Preedit(), "한");
   Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"엽엽한");
+
+  apply_layout(KoreanConfig::DUBEOLSIK_KUKGYU, false);
+  Type("tjf");
+  EXPECT_EQ(State().session.Preedit(), "한");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"엽엽한한");
 }
 
 TEST_F(KoreanTsfTest, OldHangulLayoutsUseConfiguredPhysicalKeysAndCommit) {
