@@ -2135,7 +2135,7 @@ TEST(KoreanRespaceChordTest, MapsTheSettingAndDisablesWhenOff) {
       static_cast<uint32_t>(KoreanConfig::RESPACE_CTRL_ALT_SHIFT_F11));
   ASSERT_TRUE(alt_f11);
   EXPECT_EQ(alt_f11->virtual_key, VK_F11);
-  EXPECT_EQ(alt_f11->modifiers, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT);
+  EXPECT_EQ(alt_f11->modifiers, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_LALT);
 }
 
 TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
@@ -2374,13 +2374,15 @@ TEST_F(KoreanTsfTest, RightAltDeliveredDownAndKeyUpTogglesOnce) {
 }
 
 TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWhenUsedAsModifier) {
+  service_.GetThreadContext()->NoteRightAltDown(false);
+  Key(VK_RMENU);
   BYTE saved_keyboard[256]{};
   ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
   {
     const auto restore =
         wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
     BYTE keyboard[256]{};
-    keyboard[VK_RMENU] = 0x80;
+    keyboard[VK_MENU] = keyboard[VK_RMENU] = 0x80;
     ASSERT_TRUE(::SetKeyboardState(keyboard));
     const UINT scan = ::MapVirtualKeyW('A', MAPVK_VK_TO_VSC) & 0xff;
     BOOL eaten = FALSE;
@@ -2391,6 +2393,26 @@ TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWhenUsedAsModifier) {
   EXPECT_TRUE(State().right_alt_used);
   KeyUp(VK_RMENU);
   EXPECT_FALSE(State().right_alt_used);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, RightAltTapDoesNotToggleOnAltGrLayout) {
+  // The message hook sees Ctrl on AltGr down, even if Ctrl is gone by keyup.
+  service_.GetThreadContext()->NoteRightAltDown(/*other_modifier=*/true);
+  Shortcut(VK_RMENU, {VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU});
+  KeyUp(VK_RMENU);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, RightAltDownWithoutTsfKeyUpDoesNotMakeAltGrToggle) {
+  service_.GetThreadContext()->NoteRightAltDown(/*other_modifier=*/false);
+  Key(VK_RMENU);
+  // A menu handles WM_SYSKEYUP without delivering a TSF keyup.
+  service_.GetThreadContext()->NoteRightAltDown(/*other_modifier=*/true);
+  Shortcut(VK_RMENU, {VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU});
+  KeyUp(VK_RMENU);
   Type("g");
   EXPECT_TRUE(State().composition);
 }
