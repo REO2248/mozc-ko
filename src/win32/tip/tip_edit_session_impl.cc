@@ -740,6 +740,35 @@ bool CaptureRecentHangul(KoreanContextState& state, ITfRange* committed_range,
   return true;
 }
 
+// The commit-only path never writes the preedit. Hand it to the store before
+// an operation that has to read the text at the caret (Hanja), so that the
+// operation targets the word being typed instead of its committed neighbour.
+HRESULT CommitKoreanPreedit(ITfContext* context, TfEditCookie cookie,
+                            KoreanContextState& state) {
+  const std::string pending = state.session.HasNoSpacePreedit()
+                                  ? state.session.RawNoSpacePreedit()
+                                  : state.session.Preedit();
+  if (pending.empty()) return S_OK;
+  const auto insert = ComQuery<ITfInsertAtSelection>(context);
+  if (!insert) return E_FAIL;
+  const std::wstring text = Utf8ToWide(pending);
+  wil::com_ptr_nothrow<ITfRange> inserted;
+  const HRESULT written = insert->InsertTextAtSelection(
+      cookie, 0, text.data(), text.size(), &inserted);
+  if (FAILED(written)) return written;
+  state.session.Reset();
+  state.CancelSuggestions();
+  if (!inserted) return S_OK;
+  wil::com_ptr_nothrow<ITfRange> caret;
+  if (SUCCEEDED(inserted->Clone(&caret)) &&
+      SUCCEEDED(caret->Collapse(cookie, TF_ANCHOR_END))) {
+    state.last_caret = std::move(caret);
+  }
+  TrackCommittedPrefix(state, inserted.get(), cookie, text);
+  CaptureRecentHangul(state, inserted.get(), cookie, text);
+  return S_OK;
+}
+
 bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
                     TfEditCookie cookie, ITfRange** target,
                     std::wstring* original) {
@@ -1742,8 +1771,11 @@ bool TipEditSessionImpl::UsesCommitOnlyKoreanInput(ITfContext* context) {
       (status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
     return false;
   }
+  // A transitory context that exposes a separate full store keeps a working
+  // composition range, like Chromium does. Only the legacy store that has no
+  // full context loses compositions between edit sessions.
   const auto full = TipTransitoryExtension::AsFullContext(context);
-  return !full || full.get() != context;
+  return !full;
 }
 
 HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,
@@ -2408,6 +2440,22 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         (!state->session.HasNoSpacePreedit() || allow_no_space) &&
         TipEditSession::IsFocusedContext(service, context) &&
         AllowsHanjaAt(selection.get(), cookie)) {
+      if (UsesCommitOnlyKoreanInput(context) && !state->composition &&
+          state->session.IsComposing()) {
+        // Hanja reads the text at the caret. A commit-only store still holds
+        // the rest of the word in the session, so make it visible first.
+        const HRESULT committed = CommitKoreanPreedit(context, cookie, *state);
+        if (FAILED(committed)) {
+          return committed;
+        }
+        if (!is_current()) {
+          return S_OK;
+        }
+        if (FAILED(TipRangeUtil::GetDefaultSelection(
+                context, cookie, &selection, &active_end))) {
+          return S_OK;
+        }
+      }
       wil::com_ptr_nothrow<ITfRange> range;
       wil::com_ptr_nothrow<ITfRange> source_selection;
       std::wstring original;
@@ -2768,6 +2816,9 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                cookie, 0, committed.data(), committed.size(),
                                &inserted))) {
               return Result::kRetry;
+            }
+            if (inserted) {
+              TrackCommittedPrefix(*state, inserted.get(), cookie, committed);
             }
             state->pending_caret = std::move(inserted);
           }

@@ -73,8 +73,8 @@ using ::mozc::commands::SessionCommand;
 
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 KoreanSession::Key GetKoreanKey(
-    WPARAM wparam, LPARAM lparam, bool right_alt_toggles,
-    bool right_ctrl_converts, bool down,
+    WPARAM wparam, LPARAM lparam, const KeyboardStatus& keyboard,
+    bool right_alt_toggles, bool right_ctrl_converts, bool down,
     config::KoreanConfig::NoSpaceKeys no_space_keys,
     config::KoreanConfig::NoSpaceToggle no_space_toggle,
     config::KoreanConfig::RespaceKey respace_key) {
@@ -89,19 +89,19 @@ KoreanSession::Key GetKoreanKey(
   const auto scan_code = static_cast<uint8_t>(flags >> 16);
   const bool extended = (flags & (1u << 24)) != 0;
   const bool repeat = (flags & (1u << 30)) != 0;
-  const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
-  const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+  const bool control = keyboard.IsPressed(VK_CONTROL);
+  const bool shift = keyboard.IsPressed(VK_SHIFT);
   const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
   if (vk == VK_HANGUL || (right_alt_toggles && right_alt && !control)) {
     return {.kind = Kind::kToggle, .repeat = repeat};
   }
   const bool right_ctrl = vk == VK_RCONTROL || (vk == VK_CONTROL && extended);
   if (vk == VK_HANJA || (right_ctrl_converts && right_ctrl &&
-                         (::GetKeyState(VK_LCONTROL) & 0x8000) == 0 &&
-                         (::GetKeyState(VK_MENU) & 0x8000) == 0 &&
-                         (::GetKeyState(VK_SHIFT) & 0x8000) == 0 &&
-                         (::GetKeyState(VK_LWIN) & 0x8000) == 0 &&
-                         (::GetKeyState(VK_RWIN) & 0x8000) == 0)) {
+                         !keyboard.IsPressed(VK_LCONTROL) &&
+                         !keyboard.IsPressed(VK_MENU) &&
+                         !keyboard.IsPressed(VK_SHIFT) &&
+                         !keyboard.IsPressed(VK_LWIN) &&
+                         !keyboard.IsPressed(VK_RWIN))) {
     return {.kind = Kind::kHanja, .repeat = repeat};
   }
   switch (vk) {
@@ -121,12 +121,12 @@ KoreanSession::Key GetKoreanKey(
     case VK_SCROLL:
       return {.kind = Kind::kModifier};
   }
-  const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
-  const bool win = (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
-                   (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+  const bool alt = keyboard.IsPressed(VK_MENU);
+  const bool win =
+      keyboard.IsPressed(VK_LWIN) || keyboard.IsPressed(VK_RWIN);
   const bool alt_or_win = alt || win;
   if (control && shift && alt && !win &&
-      (::GetKeyState(VK_RMENU) & 0x8000) == 0) {
+      !keyboard.IsPressed(VK_RMENU)) {
     using Config = config::KoreanConfig;
     if (vk == VK_F9) {
       return {.kind = Kind::kHostShortcut};  // Excel full recalculation.
@@ -241,6 +241,12 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   using Action = KoreanNativeKey::Action;
   using Kind = KoreanSession::Key::Kind;
   *eaten = FALSE;
+  // Sample the modifier state when the key is delivered. TSF calls made while
+  // handling the key can resynchronize the thread keyboard state with real
+  // input, which must not change what the delivered key means.
+  BYTE key_state[256] = {};
+  const bool key_state_valid = ::GetKeyboardState(key_state) != FALSE;
+  const KeyboardStatus keyboard_status(key_state);
   auto* state = text_service->GetPrivateContext(context);
   if (!state || (lparam & TipEditSession::kKoreanReplay)) {
     return S_OK;
@@ -276,8 +282,7 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   const UINT vk = LOWORD(wparam);
   const bool extended = (static_cast<uint32_t>(lparam) & (1u << 24)) != 0;
   const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
-  if (is_key_down && !right_alt &&
-      (::GetKeyState(VK_RMENU) & 0x8000) != 0) {
+  if (is_key_down && !right_alt && keyboard_status.IsPressed(VK_RMENU)) {
     korean->right_alt_used = true;
   }
   std::optional<KoreanSession::Key> right_alt_tap;
@@ -285,19 +290,19 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     const bool used = std::exchange(korean->right_alt_used, false) ||
                       text_service->GetThreadContext()->FinishRightAltKeyup();
     const bool other_modifier =
-        (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
-        (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
-        (::GetKeyState(VK_SHIFT) & 0x8000) != 0 ||
-        (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
-        (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+        keyboard_status.IsPressed(VK_CONTROL) ||
+        keyboard_status.IsPressed(VK_LMENU) ||
+        keyboard_status.IsPressed(VK_SHIFT) ||
+        keyboard_status.IsPressed(VK_LWIN) ||
+        keyboard_status.IsPressed(VK_RWIN);
     if (state->right_alt_toggles() && !used && !other_modifier) {
       right_alt_tap = KoreanSession::Key{.kind = Kind::kToggle};
     }
   }
   const auto key = right_alt_tap.value_or(GetKoreanKey(
-      wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
-      is_key_down, state->no_space_keys(), state->no_space_toggle(),
-      state->respace_key()));
+      wparam, lparam, keyboard_status, state->right_alt_toggles(),
+      state->right_ctrl_converts(), is_key_down, state->no_space_keys(),
+      state->no_space_toggle(), state->respace_key()));
   using Edit = KoreanSession::Key::SpacingEdit;
   const bool committed_spacing =
       key.kind == Kind::kRespace ||
@@ -390,7 +395,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       .open = open,
       .forward_composition_enter = forward_composition_enter,
       .consumed = consume_enter};
-  work.keyboard_valid = ::GetKeyboardState(work.keyboard.data());
+  std::copy_n(key_state, work.keyboard.size(), work.keyboard.begin());
+  work.keyboard_valid = key_state_valid;
   return TipEditSession::OnKoreanKey(text_service, context, work, eaten);
 }
 #endif

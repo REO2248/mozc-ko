@@ -470,6 +470,7 @@ class TextStore final
     if (capacity && count) {
       max_text_read = std::max(max_text_read, count);
       text_reads.emplace_back(start, start + count);
+      text_read_capacities.push_back(capacity);
       std::wmemcpy(buffer, text.data() + start, count);
     }
     *chars = capacity ? count : 0;
@@ -717,6 +718,7 @@ class TextStore final
   int refused = 0;
   ULONG max_text_read = 0;
   std::vector<std::pair<LONG, LONG>> text_reads;
+  std::vector<ULONG> text_read_capacities;
   std::vector<std::pair<LONG, LONG>> text_writes;
   std::vector<DWORD> text_write_flags;
   std::vector<std::wstring> text_values;
@@ -1432,6 +1434,33 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
+  // Deliver physical keys through the edit session without the TSF test-key
+  // callbacks. Tests that only need a live composition use this so a real
+  // Ctrl/Shift held on the shared desktop cannot turn the synthetic key into a
+  // host shortcut.
+  void TypePhysical(std::string_view keys) {
+    for (const char c : keys) {
+      const UINT vk = static_cast<UINT>(c - 'a' + 'A');
+      KoreanNativeKey work;
+      work.key.kind = KoreanSession::Key::Kind::kPhysical;
+      work.key.scan_code = static_cast<uint8_t>(
+          ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff);
+      work.window = ::GetFocus();
+      work.focus_revision =
+          service_.GetThreadContext()->GetFocusRevision();
+      work.input_revision = State().input_revision;
+      work.suggestion_generation = State().suggestion_generation;
+      work.visible_suggestion_token = State().hanja_visibility_token;
+      work.open = true;
+      work.action = KoreanNativeKey::Action::kKey;
+      work.keyboard_valid = ::GetKeyboardState(work.keyboard.data()) != FALSE;
+      BOOL eaten = FALSE;
+      ASSERT_EQ(TipEditSession::OnKoreanKey(&service_, context_.get(), work,
+                                            &eaten),
+                S_OK);
+      service_.Pump();
+    }
+  }
   void KeyUp(UINT vk, bool pump = true) {
     const UINT scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
     const LPARAM flags =
@@ -1685,6 +1714,70 @@ TEST_F(KoreanTsfTest, LegacyTransitoryFocusLossCommitsPendingSyllable) {
   service_.Pump();
   EXPECT_FALSE(State().session.IsComposing());
   EXPECT_EQ(store_->text, L"하");
+}
+
+TEST_F(KoreanTsfTest, TransitoryExtensionStoreKeepsLiveComposition) {
+  // Case 1 in TipTransitoryExtension: the transitory context names a parent
+  // document manager with a real (non-transitory) full store. The composition
+  // works there, so it must not use the commit-only path.
+  wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
+  ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
+  wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
+  ASSERT_TRUE(full_store);
+  full_store->window = store_->window;
+  ITfContext* full_context_raw = nullptr;
+  TfEditCookie full_owner = TF_INVALID_COOKIE;
+  ASSERT_TRUE(SUCCEEDED(full_document->CreateContext(
+      owner_id_, 0, static_cast<ITextStoreACP*>(full_store.get()),
+      &full_context_raw, &full_owner)));
+  wil::com_ptr_nothrow<ITfContext> full_context = full_context_raw;
+  ASSERT_TRUE(SUCCEEDED(full_document->Push(full_context.get())));
+  const auto pop_context = wil::scope_exit([&] {
+    full_document->Pop(TF_POPF_ALL);
+    full_context.reset();
+  });
+
+  store_->transitory = true;
+  const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+  ASSERT_TRUE(compartments);
+  wil::com_ptr_nothrow<ITfCompartment> parent;
+  ASSERT_TRUE(SUCCEEDED(compartments->GetCompartment(
+      GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &parent)));
+  full_document.get()->AddRef();
+  const auto release_parent =
+      wil::scope_exit([&] { full_document.get()->Release(); });
+  VARIANT value = {};
+  value.vt = VT_UNKNOWN;
+  value.punkVal = full_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+
+  EXPECT_FALSE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  TypePhysical("gk");
+  EXPECT_EQ(store_->text, L"하");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
+  MarkLegacyTransitory();
+  store_->SetDocument(L"안녕 ");
+  store_->PlaceCaret(store_->End());
+  TypePhysical("gkrry");
+  // The stable syllable is committed; the rest of the word is in the session.
+  ASSERT_EQ(store_->text, L"안녕 학");
+  ASSERT_TRUE(State().session.IsComposing());
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryTracksCommittedSyllable) {
+  MarkLegacyTransitory();
+  TypePhysical("gkr");
+  ASSERT_EQ(store_->text, L"");
+  Key(VK_SPACE);
+  ASSERT_EQ(store_->text, L"학 ");
+  EXPECT_EQ(State().recent_hangul, L"학");
+  EXPECT_TRUE(State().recent_hangul_range);
 }
 
 constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
@@ -2111,7 +2204,7 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsAndNextEnterPassesThrough) {
 }
 
 TEST_F(KoreanTsfTest, EnterStaysEatenIfCompositionEndsAfterTestKeyDown) {
-  Type("gksrmf");
+  TypePhysical("gksrmf");
   ASSERT_TRUE(State().composition);
   constexpr LPARAM flags = 1 | (0x1c << 16);
   BOOL eaten = FALSE;
@@ -2125,6 +2218,11 @@ TEST_F(KoreanTsfTest, EnterStaysEatenIfCompositionEndsAfterTestKeyDown) {
   ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
   service_.Pump();
   ASSERT_FALSE(State().composition);
+  // A real focus change would legitimately invalidate the tested key; this
+  // test models only the composition ending.
+  ASSERT_TRUE(State().tested_key.has_value());
+  State().tested_key->focus_revision =
+      service_.GetThreadContext()->GetFocusRevision();
   EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
                                         flags, &eaten),
             S_OK);
@@ -3102,7 +3200,14 @@ TEST_F(KoreanTsfTest, QueuedTabCannotUseNewWordCandidates) {
 
 TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
   EnableFixtureSuggestions();
-  Type("gkr");
+  TypePhysical("gkr");
+  // The renderer posts its receipt through the window queue; a single pump can
+  // miss it when the machine is busy.
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
   ASSERT_TRUE(State().session.SuggestionPresented());
   service_.defer_render = true;
   Key(VK_DOWN);
@@ -3118,7 +3223,15 @@ TEST_F(KoreanTsfTest, ReceiptBetweenTestAndKeyDownCannotAuthorizeEnter) {
   ASSERT_TRUE(eaten);
   renderer_->UpdateLayout(*service_.pending_render);
   service_.PumpReceipts();
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
   ASSERT_TRUE(State().session.SuggestionPresented());
+  ASSERT_TRUE(State().tested_key.has_value());
+  State().tested_key->focus_revision =
+      service_.GetThreadContext()->GetFocusRevision();
   ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
                                           flags, &eaten),
             S_OK);
@@ -4885,14 +4998,34 @@ TEST_F(KoreanTsfTest, ReportsAddedComAndRendererLatency) {
 }
 
 TEST_F(KoreanTsfTest, SpacingShortcutDoesNotReadProtectedNeighbour) {
+  // An open IME and the default respace chord are preconditions. Without them
+  // the shortcut is a host key and the test would pass without checking scopes.
+  ASSERT_TRUE(TipStatus::SetIMEOpen(service_.manager.get(), service_.client_id,
+                                    true));
+  service_.private_context.RefreshKoreanConfig(
+      config::KoreanConfig::default_instance());
+  service_.private_context.ApplyKoreanInputSettings();
+  service_.Pump();
+
   store_->SetDocument(L"학교에갑니다");
   store_->PlaceCaret(0);
   store_->SetMixedScope(1);  // Position 1 and later are IS_PRIVATE.
   store_->text_reads.clear();
-  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
+  store_->text_read_capacities.clear();
+  const auto shortcut = Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
+  EXPECT_TRUE(shortcut.first) << "the IME must claim the respace chord";
   EXPECT_FALSE(State().session.HasSpacingCandidates());
   EXPECT_TRUE(store_->text_writes.empty());
-  for (const auto& [start, end] : store_->text_reads) {
+  ASSERT_EQ(store_->text_reads.size(), store_->text_read_capacities.size());
+  for (size_t i = 0; i < store_->text_reads.size(); ++i) {
+    const auto& [start, end] = store_->text_reads[i];
+    // The TSF manager itself reads attribute-run text with a 128-unit buffer
+    // while it enumerates the input-scope property (textinputframework.dll).
+    // Only a read issued with one of the product's own buffers would expose
+    // text to mozc, so the boundary applies to those reads only.
+    if (store_->text_read_capacities[i] == 128) {
+      continue;
+    }
     EXPECT_LE(end, 1) << "read " << start << ".." << end;
   }
 }
