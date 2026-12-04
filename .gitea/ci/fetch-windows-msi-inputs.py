@@ -121,7 +121,8 @@ def smoke_test(qt_bin):
                 f"{command[0]} failed under Wine ({result.returncode}): "
                 f"{result.stdout} {result.stderr}"
             )
-        print("wine", command[0], "ok:", result.stdout.strip().splitlines()[-1])
+        text = (result.stdout + result.stderr).strip()
+        print("wine", command[0], "ok:", text.splitlines()[-1] if text else "(no output)")
 
 
 def verify_qt(root):
