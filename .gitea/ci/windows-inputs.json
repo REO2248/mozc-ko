@@ -1,6 +1,6 @@
 {
   "windows_x64_msi": {
     "sha256": "51ac37b02226860afc82cc393cd664e258ab158e636a19cd24d21126f81d9777",
-    "tag": "ci-ref-9555055"
+    "tag": "native-deps/windows-x64-9555055"
   }
 }
