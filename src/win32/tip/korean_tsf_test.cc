@@ -1165,6 +1165,7 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   bool PostKoreanReplay(ITfContext*, const KoreanNativeKey& key) override {
     ++replays;
     last_replay_key = key;
+    text_at_replay = native->text;
     if (replay_accepts) return true;
     if (key.wparam == VK_RETURN || key.wparam == VK_SPACE ||
         (key.wparam >= '0' && key.wparam <= '9')) {
@@ -1302,6 +1303,8 @@ class TestService final : public TipTextService, public ITfTextEditSink {
   int replays = 0;
   bool replay_accepts = false;
   KoreanNativeKey last_replay_key;
+  // Store text when the host replay was requested.
+  std::wstring text_at_replay;
   int receipts = 0;
 };
 
@@ -1848,6 +1851,81 @@ TEST_F(KoreanTsfTest, LegacyTransitorySyncTabIsReplayedToHostNotSwallowed) {
   EXPECT_EQ(store_->text, L"하");
   EXPECT_TRUE(eaten) << "the key is replayed, so TSF must not also deliver it";
   EXPECT_EQ(service_.replays, replays + 1);
+  // The held syllable must be in the store before the key is handed back.
+  EXPECT_EQ(service_.text_at_replay, L"하");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryReplayedKeyFollowsCommittedSyllable) {
+  // Text ab, caret at the end, 학 held, then Left: the syllable has to land
+  // before the replayed Left, giving ab학 and not a학b.
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  store_->SetDocument(L"ab");
+  store_->selection.acpStart = store_->selection.acpEnd = 2;
+  Type("gkr");
+  ASSERT_EQ(State().session.Preedit(), "학");
+  ASSERT_EQ(store_->text, L"ab");
+  const UINT vk = VK_LEFT;
+  const int replays = service_.replays;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(), vk,
+                                              flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), vk, flags,
+                                          &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten);
+  EXPECT_EQ(service_.replays, replays + 1);
+  EXPECT_EQ(service_.text_at_replay, L"ab학");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryPassThroughEnterIsReplayedAfterCommit) {
+  const std::wstring path =
+      L"Software\mozc-ko-tsf-test-" + std::to_wstring(::GetCurrentProcessId());
+  wil::unique_hkey root;
+  ASSERT_EQ(::RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr,
+                              REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                              root.put(), nullptr), ERROR_SUCCESS);
+  const auto remove = wil::scope_exit([&] {
+    ::RegDeleteTreeW(root.get(), nullptr);
+    root.reset();
+    ::RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
+  });
+  wil::unique_hkey settings;
+  ASSERT_EQ(::RegCreateKeyExW(root.get(), kMozcRegKey, 0, nullptr,
+                              REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                              settings.put(), nullptr), ERROR_SUCCESS);
+  ASSERT_EQ(::RegOverridePredefKey(HKEY_CURRENT_USER, root.get()),
+            ERROR_SUCCESS);
+  const auto restore = wil::scope_exit(
+      [&] { ::RegOverridePredefKey(HKEY_CURRENT_USER, nullptr); });
+  constexpr DWORD enabled = 1;
+  ASSERT_EQ(::RegSetValueExW(settings.get(), L"KoreanEnterPassThrough", 0,
+                             REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                             sizeof(enabled)), ERROR_SUCCESS);
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  Type("gkr");
+  ASSERT_EQ(State().session.Preedit(), "학");
+  const int replays = service_.replays;
+  BOOL eaten = FALSE;
+  const UINT scan = ::MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC) & 0xff;
+  const LPARAM flags = 1 | (scan << 16);
+  ASSERT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
+                                              VK_RETURN, flags, &eaten),
+            S_OK);
+  ASSERT_TRUE(eaten);
+  ASSERT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(), VK_RETURN,
+                                          flags, &eaten),
+            S_OK);
+  service_.Pump();
+  EXPECT_TRUE(eaten) << "Enter is replayed by the TIP, not left to CUAS";
+  EXPECT_EQ(service_.replays, replays + 1) << "Enter must not be lost";
+  EXPECT_EQ(service_.text_at_replay, L"학");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryQueuedTabCommitsThenReplaysOnce) {
