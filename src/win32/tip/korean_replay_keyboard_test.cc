@@ -5,6 +5,8 @@
 
 #include <windows.h>
 
+#include <vector>
+
 #include "testing/gunit.h"
 
 namespace mozc::win32::tsf {
@@ -76,6 +78,29 @@ TEST(KoreanReplayKeyboardTest, MessagePumpExposesOriginalCtrlShiftAndAltGr) {
   EXPECT_GE(::GetKeyState(VK_CONTROL), 0);
   EXPECT_GE(::GetKeyState(VK_SHIFT), 0);
   EXPECT_GE(::GetKeyState(VK_RMENU), 0);
+}
+
+TEST(KoreanReplayKeyboardTest, ReplayWaitsBehindMessagesQueuedAfterTheKeyHandler) {
+  // The host's text for a commit-only write is queued after the key handler
+  // returns, i.e. behind the replay carrier posted from inside the handler.
+  // The fence re-posts the carrier so that text is dequeued first.
+  MSG event{};
+  ::PeekMessageW(&event, nullptr, 0, 0, PM_NOREMOVE);
+  const auto thread = ::GetCurrentThreadId();
+  ASSERT_TRUE(::PostThreadMessageW(thread, kCarrier, 0, 0));
+  ASSERT_TRUE(::PostThreadMessageW(thread, kNext, 0, 0));  // Host text.
+  std::vector<UINT> delivered;
+  int turns = 0;
+  while (delivered.empty() || delivered.back() != kCarrier) {
+    ASSERT_GT(::GetMessageW(&event, nullptr, kCarrier, kNext), 0);
+    if (event.message == kCarrier && !KoreanReplayFenceElapsed(turns)) {
+      ASSERT_TRUE(::PostThreadMessageW(thread, kCarrier, 0, 0));
+      continue;
+    }
+    delivered.push_back(event.message);
+  }
+  EXPECT_EQ(delivered, (std::vector<UINT>{kNext, kCarrier}));
+  EXPECT_EQ(turns, kKoreanReplayFenceTurns);
 }
 
 TEST(KoreanReplayKeyboardTest, DragMessagesRetainOrderWhileCommitIsPending) {

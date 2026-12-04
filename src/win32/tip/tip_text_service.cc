@@ -1390,9 +1390,21 @@ class TipTextServiceImpl
     const bool carrier =
         msg.hwnd == task_window_handle_ && msg.message == kKoreanWorkMessage;
     if (carrier && korean_replay_) {
-      const auto& replay = *korean_replay_;
+      auto& replay = *korean_replay_;
       const auto* context = GetPrivateContext(replay.context.get());
       auto state = context ? context->korean_state() : nullptr;
+      if (state && TipEditSessionImpl::UsesCommitOnlyKoreanInput(
+                       replay.context.get())) {
+        // Let the text the host receives for the committed preedit land
+        // first. Notifications caused by that write are not user edits.
+        if (!KoreanReplayFenceElapsed(replay.fence_turns)) {
+          korean_work_posted_ = false;
+          PostKoreanWork();
+          msg.message = WM_NULL;
+          return;
+        }
+        replay.key.input_revision = state->input_revision;
+      }
       if (!state || state->input_revision != replay.key.input_revision ||
           (replay.key.selection_revision &&
            state->selection_revision != *replay.key.selection_revision) ||
@@ -1422,7 +1434,9 @@ class TipTextServiceImpl
     }
     ObserveKoreanClick(msg, [&] {
       if (auto previous = korean_top_) {
-        TipEditSession::SubmitKorean(this, previous.get(), false);
+        // The click has not reached the window yet, so commit a held
+        // preedit now: the context is still attached to the old control.
+        TipEditSession::SubmitKorean(this, previous.get(), true);
       }
     });
   }
@@ -2182,6 +2196,7 @@ class TipTextServiceImpl
   struct KoreanReplay {
     wil::com_ptr_nothrow<ITfContext> context;
     KoreanNativeKey key;
+    int fence_turns = 0;
   };
   HHOOK korean_message_hook_ = nullptr;
   wil::com_ptr_nothrow<ITfContext> korean_top_;

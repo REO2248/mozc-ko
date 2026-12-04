@@ -38,6 +38,24 @@ void ObserveKoreanClick(const MSG& message, Submit submit) {
   }
 }
 
+// A commit-only store hands its text to an IMM32 host (through CUAS) as
+// messages that are queued after the key handler returns. A key replayed to the
+// host must queue behind them, or it acts on text that has not landed yet
+// (Left moves before the syllable, Tab precedes it, Enter is absorbed).
+// The replay carrier is therefore re-posted this many times before the key is
+// delivered.
+inline constexpr int kKoreanReplayFenceTurns = 2;
+
+// Returns true once the carrier has waited out the fence. Each call that
+// returns false counts one queue turn; the caller re-posts the carrier.
+inline bool KoreanReplayFenceElapsed(int& turns) {
+  if (turns >= kKoreanReplayFenceTurns) {
+    return true;
+  }
+  ++turns;
+  return false;
+}
+
 // TranslateMessage and the host read the message queue's keyboard state.
 // Apply the original modifiers only while the replayed message is processed.
 class KoreanReplayKeyboard {
