@@ -1,0 +1,74 @@
+{
+  "aqt": {
+    "version": "3.3.0"
+  },
+  "qt": {
+    "version": "6.9.1",
+    "windows": {
+      "target": "desktop",
+      "arch": "win64_msvc2022_64",
+      "archive": "qtbase"
+    },
+    "linux": {
+      "target": "desktop",
+      "arch": "linux_gcc_64",
+      "archive": "qtbase"
+    },
+    "files": {
+      "linux/libexec/moc": {
+        "sha256": "42beaf3d4cd740c1e3110f923c8e3b71bc2c68513d3601cd35a9e6dc4ef35a17",
+        "size": 1027176
+      },
+      "linux/libexec/rcc": {
+        "sha256": "6b94257df54805f16af73d5799a1defefd20ca7a101cc7140d7287369cd7570d",
+        "size": 142400
+      },
+      "linux/libexec/uic": {
+        "sha256": "d0eb9fa86911306d951cc119f1c007e6dbcd5a207b26831b956e0b26708e0202",
+        "size": 719936
+      },
+      "windows/bin/Qt6Core.dll": {
+        "sha256": "3997d763e68026cd86f301ebea725fb9cfc48f3cbfdb825dad93dc198462ab74",
+        "size": 10007688
+      },
+      "windows/lib/Qt6Core.lib": {
+        "sha256": "9af5de87a4d04dc7c03014ee3d3b8152cb8c4164e1c3a03b471c221325e8d64a",
+        "size": 2966758
+      },
+      "windows/plugins/platforms/qwindows.dll": {
+        "sha256": "60d06a91eeb883cd8df4b7991938d27f19d54437fb762cc8bac1878a1d1884d3",
+        "size": 922760
+      }
+    }
+  },
+  "icu": {
+    "url": "https://dl.fedoraproject.org/pub/archive/fedora/linux/releases/39/Everything/x86_64/os/Packages/l/libicu-73.2-2.fc39.x86_64.rpm",
+    "sha256": "18261a4463e92a1c2d7d205b0722f9d6497f8480af79b286bb3affb37888a2da",
+    "files": {
+      "libicudata.so.73.2": {
+        "sha256": "462fd9b212ac11a83c4d68ff95de88f47dc2161024100f148a0b28d036e510bf",
+        "size": 32041752
+      },
+      "libicui18n.so.73.2": {
+        "sha256": "94eabce0d8015ce51e81e1786dcbf7eb271f498b03e6c149569b0afab9950eef",
+        "size": 3489808
+      },
+      "libicuuc.so.73.2": {
+        "sha256": "af35b503ce060c7987e538b5af22d8aa3553e226329b4219d8a32c0a31806f1c",
+        "size": 2143136
+      }
+    }
+  },
+  "vc_redist": {
+    "package": "Microsoft.VC.14.44.17.14.CRT.Redist.X64.base",
+    "version": "14.44.35211",
+    "sha256": "4aaf54db0bfc9435f7c3660e1a00237a4b556042bfeea64bde44c2e0194e6ee5",
+    "files": {
+      "msvcp140.dll": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9",
+      "msvcp140_1.dll": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d",
+      "msvcp140_2.dll": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9",
+      "vcruntime140.dll": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+      "vcruntime140_1.dll": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    }
+  }
+}

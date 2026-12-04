@@ -17,27 +17,28 @@ cache for the same config fingerprint. Each saved cache is capped at 4 GiB
 of action outputs and 2 GiB of repository downloads. The Windows sysroot has
 a separate cache. The job summary prints the sizes before and after pruning.
 
-## Windows installer input
+## Windows installer inputs
 
-The source tree's Qt build uses the native Windows Qt tools. Until the Qt cross
-build is verified, the Windows job can reuse the Qt tool and redistributable
-DLLs from a pinned x64 release MSI. On Windows, build the release target
-`bazelisk build //:package --config=release_build --platforms=//:windows-x86_64`
-from `src` after setting up Qt and the Visual Studio dependencies. Publish
-`src/bazel-bin/win32/installer/mozc-ko.msi` as `mozc-ko.msi` in a prerelease
-with a tag such as `ci-ref-<short commit>` (or a release under
-`native-deps/...`). Set `windows_x64_msi` in `windows-inputs.json` to an
-object with that `tag` and the file's `sha256`. Refresh the input when the Qt
-tool, its runtime, or the installer's file list or registration tables change.
+The Windows job downloads the prebuilt Qt 6.9.1 MSVC 2022 x64 package with
+`aqtinstall` and the visual C++ redistributable DLLs from the Visual Studio
+channel manifest that xwin uses. `qt-inputs.json` pins the aqt version, the Qt
+archives, the redistributable package, and our own SHA-256 values; the download
+step verifies them. Qt and the runtime are stored under `MOZC_XWIN_ROOT` and
+cached with the xwin sysroot.
 
-CI verifies the SHA-256 and extracts the Qt and CRT files. It uses the in-tree
-WiX source and the cross-built TIPs, server, renderer, broker, cache service,
-and custom action to build a new MSI under Wine. The job checks installed
-paths and the tables for TIP custom actions, registry, services, and action
-sequencing against the reference MSI before uploading. The comparison does
-not execute the installer or check the installed registry. Windows is needed
-for ICE validation, install/upgrade/rollback and live TSF verification in
-32-bit and 64-bit applications. CI skips the MSI step while the pin is null.
+The job cross-builds `mozc_tool.exe` with xwin against the Windows Qt headers
+and import libraries. `moc`, `uic`, and `rcc` are the Linux Qt tools of the
+same version; the official build needs ICU 73, so the job extracts those
+libraries from a pinned Fedora package. The installer is built under Wine and
+its installed file list is compared with `windows-expected-files.txt`, which
+holds the file list of a native `//:package` MSI. When `windows_x64_msi` in
+`windows-inputs.json` is pinned, the job instead downloads that reference MSI
+and compares its registration tables and file list.
+
+Nothing in the repository contains Qt or Microsoft binaries; CI downloads them
+from the vendor archives on every cold run and reuses the cache afterwards.
+Windows is still needed for ICE validation, install/upgrade/rollback and live
+TSF verification in 32-bit and 64-bit applications.
 
 References
 

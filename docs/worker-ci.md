@@ -45,11 +45,13 @@ Git の既存の HTTPS 認証を使う。完了後は成果物を
 | ワークフロー | 成果物 |
 | --- | --- |
 | linux-native | `linux-native-test-logs` (Bazel と headless のログ)、`fcitx5-mozc-ko-deb` |
-| linux-xwin | `linux-xwin-test-logs` (ビルド、Wine、MSI のログ)、`mozc-ko-windows-binaries`、参照 MSI のピンがある場合のみ `mozc-ko-msi` |
+| linux-xwin | `linux-xwin-test-logs` (ビルド、Wine、MSI のログ)、`mozc-ko-windows-binaries`、`mozc-ko-msi` |
 
 `.deb` と MSI は ZIP の中にあり、Windows のバイナリは
 `mozc_tip32.dll`、`mozc_tip64.dll`、`mozc_server_win.exe` などを含む。
-MSI の比較とログの内容は [Gitea CI の設定](../.gitea/ci/README.md) を参照。
+MSI は Linux 上で Qt と VC++ ランタイムを取得してクロスビルドし、
+インストールされるファイル一覧を `windows-expected-files.txt` と比較する。
+詳細は [Gitea CI の設定](../.gitea/ci/README.md) を参照。
 
 ## 所要時間
 
@@ -58,14 +60,14 @@ MSI の比較とログの内容は [Gitea CI の設定](../.gitea/ci/README.md) 
 | ワークフロー | コールド (キャッシュなし) | ウォーム (同じ SHA の再実行) |
 | --- | --- | --- |
 | linux-native | 25:02 (run 68782) | 3:11 |
-| linux-xwin | 58:22 (run 68783) | 3:38 |
+| linux-xwin | 1:12:33 (run 68974) | 3:51 |
 
 コールドの内訳は、ネイティブが依存パッケージの導入 1:29、Bazel の
 ビルドとテスト 23:18、`.deb` 作成と headless テスト 0:15。Windows は
-依存パッケージの導入 1:34、xwin splat 0:48、クロスビルド 41:01、
-Wine テストのビルドと実行 13:47。ウォームではどちらも 3 分台で、
-その大半は依存パッケージの導入とキャッシュの展開。マシンの負荷により
-コールドの時間は変動する (以前の計測は 26:42 と 37:27)。
+依存パッケージの導入 2:59、xwin splat 0:44、Qt と ICU の導入 1:25、
+クロスビルド 52:14、Wine テストのビルドと実行 13:46、MSI の作成と
+比較 0:21。ウォームではどちらも数分で、その大半は依存パッケージの
+導入とキャッシュの展開。マシンの負荷によりコールドの時間は変動する。
 
 ランナーは複数のジョブを並行して実行するが、他のワーカーのビルドが
 混むと `queued` のまま数十分から数時間待つことがある。`--status` で
@@ -122,15 +124,15 @@ MSI を参照 MSI と比較する。次の項目は Windows 実機でしか確�
 | 変換サーバーの描画、サービスと権限 | 対話セッションとサービスの権限が Wine と異なる |
 | インストール、更新、ロールバック、アンインストール | MSI のカスタムアクションを実際に実行する必要がある |
 | ICE 検証 | WiX の ICE は Windows の MSI API を要求する |
-| Qt 設定画面 | 参照 MSI の `mozc_tool.exe` と Qt ランタイムを再利用している。Qt ツールを変えたときは Windows で再ビルドする |
+| Qt 設定画面 | ツールは CI でクロスビルドするが、画面の操作と表示は実機で確認する |
 
 Windows の単体テストは Wine で実行し、失敗してもジョブは継続する。
 現在は 11 件すべてが起動直後に `free(): invalid pointer` で中断し、
 失敗としてサマリーに残る。原因は未特定で、Wine で通るテストの
 切り分けが残っている。
 
-参照 MSI のピンが null の間は、MSI の作成と比較をスキップする。
-ピンの作り方は [Gitea CI の設定](../.gitea/ci/README.md) に従い、
-Windows で `//:package` をビルドして `mozc-ko.msi` を `ci-ref-<短い SHA>`
-のプレリリースに置き、`windows-inputs.json` にタグと SHA-256 を記入する。
-リリースへの公開は Windows 実機を持つ作業者が行う。
+MSI は参照 MSI なしで作成する。Qt と VC++ ランタイムは
+`.gitea/ci/qt-inputs.json` のバージョンと SHA-256 で固定し、
+`windows-inputs.json` の `windows_x64_msi` が null のときは
+`windows-expected-files.txt` とファイル一覧を比較する。参照 MSI を
+ピンした場合は、その登録テーブルとファイル一覧との比較に切り替わる。

@@ -133,7 +133,9 @@ def mozc_qt_rcc(name, qrc_name, qrc_file, srcs, outs):
             default = "$(location //third_party/qt/qt6:rcc) -o $@ -name " + qrc_name + " " + qrc_file,
             oss_linux = "$(location @qt_linux//:libexec/rcc) -o $@ -name " + qrc_name + " $(location " + qrc_file + ")",
             oss_macos = "$(location @qt_mac//:libexec/rcc) -o $@ -name " + qrc_name + " $(location " + qrc_file + ")",
-            oss_windows = "$(location @qt_win//:bin/rcc.exe) -o $@ -name " + qrc_name + " $(location " + qrc_file + ")",
+            # The Windows Qt is built without zstd support, so the resource
+            # bytecode must stay on zlib even when the host rcc defaults to zstd.
+            oss_windows = "$(location @qt_win//:bin/rcc.exe) -o $@ -name " + qrc_name + " --compress-algo zlib $(location " + qrc_file + ")",
         ),
         tools = mozc_select(
             default = ["//third_party/qt/qt6:rcc"],
