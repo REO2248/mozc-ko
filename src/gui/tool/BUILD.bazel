@@ -115,6 +115,9 @@ mozc_win32_resource_from_template(
     manifests = [
         "mozc_tool.exe.manifest",
     ],
+    resources = [
+        "//data/images/win:product_icon.ico",
+    ],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
 )
