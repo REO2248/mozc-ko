@@ -2,13 +2,14 @@
 """Install the pinned Qt and VC++ runtime used by the xwin MSI build."""
 
 import hashlib
+import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import urllib.request
 import zipfile
-import io
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PIN = json.loads((ROOT / ".gitea/ci/qt-inputs.json").read_text())
@@ -93,6 +94,34 @@ def install_vc_redist(root):
                 raise SystemExit(f"{name}: hash {digest} does not match the pin")
             (target / name).write_bytes(data)
             print(f"crt-redist/{name}: {len(data)} bytes {digest}")
+    return target
+
+
+def install_native_runtime(qt_bin, crt):
+    """Wine's builtin MSVC runtime aborts on the Qt tools; use the native one."""
+    for name in CRT_NAMES:
+        (qt_bin / name).write_bytes((crt / name).read_bytes())
+    print(f"copied the native VC++ runtime into {qt_bin}")
+
+
+def smoke_test(qt_bin):
+    env = {
+        **os.environ,
+        "WINEPREFIX": "/tmp/mozc-wine-qt",
+        "WINEDEBUG": "-all",
+        "WINEDLLOVERRIDES": "msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;vcruntime140=n,b;vcruntime140_1=n,b",
+    }
+    for command in (["moc.exe", "-v"], ["uic.exe", "-v"], ["rcc.exe", "--version"]):
+        result = subprocess.run(
+            ["wine", str(qt_bin / command[0]), *command[1:]],
+            capture_output=True, text=True, env=env, timeout=300,
+        )
+        if result.returncode != 0:
+            raise SystemExit(
+                f"{command[0]} failed under Wine ({result.returncode}): "
+                f"{result.stdout} {result.stderr}"
+            )
+        print("wine", command[0], "ok:", result.stdout.strip().splitlines()[-1])
 
 
 def verify_qt(root):
@@ -108,7 +137,10 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     install_qt(root)
     verify_qt(root)
-    install_vc_redist(root)
+    crt = install_vc_redist(root)
+    qt_bin = root / "qt-win" / PIN["qt"]["version"] / "msvc2022_64" / "bin"
+    install_native_runtime(qt_bin, crt)
+    smoke_test(qt_bin)
     print(f"Windows MSI inputs are ready under {root}")
 
 
