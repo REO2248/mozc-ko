@@ -34,6 +34,7 @@
 #include <msctf.h>
 #include <wil/com.h>
 
+#include <memory>
 #include <utility>
 
 #include "absl/base/nullability.h"
@@ -51,6 +52,8 @@ inline bool IsIIDOf<ITfFnReconversion>(REFIID riid) {
 }
 
 namespace tsf {
+
+struct KoreanReconversionTarget;
 
 // A TSF function object that can be use to invoke reconversion from an
 // application.
@@ -76,6 +79,10 @@ class TipReconvertFunction : public TipComImplements<ITfFnReconversion> {
 #ifdef GOOGLE_JAPANESE_INPUT_BUILD
   TipCandidateOnFinalize OnCandidateFinalize(
       wil::com_ptr_nothrow<ITfRange> range) const;
+#else
+  // GetReconversion receives the range returned by QueryRange. Retain the
+  // originating caret when QueryRange expanded it.
+  std::shared_ptr<KoreanReconversionTarget> expanded_query_;
 #endif
 
   wil::com_ptr_nothrow<TipTextService> text_service_;

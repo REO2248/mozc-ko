@@ -198,6 +198,27 @@ constexpr GUID kTipFunctionProvider = {
 
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+// {BA0CAED0-2926-4457-8714-0C95E5088AAF}
+constexpr GUID kTipPreservedKey_RespaceSpace = {
+    0xba0caed0,
+    0x2926,
+    0x4457,
+    {0x87, 0x14, 0x0c, 0x95, 0xe5, 0x08, 0x8a, 0xaf}};
+// {52F2B8E2-4F2D-49A4-BC9B-CDCEFF2C88EA}
+constexpr GUID kTipPreservedKey_RespaceF11 = {
+    0x52f2b8e2,
+    0x4f2d,
+    0x49a4,
+    {0xbc, 0x9b, 0xcd, 0xce, 0xff, 0x2c, 0x88, 0xea}};
+// {32A9DDA3-4589-4EA2-9C74-96EEAFA37159}
+constexpr GUID kTipPreservedKey_RespaceAltF11 = {
+    0x32a9dda3,
+    0x4589,
+    0x4ea2,
+    {0x9c, 0x74, 0x96, 0xee, 0xaf, 0xa3, 0x71, 0x59}};
+#endif
+
 HRESULT SpawnTool(const std::string& command) {
   if (!Process::SpawnMozcProcess(kMozcTool, "--mode=" + command)) {
     return E_FAIL;
@@ -329,6 +350,7 @@ constexpr wchar_t kTipKeyKanji[] = L"Kanji";
 constexpr wchar_t kTipKeyF10[] = L"Function 10";
 constexpr wchar_t kTipKeyRoman[] = L"Roman";
 constexpr wchar_t kTipKeyNoRoman[] = L"NoRoman";
+constexpr wchar_t kTipKeyRespace[] = L"Respace";
 
 struct PreserveKeyItem {
   const GUID& guid;
@@ -369,6 +391,26 @@ constexpr PreserveKeyItem kPreservedKeyItems[] = {
      &kTipKeyF10[0],
      std::size(kTipKeyF10) - 1},
 };
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+constexpr PreserveKeyItem kKoreanPreservedKeyItems[] = {
+    {kTipPreservedKey_RespaceSpace,
+     {VK_SPACE, TF_MOD_CONTROL | TF_MOD_SHIFT},
+     VK_SPACE,
+     &kTipKeyRespace[0],
+     std::size(kTipKeyRespace) - 1},
+    {kTipPreservedKey_RespaceF11,
+     {VK_F11, TF_MOD_CONTROL | TF_MOD_SHIFT},
+     VK_F11,
+     &kTipKeyRespace[0],
+     std::size(kTipKeyRespace) - 1},
+    {kTipPreservedKey_RespaceAltF11,
+     {VK_F11, TF_MOD_CONTROL | TF_MOD_SHIFT | TF_MOD_ALT},
+     VK_F11,
+     &kTipKeyRespace[0],
+     std::size(kTipKeyRespace) - 1},
+};
+#endif
 
 class UpdateUiEditSessionImpl final : public TipComImplements<ITfEditSession> {
  public:
@@ -922,7 +964,7 @@ class TipTextServiceImpl
     }
     const UINT vk = it->second;
     const UINT alt_down = (::GetKeyState(VK_MENU) & 0x8000) != 0 ? 1 : 0;
-    const UINT scan_code = ::MapVirtualKey(VK_F10, 0);
+    const UINT scan_code = ::MapVirtualKey(vk, 0);
     const UINT lparam = (alt_down << 29) | (scan_code << 16) | 1;
     result = TipKeyeventHandler::OnKeyDown(this, context, vk, lparam, eaten);
     if (*eaten == FALSE && vk == VK_F10) {
@@ -1312,6 +1354,8 @@ class TipTextServiceImpl
       const auto* context = GetPrivateContext(replay.context.get());
       auto state = context ? context->korean_state() : nullptr;
       if (!state || state->input_revision != replay.key.input_revision ||
+          (replay.key.selection_revision &&
+           state->selection_revision != *replay.key.selection_revision) ||
           replay.key.window != ::GetFocus() ||
           replay.key.focus_revision != GetThreadContext()->GetFocusRevision() ||
           !TipEditSession::IsFocusedContext(this, replay.context.get())) {
@@ -1548,9 +1592,6 @@ class TipTextServiceImpl
   }
 
   HRESULT InitPreservedKey() {
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    return S_OK;
-#endif
     HRESULT result = S_OK;
 
     // Retrieve the keyboard-stroke manager from the thread manager, and
@@ -1562,7 +1603,11 @@ class TipTextServiceImpl
     }
     ASSIGN_OR_RETURN_HRESULT(auto keystroke,
                              ComQueryHR<ITfKeystrokeMgr>(thread_mgr_));
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     for (const PreserveKeyItem& item : kPreservedKeyItems) {
+#else
+    for (const PreserveKeyItem& item : kKoreanPreservedKeyItems) {
+#endif
       // Register a hot key to the keystroke manager.
       result = keystroke->PreserveKey(client_id_, item.guid, &item.key,
                                       item.description, item.length);
@@ -1574,9 +1619,6 @@ class TipTextServiceImpl
   }
 
   HRESULT UninitPreservedKey() {
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-    return S_OK;
-#endif
     HRESULT result = S_OK;
 
     if (thread_mgr_ == nullptr) {
@@ -1585,7 +1627,11 @@ class TipTextServiceImpl
     ASSIGN_OR_RETURN_HRESULT(auto keystroke,
                              ComQueryHR<ITfKeystrokeMgr>(thread_mgr_));
 
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
     for (const PreserveKeyItem& item : kPreservedKeyItems) {
+#else
+    for (const PreserveKeyItem& item : kKoreanPreservedKeyItems) {
+#endif
       result = keystroke->UnpreserveKey(item.guid, &item.key);
     }
     preserved_key_map_.clear();

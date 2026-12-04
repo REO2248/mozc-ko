@@ -452,7 +452,8 @@ KoreanSession::Output KoreanSession::SelectHanja(size_t index) {
   output.hanja_commit.emplace(
       std::move(conversion.original), std::move(conversion.choices),
       conversion.history, span, span ? row.text : std::string(),
-      conversion.history || !conversion.context_words.empty());
+      conversion.history || !conversion.context_words.empty(),
+      conversion.spacing);
   Reset();
   return output;
 }
@@ -469,6 +470,10 @@ std::optional<KoreanSession::Output> KoreanSession::HandleHanjaKey(
     return output;
   };
   if (key.kind == Kind::kHanja) {
+    if (HasSpacingCandidates()) {
+      CancelHanja();
+      return ui();
+    }
     if (!active || key.repeat) {
       if (!active) {
         CancelHanja();

@@ -60,7 +60,7 @@ constexpr std::wstring_view kReconvertFunctionDisplayName =
     L"Google Japanese Input: Reconversion Function";
 #else   // GOOGLE_JAPANESE_INPUT_BUILD
 constexpr std::wstring_view kReconvertFunctionDisplayName =
-    L"mozc-ko: Hanja Reconversion";
+    L"mozc-ko: Korean Reconversion";
 
 template <typename Callback>
 class ReconversionEditSession : public TipComImplements<ITfEditSession> {
@@ -88,14 +88,17 @@ HRESULT RequestReconversionEdit(TipTextService* service, ITfContext* context,
 }
 
 HRESULT ReconvertKorean(TipTextService* service, ITfRange* range,
-                        KoreanReconversion* result) {
+                        KoreanReconversion* result,
+                        const KoreanReconversionTarget* query = nullptr) {
   wil::com_ptr_nothrow<ITfContext> context;
   if (FAILED(range->GetContext(&context)) || !context) return E_FAIL;
   return RequestReconversionEdit(
       service, context.get(), TF_ES_SYNC | TF_ES_READ,
       [&](TfEditCookie cookie) {
         return TipEditSessionImpl::ReconvertKorean(service, context.get(),
-                                                   cookie, range, result);
+                                                   cookie, range, result,
+                                                   /*spacing_key=*/false,
+                                                   query);
       });
 }
 #endif  // GOOGLE_JAPANESE_INPUT_BUILD
@@ -125,7 +128,14 @@ STDMETHODIMP TipReconvertFunction::QueryRange(
   const HRESULT hr = ReconvertKorean(text_service_.get(), range, &result);
   if (FAILED(hr)) return hr;
   if (hr == S_OK) {
-    if (new_range) *new_range = result.target->range.detach();
+    if (new_range) {
+      result.target->range.copy_to(new_range);
+      if (result.expanded_caret && result.target->selection) {
+        expanded_query_ = result.target;
+      } else {
+        expanded_query_.reset();
+      }
+    }
     SaveToOptionalOutParam(TRUE, opt_convertible);
   }
   return S_OK;
@@ -174,7 +184,9 @@ TipReconvertFunction::GetReconversion(
   if (range == nullptr) return E_INVALIDARG;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   KoreanReconversion result;
-  const HRESULT hr = ReconvertKorean(text_service_.get(), range, &result);
+  const auto query = expanded_query_;
+  const HRESULT hr =
+      ReconvertKorean(text_service_.get(), range, &result, query.get());
   if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
   std::vector<std::wstring> candidates;
   candidates.reserve(result.replacements.size());

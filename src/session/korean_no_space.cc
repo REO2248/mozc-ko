@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,6 +45,23 @@ size_t InitialHangulBytes(std::string_view text) {
 }
 
 }  // namespace
+
+bool KoreanSession::StartSpacingReconversion(std::string_view original) {
+  if (IsComposing() || HasHanja()) return false;
+  std::vector<Candidate> rows;
+  for (auto& text : ko_spacing::Respace(original)) {
+    rows.push_back({std::move(text), {}});
+  }
+  if (rows.empty()) return false;
+  ResetSuggestionContext();
+  conversion_.emplace();
+  conversion_->original = original;
+  conversion_->normalized = original;
+  conversion_->rows =
+      std::make_shared<const std::vector<Candidate>>(std::move(rows));
+  conversion_->spacing = true;
+  return true;
+}
 
 void KoreanSession::ClearNoSpacePreedit() {
   no_space_preedit_ = false;

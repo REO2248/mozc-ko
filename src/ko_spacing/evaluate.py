@@ -173,11 +173,46 @@ def evaluate_session(binary, lines):
         f'{assisted_remaining} errors in committed prefixes')
 
 
+def evaluate_respace(binary, lines):
+  cases = list(examples(lines, max_syllables=None))
+  if not cases:
+    raise ValueError('No scorable Hangul runs')
+  keys = '\n'.join(f'{dubeolsik(text)}\t{"".join(map(str, gaps))}'
+                   for text, gaps in cases) + '\n'
+  output = subprocess.run(
+      [str(binary.resolve()), '--respace'], input=keys.encode('ascii'),
+      stdout=subprocess.PIPE, check=True,
+  ).stdout.decode('utf-8')
+  wrong = 0
+  exact = [0, 0]
+  either = 0
+  for (text, gaps), reply in zip(cases, output.splitlines(), strict=True):
+    committed, *candidates = reply.split('\t')
+    if (any(value.replace(' ', '') != text for value in [committed, *candidates])
+        or len(candidates) > 2 or len(set([committed, *candidates])) != len(candidates) + 1):
+      raise ValueError(f'Invalid reconversion of {text!r}: {reply!r}')
+    gold = {index for index, gap in enumerate(gaps, 1) if gap}
+    if boundary_offsets(committed) == gold:
+      continue
+    wrong += 1
+    matched = [boundary_offsets(candidate) == gold for candidate in candidates]
+    for index, hit in enumerate(matched):
+      exact[index] += hit
+    either += any(matched)
+  print(f'Held-out reconversion: {len(lines)} sentences, {len(cases)} Hangul runs, '
+        f'{wrong} runs with spacing errors after Enter')
+  for label, count in [('First', exact[0]), ('Second', exact[1]),
+                       ('Either', either)]:
+    print(f'  {label}: {count}/{wrong} boundary repairs ({count / max(1, wrong):.2%})')
+
+
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument('benchmark_binary', type=Path)
   parser.add_argument('--session', action='store_true',
                       help='use the Korean no-space session benchmark')
+  parser.add_argument('--respace', action='store_true',
+                      help='measure exact candidate repairs after Enter in session mode')
   parser.add_argument('--held-out-file', type=Path,
                       help='use a UTF-8 sentence list for session evaluation')
   parser.add_argument('--long', action='store_true',
@@ -190,10 +225,13 @@ def main():
           encoding='utf-8').splitlines() if line.strip() and not line.startswith('#')]
     if args.long:
       held_out = list(session_stress_lines(held_out))
-    evaluate_session(args.benchmark_binary, held_out)
+    if args.respace:
+      evaluate_respace(args.benchmark_binary, held_out)
+    else:
+      evaluate_session(args.benchmark_binary, held_out)
     return
-  if args.held_out_file or args.long:
-    parser.error('--held-out-file and --long require --session')
+  if args.held_out_file or args.long or args.respace:
+    parser.error('--held-out-file, --long and --respace require --session')
   training_runs = {text for text, _ in examples(train)}
   print(f'Held-out source lines: {len(held_out)}; hard case rows: {len(hard)}')
   evaluate(args.benchmark_binary, 'Held-out domains', all_gaps(held_out),

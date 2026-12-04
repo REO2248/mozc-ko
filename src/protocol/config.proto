@@ -415,7 +415,7 @@ message KoreanConfig {
     NO_SPACE_NAVIGATION_KEYS = 1;
     NO_SPACE_KEYS_DISABLED = 2;
   }
-  optional NoSpaceKeys no_space_keys = 17 [default = NO_SPACE_FUNCTION_KEYS];
+  optional NoSpaceKeys no_space_keys = 17 [default = NO_SPACE_NAVIGATION_KEYS];
   enum NoSpaceToggle {
     NO_SPACE_TOGGLE_DISABLED = 0;
     NO_SPACE_TOGGLE_F6 = 1;
@@ -425,4 +425,11 @@ message KoreanConfig {
       [default = NO_SPACE_TOGGLE_DISABLED];
   // When present, use this user keymap. layout is the built-in fallback.
   optional string custom_layout_id = 19;
+  enum RespaceKey {
+    RESPACE_CTRL_SHIFT_F11 = 0;
+    RESPACE_CTRL_SHIFT_SPACE = 1;
+    RESPACE_CTRL_ALT_SHIFT_F11 = 2;
+    RESPACE_DISABLED = 3;
+  }
+  optional RespaceKey respace_key = 20 [default = RESPACE_CTRL_SHIFT_SPACE];
 }

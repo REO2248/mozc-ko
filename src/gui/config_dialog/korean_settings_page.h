@@ -42,6 +42,7 @@ class KoreanSettingsPage : public QWidget {
   QCheckBox* no_space_mode_;
   QComboBox* no_space_toggle_;
   QComboBox* no_space_keys_;
+  QComboBox* respace_key_;
   QCheckBox* incognito_;
   QPushButton* clear_history_;
 };

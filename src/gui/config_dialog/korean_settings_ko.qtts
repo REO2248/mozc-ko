@@ -37,6 +37,22 @@
         <translation>Ctrl+Alt+Shift와 Home, End, Page Up, Page Down</translation>
     </message>
     <message>
+        <source>Respace committed text</source>
+        <translation>확정된 문자열 띄어쓰기 교정</translation>
+    </message>
+    <message>
+        <source>Ctrl+Shift+F11</source>
+        <translation>Ctrl+Shift+F11</translation>
+    </message>
+    <message>
+        <source>Ctrl+Shift+Space</source>
+        <translation>Ctrl+Shift+Space</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Shift+F11</source>
+        <translation>Ctrl+Alt+Shift+F11</translation>
+    </message>
+    <message>
         <source>The switch shortcut applies to the current input field. The four editing keys move the split caret left or right, split, and join, in that order. Use left Alt and left Ctrl. Left/Right selects a segment and Shift+Left/Right resizes it. Space applies spacing, Enter commits, and Esc hides the preview spaces.</source>
         <translation>전환 키는 현재 입력란에 적용됩니다. 편집 키 네 개는 차례대로 분할 위치를 왼쪽으로 이동, 오른쪽으로 이동, 나누기, 합치기입니다. 왼쪽 Alt와 왼쪽 Ctrl을 사용합니다. 왼쪽/오른쪽 키로 어절을 선택하고 Shift+왼쪽/오른쪽 키로 길이를 바꿉니다. Space는 띄어쓰기를 적용하고 Enter는 입력을 확정하며 Esc는 미리 보기의 띄어쓰기를 숨깁니다.</translation>
     </message>

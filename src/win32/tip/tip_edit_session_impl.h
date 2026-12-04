@@ -54,6 +54,8 @@ struct KoreanNativeKey;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 struct KoreanReconversionTarget {
   wil::com_ptr_nothrow<ITfRange> range;
+  wil::com_ptr_nothrow<ITfRange> selection;
+  uint64_t selection_revision = 0;
   bool valid = true;
 };
 
@@ -62,6 +64,8 @@ struct KoreanReconversion {
   std::wstring original;
   LONG prefix_units = 0;
   LONG suffix_units = 0;
+  bool spacing = false;
+  bool expanded_caret = false;
   int32_t focus_revision = 0;
   std::weak_ptr<KoreanContextState> state;
   std::vector<std::wstring> replacements;
@@ -104,9 +108,10 @@ class TipEditSessionImpl {
                                 const KoreanNativeKey& work, BOOL* eaten);
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   // With a result, prepares a host-owned list. Otherwise opens the IME's UI.
-  static HRESULT ReconvertKorean(TipTextService* service, ITfContext* context,
-                                 TfEditCookie cookie, ITfRange* input,
-                                 KoreanReconversion* result);
+  static HRESULT ReconvertKorean(
+      TipTextService* service, ITfContext* context, TfEditCookie cookie,
+      ITfRange* input, KoreanReconversion* result, bool spacing_key = false,
+      const KoreanReconversionTarget* query = nullptr);
   static HRESULT FinalizeKoreanReconversion(TipTextService* service,
                                             ITfContext* context,
                                             TfEditCookie cookie,

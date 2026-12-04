@@ -196,9 +196,11 @@ class TipPrivateContext::InternalState {
   bool right_alt_toggles_ = true;
   std::optional<bool> korean_no_space_pending_;
   config::KoreanConfig::NoSpaceKeys no_space_keys_ =
-      config::KoreanConfig::NO_SPACE_FUNCTION_KEYS;
+      config::KoreanConfig::NO_SPACE_NAVIGATION_KEYS;
   config::KoreanConfig::NoSpaceToggle no_space_toggle_ =
       config::KoreanConfig::NO_SPACE_TOGGLE_DISABLED;
+  config::KoreanConfig::RespaceKey respace_key_ =
+      config::KoreanConfig::RESPACE_CTRL_SHIFT_SPACE;
   bool right_ctrl_converts_ = true;
 };
 
@@ -261,6 +263,7 @@ bool TipPrivateContext::RefreshKoreanConfig(
       old->no_space_keys() != settings.no_space_keys() ||
       old->no_space_toggle() != settings.no_space_toggle() ||
       old->custom_layout_id() != settings.custom_layout_id() ||
+      old->respace_key() != settings.respace_key() ||
       old->engine_options().SerializeAsString() !=
           settings.engine_options().SerializeAsString();
   if (!old || old->no_space_mode() != settings.no_space_mode()) {
@@ -328,6 +331,7 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
   state_->applied_korean_layout_ = layout;
   state_->no_space_keys_ = settings.no_space_keys();
   state_->no_space_toggle_ = settings.no_space_toggle();
+  state_->respace_key_ = settings.respace_key();
   context.session.SetNoSpaceToggleEnabled(
       settings.no_space_toggle() !=
       config::KoreanConfig::NO_SPACE_TOGGLE_DISABLED);
@@ -372,6 +376,10 @@ config::KoreanConfig::NoSpaceKeys TipPrivateContext::no_space_keys() const {
 
 config::KoreanConfig::NoSpaceToggle TipPrivateContext::no_space_toggle() const {
   return state_->no_space_toggle_;
+}
+
+config::KoreanConfig::RespaceKey TipPrivateContext::respace_key() const {
+  return state_->respace_key_;
 }
 
 bool TipPrivateContext::right_ctrl_converts() const {

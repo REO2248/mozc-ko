@@ -116,8 +116,11 @@ HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
                                   LONG max_units,
                                   std::vector<InputScope>* scopes) {
   wil::unique_variant value;
-  if (property->GetValue(cookie, range, value.addressof()) != S_OK ||
-      FAILED(ReadInputScopes(value, scopes)) || scopes->empty()) {
+  if (property->GetValue(cookie, range, value.addressof()) != S_OK) {
+    return E_FAIL;
+  }
+  if (value.vt != VT_EMPTY &&
+      (FAILED(ReadInputScopes(value, scopes)) || scopes->empty())) {
     return E_FAIL;
   }
   // GetValue on the full range can reflect only its first position. Verify
@@ -137,9 +140,15 @@ HRESULT VerifyExplicitInputScopes(ITfReadOnlyProperty* property,
         FAILED(part->CompareEnd(cookie, range, TF_ANCHOR_END, &comparison)) ||
         comparison > 0 ||
         property->GetValue(cookie, part.get(), value.reset_and_addressof()) !=
-            S_OK ||
-        FAILED(ReadInputScopes(value, &unit_scopes)) ||
-        unit_scopes != *scopes) {
+            S_OK) {
+      return E_FAIL;
+    }
+    unit_scopes.clear();
+    if (value.vt != VT_EMPTY &&
+        FAILED(ReadInputScopes(value, &unit_scopes))) {
+      return E_FAIL;
+    }
+    if (unit_scopes != *scopes) {
       return E_FAIL;
     }
     if (comparison == 0) return S_OK;
@@ -359,9 +368,21 @@ HRESULT TipRangeUtil::VerifySelectionInputScopes(
     const HRESULT next = ranges->Next(1, &part, &fetched);
     LONG comparison = 0;
     if (next == S_FALSE && fetched == 0) {
-      return previous &&
-                     SUCCEEDED(previous->CompareEnd(
-                         cookie, range, TF_ANCHOR_END, &comparison)) &&
+      if (!previous) {
+        // Stores without input-scope attributes enumerate no ranges. Treat
+        // the uniformly absent property as an empty scope list.
+        wil::unique_variant direct;
+        if (FAILED(property->GetValue(cookie, range, direct.addressof()))) {
+          return E_FAIL;
+        }
+        if (direct.vt != VT_EMPTY &&
+            FAILED(ReadInputScopes(direct, input_scopes))) {
+          return E_FAIL;
+        }
+        return S_OK;
+      }
+      return SUCCEEDED(previous->CompareEnd(
+                 cookie, range, TF_ANCHOR_END, &comparison)) &&
                      comparison == 0
                  ? S_OK
                  : E_FAIL;
