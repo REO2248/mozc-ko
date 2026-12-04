@@ -25,6 +25,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The MSI build number is BUILD_OSS plus the commit count, so the
+          # full history of the checked-out ref is required.
+          fetch-depth: 0
 
       - name: Set up LLVM, Wine, and Bazel
         id: setup
@@ -52,6 +55,12 @@ jobs:
             src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           echo "MOZC_XWIN_FINGERPRINT=${digest%% *}" >> "$GITHUB_ENV"
+
+      - name: Choose the monotonic MSI build number
+        run: |
+          build=$(python3 tools/ko/mozc_build_number.py)
+          echo "MOZC_VERSION=$build" >> "$GITHUB_ENV"
+          echo "MSI build number: $build" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: Cache MSVC CRT, ATL, and Windows SDK
         id: sysroot

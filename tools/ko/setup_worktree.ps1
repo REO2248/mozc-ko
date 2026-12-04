@@ -27,6 +27,14 @@ $env:Path = ($env:Path -split ';' | Where-Object {
 
 $python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
 $null = Get-Command bazelisk.exe, dotnet.exe -CommandType Application
+
+# Stamp the MSI ProductVersion and the TIP DLL FileVersion with a number that
+# increases for every commit.  Without this, every build from the same
+# upstream release gets the same version and Windows Installer keeps the old
+# mozc_tip64.dll on upgrade.
+$env:MOZC_VERSION = (& $python (Join-Path $PSScriptRoot 'mozc_build_number.py')).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'Could not determine the MSI build number.' }
+
 $src = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../src')).Path
 $vc = $env:BAZEL_VC
 if (-not $vc) {
@@ -173,4 +181,5 @@ $cacheRoot = if (Test-Path -LiteralPath $cacheLocation) { (Get-Content -LiteralP
 Write-Host "Shared dependencies: $dependencies"
 Write-Host "Shared Bazel cache: $cacheRoot/cas (bazel-remote 11 GiB soft, 12 GiB hard), repository: $cacheRoot/repository"
 Write-Host "Runtime configuration: $rc"
+Write-Host "MSI build number: $env:MOZC_VERSION"
 Write-Host "From src: & $slotWrapper bazelisk `"--bazelrc=$rc`" build //:package --config release_build"

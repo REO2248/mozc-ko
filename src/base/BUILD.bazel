@@ -759,6 +759,10 @@ mozc_run_build_tool(
         stable = ["--channel=stable"],
     ),
     tool = "//build_tools:mozc_version",
+    # MOZC_VERSION is inherited from the client (see src/.bazelrc).  Use the
+    # resolved action environment so that the value is part of the action key
+    # and a stale version file is never reused.
+    use_default_shell_env = True,
     visibility = ["//:__subpackages__"],
 )
 

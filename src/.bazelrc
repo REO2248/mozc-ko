@@ -28,6 +28,14 @@ common:oss_android  --noenable_platform_specific_config --config=android_env --d
 build:dev_channel    --define CHANNEL=dev
 build:stable_channel --define CHANNEL=stable
 
+## Windows MSI build number
+## tools/ko/mozc_build_number.py derives a monotonic value from BUILD_OSS and
+## the git commit count.  It must reach //base:mozc_version_txt, which
+## src/build_tools/mozc_version.py reads through the MOZC_VERSION environment
+## variable so that both the MSI ProductVersion and the PE FileVersion of the
+## TIP DLLs increase for every commit.
+build --action_env=MOZC_VERSION
+
 ## Release build
 build:release_build --compilation_mode=opt
 build:release_build --copt=-DABSL_MIN_LOG_LEVEL=100
