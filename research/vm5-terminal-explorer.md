@@ -42,7 +42,7 @@ Dropping the verification would risk replacing unrelated user text, and using ap
 
 ## Legacy Windows apps: Hanja conversion
 
-In legacy apps that use Windows' pure CUAS compatibility mode, mozc-ko cannot read back committed words for Hanja conversion. Press the Hanja shortcut while the word is still being composed (the IME's held preedit). After committing it, for example by pressing Space, you cannot convert that word to Hanja later in that input field.
+In legacy transitory/CUAS hosts such as old Notepad, Hanja conversion currently does not work. A real-VM check on `8fc6866f3` shows that after typing `gkrry` the Hanja key commits the held syllables instead of opening a candidate window, in 5 of 5 tries. A fix is planned after v1.
 
 ## Privacy boundary
 
