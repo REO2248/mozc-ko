@@ -37,10 +37,11 @@ def _impl(ctx):
     for tool in ["moc", "uic", "rcc"]:
         ctx.file(
             "bin/%s.exe" % tool,
-            "#!/bin/sh\nexport WINEPREFIX=/tmp/mozc-wine-qt\nexport WINEDEBUG=-all\n"
-                "export WINEDLLOVERRIDES='msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;vcruntime140=n,b;vcruntime140_1=n,b'\n"
-                "exec /usr/bin/wine %s/bin/%s.exe \"$@\"\n"
-                % (str(qt).rstrip("/"), tool),
+            ("#!/bin/sh\n" +
+             "export WINEPREFIX=/tmp/mozc-wine-qt\n" +
+             "export WINEDEBUG=-all\n" +
+             "export WINEDLLOVERRIDES='msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;vcruntime140=n,b;vcruntime140_1=n,b'\n" +
+             "exec /usr/bin/wine %s/bin/%s.exe \"$@\"\n") % (str(qt).rstrip("/"), tool),
             executable = True,
         )
     ctx.template("BUILD.bazel", ctx.path(Label("//bazel:BUILD.qt_win.bazel")))
