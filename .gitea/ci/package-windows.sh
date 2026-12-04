@@ -3,6 +3,13 @@ set -euo pipefail
 
 root=$PWD
 out="$root/dist"
+# The Windows binaries were stamped during the Bazel build.  Refuse to package
+# them with a different ProductVersion: equal versions are what left the old
+# mozc_tip64.dll in place on upgrade.
+expected_build=${MOZC_VERSION:-$(python3 "$root/tools/ko/mozc_build_number.py")}
+# MOZC_VERSION may be a full four-part version; compare the build field.
+expected_build=${expected_build#*.*.}
+expected_build=${expected_build%%.*}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 pin=$(python3 -c '
 import json, re, sys
@@ -35,6 +42,12 @@ printf '%s  %s\n' 935db5c6cee19f2c016e67168bfae7b491044735de76c673abb3b125dd325f
 unzip -q "$work/dotnet.zip" -d "$work/dotnet"
 
 cd src
+built_build=$(sed -n 's/^BUILD=//p' bazel-bin/base/mozc_version.txt)
+if [[ "$built_build" != "$expected_build" ]]; then
+  echo "mozc_version.txt BUILD=$built_build does not match $expected_build;" \
+    "rebuild the Windows binaries with MOZC_VERSION=$expected_build." >&2
+  exit 1
+fi
 export PYTHONPATH=$PWD
 export WINEPREFIX="$work/wine"
 timeout 5m xvfb-run -a python3 win32/installer/build_installer.py \

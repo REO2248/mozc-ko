@@ -83,6 +83,7 @@ def _mozc_run_build_tool_impl(ctx):
         arguments = args,
         mnemonic = "MozcRunBuildTool",
         env = dicts.add(ctx.configuration.default_shell_env, ctx.attr.env),
+        use_default_shell_env = ctx.attr.use_default_shell_env,
         toolchain = None,
     )
     return DefaultInfo(
@@ -106,6 +107,12 @@ _mozc_run_build_tool = rule(
         ),
         "env": attr.string_dict(
             doc = "Environment variables of the action.",
+        ),
+        "use_default_shell_env": attr.bool(
+            doc = "Whether the action also inherits the resolved default shell " +
+                  "environment (including --action_env values inherited from the " +
+                  "client).",
+            default = False,
         ),
         "positional_srcs": attr.label_list(
             allow_files = True,
@@ -135,7 +142,7 @@ def _build_opt_lists(d):
             labels.append(native.package_relative_label(label))
     return options, labels
 
-def mozc_run_build_tool(name, tool, outs, args = [], env = {}, srcs = {}, positional_srcs = [], **kwargs):
+def mozc_run_build_tool(name, tool, outs, args = [], env = {}, srcs = {}, positional_srcs = [], use_default_shell_env = False, **kwargs):
     """Runs the specified tool as a build action. Unlike genrule, this macro works without Bash.
 
     The arguments are processed in a way that Python's argparse can handle.
@@ -179,6 +186,7 @@ def mozc_run_build_tool(name, tool, outs, args = [], env = {}, srcs = {}, positi
         src_options = src_options,
         src_labels = src_labels,
         positional_srcs = positional_srcs,
+        use_default_shell_env = use_default_shell_env,
         outs = outs,
         **kwargs
     )
