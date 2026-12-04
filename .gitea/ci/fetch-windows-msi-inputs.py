@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Install the pinned Qt and VC++ runtime used by the xwin MSI build."""
+"""Install the pinned Qt, ICU, and VC++ runtime used by the xwin MSI build."""
 
 import hashlib
 import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
@@ -45,16 +47,44 @@ def install_qt(root):
             check=True,
         )
     qt = PIN["qt"]
-    entry = qt["windows"]
-    target = root / "qt-win" / qt["version"] / "msvc2022_64"
-    subprocess.run(
-        [str(aqt), "install-qt", "windows", entry["target"], qt["version"],
-         entry["arch"], "--archives", entry["archive"],
-         "-O", str(root / "qt-win")],
-        check=True,
-    )
-    if not target.is_dir():
-        raise SystemExit(f"Qt install did not create {target}")
+    for key, directory, arch_dir in (
+        ("windows", "qt-win", "msvc2022_64"),
+        ("linux", "qt-host", "gcc_64"),
+    ):
+        entry = qt[key]
+        target = root / directory / qt["version"] / arch_dir
+        subprocess.run(
+            [str(aqt), "install-qt", key, entry["target"], qt["version"],
+             entry["arch"], "--archives", entry["archive"],
+             "-O", str(root / directory)],
+            check=True,
+        )
+        if not target.is_dir():
+            raise SystemExit(f"Qt install did not create {target}")
+
+
+def install_icu(root):
+    icu = PIN["icu"]
+    blob = download(icu["url"])
+    digest = hashlib.sha256(blob).hexdigest()
+    if digest != icu["sha256"]:
+        raise SystemExit(f"ICU package hash mismatch: {digest}")
+    print(f"icu: {len(blob)} bytes {digest}")
+    target = root / "icu73"
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    with tempfile.TemporaryDirectory() as work:
+        rpm = pathlib.Path(work) / "icu.rpm"
+        rpm.write_bytes(blob)
+        subprocess.run(
+            f"rpm2cpio {rpm} | cpio -idm --quiet 'usr/lib64/libicu*.so.73*'",
+            shell=True, cwd=work, check=True,
+        )
+        for path in (pathlib.Path(work) / "usr/lib64").glob("libicu*.so.73*"):
+            shutil.copyfile(path, target / path.name)
+    for name, expected in icu["files"].items():
+        check(target / name, expected)
 
 
 def install_vc_redist(root):
@@ -94,43 +124,34 @@ def install_vc_redist(root):
                 raise SystemExit(f"{name}: hash {digest} does not match the pin")
             (target / name).write_bytes(data)
             print(f"crt-redist/{name}: {len(data)} bytes {digest}")
-    return target
-
-
-def install_native_runtime(qt_bin, crt):
-    """Wine's builtin MSVC runtime aborts on the Qt tools; use the native one."""
-    for name in CRT_NAMES:
-        (qt_bin / name).write_bytes((crt / name).read_bytes())
-    print(f"copied the native VC++ runtime into {qt_bin}")
-
-
-def smoke_test(qt_bin):
-    env = {
-        **os.environ,
-        "WINEPREFIX": "/tmp/mozc-wine-qt",
-        "WINEDEBUG": "-all",
-        "WINEDLLOVERRIDES": "msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;vcruntime140=n,b;vcruntime140_1=n,b",
-    }
-    for command in (["moc.exe", "-v"], ["uic.exe", "-v"], ["rcc.exe", "--version"]):
-        result = subprocess.run(
-            ["wine", str(qt_bin / command[0]), *command[1:]],
-            capture_output=True, text=True, env=env, timeout=300,
-        )
-        if result.returncode != 0:
-            raise SystemExit(
-                f"{command[0]} failed under Wine ({result.returncode}): "
-                f"{result.stdout} {result.stderr}"
-            )
-        text = (result.stdout + result.stderr).strip()
-        print("wine", command[0], "ok:", text.splitlines()[-1] if text else "(no output)")
 
 
 def verify_qt(root):
     qt = PIN["qt"]
-    base = {"windows": root / "qt-win" / qt["version"] / "msvc2022_64"}
+    base = {
+        "windows": root / "qt-win" / qt["version"] / "msvc2022_64",
+        "linux": root / "qt-host" / qt["version"] / "gcc_64",
+    }
     for key, expected in qt["files"].items():
         source, relative = key.split("/", 1)
         check(base[source] / relative, expected)
+
+
+def smoke_test(root):
+    qt = PIN["qt"]
+    host = root / "qt-host" / qt["version"] / "gcc_64"
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{root / 'icu73'}:{host / 'lib'}"}
+    for command in (["moc", "-v"], ["uic", "-v"], ["rcc", "--version"]):
+        result = subprocess.run(
+            [str(host / "libexec" / command[0]), *command[1:]],
+            capture_output=True, text=True, env=env, timeout=120,
+        )
+        if result.returncode != 0:
+            raise SystemExit(
+                f"{command[0]} failed ({result.returncode}): {result.stdout} {result.stderr}"
+            )
+        text = (result.stdout + result.stderr).strip()
+        print("host", command[0], "ok:", text.splitlines()[-1] if text else "(no output)")
 
 
 def main():
@@ -138,10 +159,9 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     install_qt(root)
     verify_qt(root)
-    crt = install_vc_redist(root)
-    qt_bin = root / "qt-win" / PIN["qt"]["version"] / "msvc2022_64" / "bin"
-    install_native_runtime(qt_bin, crt)
-    smoke_test(qt_bin)
+    install_icu(root)
+    install_vc_redist(root)
+    smoke_test(root)
     print(f"Windows MSI inputs are ready under {root}")
 
 

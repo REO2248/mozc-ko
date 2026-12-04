@@ -27,13 +27,13 @@ step verifies them. Qt and the runtime are stored under `MOZC_XWIN_ROOT` and
 cached with the xwin sysroot.
 
 The job cross-builds `mozc_tool.exe` with xwin against the Windows Qt headers
-and import libraries. `moc`, `uic`, and `rcc` are the same-version Windows
-tools from that package, run under Wine: the official Linux Qt binary needs an
-older ICU than the runner image provides. The installer is built under Wine
-and its installed file list is compared with `windows-expected-files.txt`,
-which holds the file list of a native `//:package` MSI. When `windows_x64_msi`
-in `windows-inputs.json` is pinned, the job instead downloads that reference
-MSI and compares its registration tables and file list.
+and import libraries. `moc`, `uic`, and `rcc` are the Linux Qt tools of the
+same version; the official build needs ICU 73, so the job extracts those
+libraries from a pinned Fedora package. The installer is built under Wine and
+its installed file list is compared with `windows-expected-files.txt`, which
+holds the file list of a native `//:package` MSI. When `windows_x64_msi` in
+`windows-inputs.json` is pinned, the job instead downloads that reference MSI
+and compares its registration tables and file list.
 
 Nothing in the repository contains Qt or Microsoft binaries; CI downloads them
 from the vendor archives on every cold run and reuses the cache afterwards.
