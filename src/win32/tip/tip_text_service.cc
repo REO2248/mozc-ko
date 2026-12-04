@@ -1277,8 +1277,34 @@ class TipTextServiceImpl
     }
   }
 
+  void ObserveKoreanRightAlt(const MSG& msg) {
+    const bool down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
+    const bool up = msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP;
+    if ((!down && !up) || (msg.lParam & TipEditSession::kKoreanReplay)) {
+      return;
+    }
+    const UINT vk = LOWORD(msg.wParam);
+    const bool extended = (static_cast<uint32_t>(msg.lParam) & (1u << 24)) != 0;
+    const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
+    auto* thread = GetThreadContext();
+    if (right_alt) {
+      if (down) {
+        const bool other_modifier =
+            (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
+            (::GetKeyState(VK_SHIFT) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+            (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+        thread->NoteRightAltDown(other_modifier);
+      }
+    } else if (down) {
+      thread->NoteKeyWhileRightAltDown();
+    }
+  }
+
   void OnKoreanMessage(MSG& msg) {
     korean_replay_keyboard_.Restore(&msg);
+    ObserveKoreanRightAlt(msg);
     const bool carrier =
         msg.hwnd == task_window_handle_ && msg.message == kKoreanWorkMessage;
     if (carrier && korean_replay_) {
@@ -1830,6 +1856,12 @@ class TipTextServiceImpl
     static const UINT message = ::RegisterWindowMessageW(kHanjaRendererCancel);
     return message;
   }
+
+  static UINT RendererMouseMessage() {
+    static const UINT message =
+        ::RegisterWindowMessageW(kMessageReceiverMessageName);
+    return message;
+  }
 #endif
 
   HRESULT InitRendererCallbackWindow() {
@@ -1859,6 +1891,12 @@ class TipTextServiceImpl
         LOG(ERROR) << "ChangeMessageFilter failed for the renderer cancel "
                       "message";
       }
+    }
+    if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                         RendererMouseMessage())) {
+      ::DestroyWindow(renderer_callback_window_handle_);
+      renderer_callback_window_handle_ = nullptr;
+      return E_FAIL;
     }
 #endif
     return S_OK;
@@ -1892,9 +1930,30 @@ class TipTextServiceImpl
         self->OnRendererCallback(wparam, lparam);
         return 0;
       }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (message == RendererMouseMessage()) {
+        self->OnRendererMouseCallback(wparam, lparam);
+        return 0;
+      }
+#endif
     }
     return ::DefWindowProcW(window_handle, message, wparam, lparam);
   }
+
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  void OnRendererMouseCallback(WPARAM wparam, LPARAM lparam) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;
+    if (FAILED(thread_mgr_->GetFocus(&document_manager)) || !document_manager) {
+      return;
+    }
+    wil::com_ptr_nothrow<ITfContext> context;
+    if (FAILED(document_manager->GetTop(&context)) || !context) {
+      return;
+    }
+    TipEditSession::OnRendererCallbackAsync(this, context.get(), wparam,
+                                            lparam);
+  }
+#endif
 
   void OnRendererCallback(WPARAM wparam, LPARAM lparam) {
     wil::com_ptr_nothrow<ITfDocumentMgr> document_manager;

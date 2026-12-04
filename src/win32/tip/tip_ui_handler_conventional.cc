@@ -443,6 +443,7 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   for (size_t i = start; i < end; ++i) {
     auto* candidate = window->add_candidate();
     candidate->set_index(i);
+    candidate->set_id(i);
     candidate->set_value((*rows)[i].text);
     auto* annotation = candidate->mutable_annotation();
     if (!suggestion || armed) {

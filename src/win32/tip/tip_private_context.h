@@ -140,6 +140,11 @@ struct KoreanContextState {
   };
   std::optional<TestedKey> tested_key;
 
+  // Right Alt key-down is not always delivered through ITfKeyEventSink on a
+  // 101-key keyboard. Key-up is delivered, so modifier-tap detection tracks
+  // whether another key was used while Right Alt was held.
+  bool right_alt_used = false;
+
   // A render receipt grants authority for the current rows and focused row.
   // A hidden or reused renderer window revokes it before processing a key.
   bool CheckSuggestionVisibility(HWND receiver);

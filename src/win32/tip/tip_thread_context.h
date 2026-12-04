@@ -54,6 +54,25 @@ class TipThreadContext {
     return use_async_lock_in_key_handler_;
   }
 
+  void NoteRightAltDown(bool other_modifier) {
+    if (!right_alt_down_) {
+      right_alt_down_ = true;
+      right_alt_used_ = other_modifier;
+    }
+    right_alt_keyup_used_ = false;
+  }
+  void NoteKeyWhileRightAltDown() {
+    if (right_alt_down_) right_alt_used_ = true;
+  }
+  bool FinishRightAltKeyup() {
+    if (right_alt_down_) {
+      right_alt_keyup_used_ = right_alt_used_;
+      right_alt_down_ = false;
+      right_alt_used_ = false;
+    }
+    return right_alt_keyup_used_;
+  }
+
  private:
   TipInputModeManager input_mode_manager_;
   int32_t focus_revision_ = 0;
@@ -62,6 +81,12 @@ class TipThreadContext {
   // See https://github.com/google/mozc/issues/819 for details.
   // TODO(https://github.com/google/mozc/issues/821): Remove this workaround.
   bool use_async_lock_in_key_handler_ = false;
+
+  // WH_GETMESSAGE sees Alt accelerator keys which ITfKeyEventSink never
+  // receives. Track whether a Right Alt press was used as a modifier.
+  bool right_alt_down_ = false;
+  bool right_alt_used_ = false;
+  bool right_alt_keyup_used_ = false;
 };
 
 }  // namespace tsf

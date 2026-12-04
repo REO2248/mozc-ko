@@ -1189,9 +1189,6 @@ bool TipEditSession::OnOpenCloseChangedAsync(TipTextService* text_service) {
 bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
                                              ITfContext* context, WPARAM wparam,
                                              LPARAM lparam) {
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  return false;
-#endif
   const CommandType type = static_cast<CommandType>(wparam);
   switch (type) {
     case SessionCommand::HIGHLIGHT_CANDIDATE:
@@ -1202,6 +1199,44 @@ bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
       if (private_context == nullptr) {
         return false;
       }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      // The Korean session is local to the TIP. The renderer sends the global
+      // row index as the candidate id; convert it to the page-relative number
+      // used by KoreanSession.
+      if (type == SessionCommand::HIGHLIGHT_CANDIDATE) {
+        return true;
+      }
+      auto state = private_context->korean_state();
+      const auto* rows = state ? state->session.candidates() : nullptr;
+      if (!rows || candidate_id < 0 ||
+          static_cast<size_t>(candidate_id) >= rows->size()) {
+        return false;
+      }
+      const size_t index = static_cast<size_t>(candidate_id);
+      const size_t page = state->session.candidate_index() /
+                          KoreanSession::kHanjaPageSize *
+                          KoreanSession::kHanjaPageSize;
+      if (index < page || index >= page + KoreanSession::kHanjaPageSize) {
+        return false;
+      }
+      KoreanNativeKey key;
+      key.key.kind = KoreanSession::Key::Kind::kPhysical;
+      key.key.candidate_action =
+          KoreanSession::Key::CandidateAction::kSelectNumber;
+      key.key.candidate_number = static_cast<uint8_t>(
+          state->session.HasHanja() ? index - page : index);
+      key.window = ::GetFocus();
+      key.open = TipStatus::IsOpen(text_service->GetThreadManager());
+      key.focus_revision =
+          text_service->GetThreadContext()->GetFocusRevision();
+      key.input_revision = state->input_revision;
+      key.suggestion_generation = state->suggestion_generation;
+      key.visible_suggestion_token = state->hanja_visibility_token;
+      key.consumed = true;
+      BOOL eaten = FALSE;
+      return SUCCEEDED(OnKoreanKey(text_service, context, key, &eaten)) &&
+             eaten != FALSE;
+#else
       if ((type == SessionCommand::HIGHLIGHT_CANDIDATE) &&
           IsCandidateFocused(private_context->last_output(), candidate_id)) {
         // Already focused. Nothing to do.
@@ -1212,6 +1247,7 @@ bool TipEditSession::OnRendererCallbackAsync(TipTextService* text_service,
       command.set_type(type);
       command.set_id(candidate_id);
       return OnSessionCommandAsync(text_service, context, command);
+#endif
     }
     default:
       return false;
