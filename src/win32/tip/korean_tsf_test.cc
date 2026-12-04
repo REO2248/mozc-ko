@@ -1355,6 +1355,30 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   void Type(std::string_view keys) {
     for (const char c : keys) Key(static_cast<UINT>(c - 'a' + 'A'));
   }
+  void KeyUp(UINT vk, bool pump = true) {
+    const UINT scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
+    const LPARAM flags =
+        static_cast<LPARAM>(0xc0000000u | (scan << 16) | (1u << 24));
+    BOOL eaten = FALSE;
+    {
+      BYTE saved_keyboard[256]{};
+      ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+      const auto restore =
+          wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+      BYTE keyboard[256]{};
+      ASSERT_TRUE(::SetKeyboardState(keyboard));
+      EXPECT_EQ(TipKeyeventHandler::OnTestKeyUp(&service_, context_.get(), vk,
+                                                flags, &eaten),
+                S_OK);
+      if (eaten) {
+        ASSERT_TRUE(::SetKeyboardState(keyboard));
+        EXPECT_EQ(TipKeyeventHandler::OnKeyUp(&service_, context_.get(), vk,
+                                              flags, &eaten),
+                  S_OK);
+      }
+    }
+    if (pump) service_.Pump();
+  }
   wil::com_ptr_nothrow<ITfRange> ReadSelection() {
     class SelectionEdit final
         : public ComImplements<ComImplementsTraits, ITfEditSession> {
@@ -1800,6 +1824,73 @@ TEST_F(KoreanTsfTest, CompositionEnterCommitsWhenNativeReplayIsUnavailable) {
     Key(VK_RETURN);
     EXPECT_EQ(store_->text, composed + L"\n");
   }
+}
+
+TEST_F(KoreanTsfTest, RightAltKeyUpTogglesAfterUndeliveredKeyDown) {
+  Type("g");
+  KeyUp(VK_RMENU);
+  Type("abc");
+  KeyUp(VK_RMENU);
+  Type("g");
+  EXPECT_TRUE(store_->text.ends_with(L"ㅎabcㅎ"));
+}
+
+TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWhenUsedAsModifier) {
+  BYTE saved_keyboard[256]{};
+  ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+  {
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+    BYTE keyboard[256]{};
+    keyboard[VK_RMENU] = 0x80;
+    ASSERT_TRUE(::SetKeyboardState(keyboard));
+    const UINT scan = ::MapVirtualKeyW('A', MAPVK_VK_TO_VSC) & 0xff;
+    BOOL eaten = FALSE;
+    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(
+                  &service_, context_.get(), 'A', 1 | (scan << 16), &eaten),
+              S_OK);
+  }
+  EXPECT_TRUE(State().right_alt_used);
+  KeyUp(VK_RMENU);
+  EXPECT_FALSE(State().right_alt_used);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWithAnotherModifierHeld) {
+  {
+    BYTE saved_keyboard[256]{};
+    ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+    BYTE keyboard[256]{};
+    keyboard[VK_CONTROL] = 0x80;
+    ASSERT_TRUE(::SetKeyboardState(keyboard));
+    const UINT scan = ::MapVirtualKeyW(VK_RMENU, MAPVK_VK_TO_VSC) & 0xff;
+    const LPARAM flags =
+        static_cast<LPARAM>(0xc0000000u | (scan << 16) | (1u << 24));
+    BOOL eaten = FALSE;
+    EXPECT_EQ(TipKeyeventHandler::OnTestKeyUp(&service_, context_.get(),
+                                              VK_RMENU, flags, &eaten),
+              S_OK);
+    EXPECT_FALSE(eaten);
+  }
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, RightAltKeyUpRespectsDisabledSetting) {
+  auto settings = config::ConfigHandler::GetCopiedConfig();
+  settings.mutable_korean_config()->set_right_alt_toggles(false);
+  config::ConfigHandler::SetConfig(settings);
+  config::ConfigHandler::Reload();
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+      config::ConfigHandler::GetSharedConfig()->korean_config()));
+
+  Key(VK_HANGUL);
+  KeyUp(VK_RMENU);
+  Type("g");
+  EXPECT_FALSE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, RegistryInputSettingsChangeInTheSameContext) {

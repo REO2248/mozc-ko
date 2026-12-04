@@ -258,9 +258,29 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       text_service->PostUIUpdateMessage();
     }
   }
-  const auto key = GetKoreanKey(
+  const UINT vk = LOWORD(wparam);
+  const bool extended = (static_cast<uint32_t>(lparam) & (1u << 24)) != 0;
+  const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
+  if (is_key_down && !right_alt &&
+      (::GetKeyState(VK_RMENU) & 0x8000) != 0) {
+    korean->right_alt_used = true;
+  }
+  std::optional<KoreanSession::Key> right_alt_tap;
+  if (!is_key_down && right_alt) {
+    const bool used = std::exchange(korean->right_alt_used, false);
+    const bool other_modifier =
+        (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+        (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
+        (::GetKeyState(VK_SHIFT) & 0x8000) != 0 ||
+        (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+        (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+    if (state->right_alt_toggles() && !used && !other_modifier) {
+      right_alt_tap = KoreanSession::Key{.kind = Kind::kToggle};
+    }
+  }
+  const auto key = right_alt_tap.value_or(GetKoreanKey(
       wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
-      is_key_down, state->no_space_keys(), state->no_space_toggle());
+      is_key_down, state->no_space_keys(), state->no_space_toggle()));
   if (key.kind == KoreanSession::Key::Kind::kHostShortcut ||
       (key.spacing_edit != KoreanSession::Key::SpacingEdit::kNone &&
        !korean->session.HasNoSpacePreedit())) {
