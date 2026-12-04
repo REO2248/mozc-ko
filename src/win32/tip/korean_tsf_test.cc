@@ -1727,10 +1727,11 @@ TEST_F(KoreanTsfTest, LegacyTransitoryFocusLossCommitsPendingSyllable) {
   EXPECT_EQ(store_->text, L"하");
 }
 
-TEST_F(KoreanTsfTest, TransitoryExtensionStoreKeepsLiveComposition) {
+TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
   // Case 1 in TipTransitoryExtension: the transitory context names a parent
-  // document manager with a real (non-transitory) full store. The composition
-  // works there, so it must not use the commit-only path.
+  // document manager with a real (non-transitory) full store. Reads can use
+  // that parent, but compositions on the transitory context are not retained
+  // between edit sessions in legacy edit controls.
   wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
   ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
   wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
@@ -1762,10 +1763,12 @@ TEST_F(KoreanTsfTest, TransitoryExtensionStoreKeepsLiveComposition) {
   value.punkVal = full_document.get();
   ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
 
-  EXPECT_FALSE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
-  TypePhysical("gk");
-  EXPECT_EQ(store_->text, L"하");
-  EXPECT_TRUE(State().composition);
+  EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
+  TypePhysical("gkrry");
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().composition);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {

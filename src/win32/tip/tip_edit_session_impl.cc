@@ -1805,16 +1805,13 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
 }  // namespace
 
 bool TipEditSessionImpl::UsesCommitOnlyKoreanInput(ITfContext* context) {
-  TF_STATUS status = {};
-  if (!context || FAILED(context->GetStatus(&status)) ||
-      (status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
-    return false;
-  }
-  // A transitory context that exposes a separate full store keeps a working
-  // composition range, like Chromium does. Only the legacy store that has no
-  // full context loses compositions between edit sessions.
-  const auto full = TipTransitoryExtension::AsFullContext(context);
-  return !full;
+  // Transitory-extension and CUAS-emulated contexts lose composition ranges
+  // between edit sessions even when a full virtual document exists. A native
+  // transitory store with no parent compartment or CUAS marker, like Chromium,
+  // can keep live composition.
+  const auto kind = TipTransitoryExtension::Classify(context);
+  return kind == TipTransitoryExtension::Kind::kTransitoryExtension ||
+         kind == TipTransitoryExtension::Kind::kLegacyEmulated;
 }
 
 HRESULT TipEditSessionImpl::OnEndEdit(TipTextService* text_service,

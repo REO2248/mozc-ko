@@ -67,6 +67,25 @@ bool IsTsfEmulatedDocumentMgr(ITfDocumentMgr* absl_nonnull document_mgr) {
   return var->vt == VT_I4 ? (var->intVal & 0x01) == 0x01 : false;
 }
 
+bool HasTransitoryExtensionParent(ITfDocumentMgr* absl_nonnull document_mgr) {
+  const auto compartment_mgr = ComQuery<ITfCompartmentMgr>(document_mgr);
+  if (!compartment_mgr) {
+    return false;
+  }
+  wil::com_ptr_nothrow<ITfCompartment> compartment;
+  if (FAILED(compartment_mgr->GetCompartment(
+          GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &compartment))) {
+    return false;
+  }
+  wil::unique_variant var;
+  if (FAILED(compartment->GetValue(var.reset_and_addressof()))) {
+    // The compartment exists but cannot be read. Treat that as transitory
+    // extension rather than accidentally using the live-composition path.
+    return true;
+  }
+  return var.vt == VT_UNKNOWN && var.punkVal != nullptr;
+}
+
 wil::com_ptr_nothrow<ITfDocumentMgr> GetTransitoryExtensionDocumentMgrOrSelf(
     ITfDocumentMgr* absl_nonnull document_manager) {
   auto compartment_mgr = ComQuery<ITfCompartmentMgr>(document_manager);
@@ -95,6 +114,31 @@ wil::com_ptr_nothrow<ITfDocumentMgr> GetTransitoryExtensionDocumentMgrOrSelf(
 }
 
 }  // namespace
+
+TipTransitoryExtension::Kind TipTransitoryExtension::Classify(
+    ITfContext* context) {
+  if (context == nullptr) {
+    return Kind::kLegacyEmulated;
+  }
+  TF_STATUS status = {};
+  if (FAILED(context->GetStatus(&status))) {
+    return Kind::kLegacyEmulated;
+  }
+  if ((status.dwStaticFlags & TF_SS_TRANSITORY) == 0) {
+    return Kind::kFull;
+  }
+  wil::com_ptr_nothrow<ITfDocumentMgr> document_mgr;
+  if (FAILED(context->GetDocumentMgr(&document_mgr)) || !document_mgr) {
+    return Kind::kLegacyEmulated;
+  }
+  if (HasTransitoryExtensionParent(document_mgr.get())) {
+    return Kind::kTransitoryExtension;
+  }
+  if (IsTsfEmulatedDocumentMgr(document_mgr.get())) {
+    return Kind::kLegacyEmulated;
+  }
+  return Kind::kNativeTransitory;
+}
 
 wil::com_ptr_nothrow<ITfContext> TipTransitoryExtension::AsFullContext(
     ITfContext* context) {

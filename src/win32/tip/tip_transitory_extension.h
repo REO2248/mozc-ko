@@ -56,9 +56,20 @@ namespace tsf {
 // to be filtered out before trying to get surrounding text through TSF APIs.
 class TipTransitoryExtension {
  public:
+  enum class Kind {
+    kFull,
+    kTransitoryExtension,
+    kLegacyEmulated,
+    kNativeTransitory,
+  };
+
   TipTransitoryExtension() = delete;
   TipTransitoryExtension(const TipTransitoryExtension&) = delete;
   TipTransitoryExtension& operator=(const TipTransitoryExtension&) = delete;
+
+  // Classifies a context without assuming that a transitory-extension parent
+  // can retain live compositions on the transitory context.
+  static Kind Classify(ITfContext* context);
 
   // Returns full-text-store context if available, otherwise returns |nullptr|.
   static wil::com_ptr_nothrow<ITfContext> AsFullContext(ITfContext* context);
