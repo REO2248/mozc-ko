@@ -30,6 +30,9 @@ class History {
   // file, which would itself signal the profile's change notification.
   static History ReadSnapshot();
   bool IsCurrent() const;
+  // True when both snapshots were read from the same file contents. A reload
+  // that finds the history unchanged yields an equivalent snapshot.
+  bool SameSnapshotAs(const History& other) const;
   bool Save(const std::vector<Choice>& choices) const;
   static bool Clear();
 

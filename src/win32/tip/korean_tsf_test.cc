@@ -3576,6 +3576,36 @@ TEST_F(KoreanTsfTest, PrivateScopeDoesNotTrackCommittedPrefix) {
   EXPECT_FALSE(State().committed_prefix_range);
 }
 
+TEST_F(KoreanTsfTest, WordPadFullContextHanjaEnterSelectsCandidate) {
+  // WordPad exposes neither input scope nor attribute transitions.
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  EnableFixtureSuggestions();
+  Type("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, WordPadFullContextHanjaDigitSelectsCandidate) {
+  // WordPad exposes neither input scope nor attribute transitions.
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  EnableFixtureSuggestions();
+  Type("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
 TEST_F(KoreanTsfTest, MultiSyllableCompletionWorksWithoutInputScopeAttributes) {
   store_->expose_scope = false;
   store_->expose_attr_transitions = false;
@@ -5136,6 +5166,48 @@ TEST_F(KoreanTsfTest, HanjaSelectionWritesOnlyNoninitialNoun) {
   EXPECT_EQ(store_->text, L" 학교生活에서 ");
   EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{3, 5}}));
   EXPECT_EQ(store_->selection.acpStart, 7);
+}
+
+TEST_F(KoreanTsfTest, HanjaSelectionSurvivesEquivalentHistoryReload) {
+  // Any write to the profile directory reloads the config on the next key and
+  // replaces the history snapshot object. An unchanged history must not
+  // cancel the open list (WordPad: Enter and digits stopped converting).
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  service_.hanja_history =
+      std::make_shared<const hanja::History>(hanja::History::Load());
+  Type("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  service_.hanja_history = std::make_shared<const hanja::History>(
+      hanja::History::ReadSnapshot());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"學校");
+}
+
+TEST_F(KoreanTsfTest, HanjaDigitSurvivesEquivalentHistoryReload) {
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  service_.hanja_history =
+      std::make_shared<const hanja::History>(hanja::History::Load());
+  Type("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  service_.hanja_history = std::make_shared<const hanja::History>(
+      hanja::History::ReadSnapshot());
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校");
 }
 
 TEST_F(KoreanTsfTest, HanjaProtectsDisplayedContextAfterPolicyChange) {

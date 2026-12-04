@@ -205,8 +205,12 @@ bool KoreanSession::HanjaHistoryIsCurrent(bool allowed,
   const auto& conversion = *conversion_;
   if (!allowed) return !conversion.history && conversion.context_words.empty();
   return !conversion.history ||
-         (conversion.managed_history ? conversion.history.get() == current
-                                     : conversion.history->IsCurrent());
+         (conversion.managed_history
+              // A config reload replaces the snapshot object even when the
+              // history file did not change; that must not close an open list.
+              ? (conversion.history.get() == current ||
+                 (current && conversion.history->SameSnapshotAs(*current)))
+              : conversion.history->IsCurrent());
 }
 
 std::string_view KoreanSession::OriginalSyllable() const {

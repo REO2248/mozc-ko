@@ -2774,8 +2774,14 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           const auto policy_current = [&] {
             return !commit.personalized ||
                    (HanjaHistoryLevel(service) != config::Config::NO_HISTORY &&
-                    (!commit.history ||
-                     commit.history == service->GetKoreanHanjaHistory()));
+                    (!commit.history || [&] {
+                      // A config reload swaps the snapshot object; the same
+                      // file contents are still the history the list used.
+                      const auto current = service->GetKoreanHanjaHistory();
+                      return commit.history == current ||
+                             (current &&
+                              commit.history->SameSnapshotAs(*current));
+                    }()));
           };
           if (!policy_current() || !can_edit_hanja() ||
               FAILED(TipRangeUtil::GetDefaultSelection(
