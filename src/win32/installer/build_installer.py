@@ -136,6 +136,18 @@ def run_wix4(args) -> None:
   omaha_channel_type = 'dev' if version.IsDevChannel() else 'stable'
   vs_configuration_name = 'Debug' if args.debug_build else 'Release'
 
+  # Wine's cabinet implementation has no LZX support, so WiX silently stores
+  # every payload file when the 'high' default is requested and the MSI grows
+  # to the full uncompressed size. MSZIP is the strongest compression Wine
+  # supports and is a standard MSI cabinet format.
+  compression_level = args.msi_compression_level or (
+      'mszip' if args.wine_dotnet else ''
+  )
+  compression_define = (
+      ['-define', f'MsiCompressionLevel={compression_level}']
+      if compression_level else []
+  )
+
   commands = [
       f'{wix_path}',
       'build',
@@ -161,6 +173,7 @@ def run_wix4(args) -> None:
       '-define', f'DocumentsDir={document_dir}',
       '-define', f'QtDir={qt_dir}',
       '-define', 'QtVer=6',
+      *compression_define,
       '-out', args.output,
       '-src', args.wxs_path,
   ]
@@ -236,6 +249,12 @@ def main():
   parser.add_argument('--wxs_path', type=str)
   parser.add_argument('--wix_path', type=str)
   parser.add_argument('--wine_dotnet', type=str)
+  parser.add_argument(
+      '--msi_compression_level',
+      type=str,
+      default='',
+      help='Media/@CompressionLevel override; defaults to mszip under Wine.',
+  )
   parser.add_argument('--crt_redist_dir', type=str)
   parser.add_argument('--branding', type=str)
   parser.add_argument(

@@ -35,6 +35,12 @@ holds the file list of a native `//:package` MSI. When `windows_x64_msi` in
 `windows-inputs.json` is pinned, the job instead downloads that reference MSI
 and compares its registration tables and file list.
 
+Wine's cabinet implementation only implements MSZIP, so requesting the native
+default (`CompressionLevel="high"`, LZX) under Wine makes WiX store every
+payload file uncompressed and the MSI grows to its full inner size. The
+installer build therefore passes `MsiCompressionLevel=mszip` whenever it runs
+through Wine; the native Windows build keeps LZX.
+
 Nothing in the repository contains Qt or Microsoft binaries; CI downloads them
 from the vendor archives on every cold run and reuses the cache afterwards.
 Windows is still needed for ICE validation, install/upgrade/rollback and live

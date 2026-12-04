@@ -47,6 +47,9 @@
 <?ifndef MozcUniversalInstaller ?>
   <?define MozcUniversalInstaller="" ?>
 <?endif?>
+<?ifndef MsiCompressionLevel ?>
+  <?define MsiCompressionLevel="high" ?>
+<?endif?>
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
@@ -105,7 +108,7 @@
 
     <!-- Check if the user have the administrative privileges. -->
     <Launch Condition="Privileged" Message="mozc-ko를 설치하려면 관리자 권한이 필요합니다." />
-    <Media Id="1" Cabinet="mozc-ko.cab" EmbedCab="yes" CompressionLevel="high" />
+    <Media Id="1" Cabinet="mozc-ko.cab" EmbedCab="yes" CompressionLevel="$(var.MsiCompressionLevel)" />
 
     <?if $(var.MozcTIP64ArmPath) == "" and $(var.MozcTIP64XPath) == "" and $(var.MozcUniversalInstaller) == "" ?>
       <!--
