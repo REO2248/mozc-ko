@@ -136,6 +136,22 @@ bool AllowsHanjaAt(ITfRange* range, TfEditCookie cookie) {
          std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
 }
 
+bool AllowsHanjaCompositionAt(ITfRange* range, TfEditCookie cookie) {
+  // A live composition proves that Korean input was accepted here. Some
+  // stores (notably WordPad) do not expose input scopes on or next to that
+  // composition even though they accept the composition itself, so absent
+  // scope information is unrestricted. An explicit password/private scope or
+  // an unverifiable transition is still evidence of a protected range and
+  // must be rejected before any neighbouring text is read.
+  std::vector<InputScope> scopes;
+  const HRESULT hr = TipRangeUtil::CollectInputScopes(range, cookie,
+                                                      kMaxHanjaUnits, &scopes);
+  if (hr == S_FALSE) return true;
+  if (FAILED(hr)) return false;
+  return TipInputModeManager::AllowsKoreanInput(scopes) &&
+         std::ranges::find(scopes, IS_PRIVATE) == scopes.end();
+}
+
 bool AllowsHostHanjaAt(ITfRange* range, TfEditCookie cookie) {
   BOOL empty = FALSE;
   if (!range || FAILED(range->IsEmpty(cookie, &empty))) return false;
@@ -789,7 +805,7 @@ bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
     if (FAILED(active_composition->GetRange(&composition)) ||
         !TipRangeUtil::IsCaretAtRangeEnd(selection, composition.get(),
                                          cookie) ||
-        !AllowsHanjaAt(composition.get(), cookie) ||
+        !AllowsHanjaCompositionAt(composition.get(), cookie) ||
         !ReadHanjaRange(composition.get(), cookie, &preedit) ||
         preedit.empty() || preedit != Utf8ToWide(state.session.Preedit()) ||
         FAILED(composition->Clone(&range))) {
@@ -797,8 +813,9 @@ bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
     }
     if ((!IsCompatibilityConsonant(preedit.front()) &&
          !ExtendHanjaWord(range.get(), cookie, TF_ANCHOR_START,
-                          preedit.size())) ||
-        !ReadHanjaTarget(range.get(), cookie, original) ||
+                          preedit.size(), AllowsHanjaCompositionAt)) ||
+        !ReadHanjaTarget(range.get(), cookie, original,
+                         AllowsHanjaCompositionAt) ||
         !original->ends_with(preedit)) {
       return false;
     }
@@ -855,10 +872,12 @@ bool IsHanjaTargetCurrent(const KoreanContextState& state, ITfRange* selection,
                range.get(), cookie, &text) &&
            text == expected;
   }
+  const HanjaScopeCheck allows =
+      state.hanja_from_host          ? AllowsHostHanjaAt
+      : state.hanja_from_composition ? AllowsHanjaCompositionAt
+                                     : AllowsHanjaAt;
   return range && SameRange(selection, previous_selection.get(), cookie) &&
-         ReadHanjaTarget(
-             range.get(), cookie, &text,
-             state.hanja_from_host ? AllowsHostHanjaAt : AllowsHanjaAt) &&
+         ReadHanjaTarget(range.get(), cookie, &text, allows) &&
          text == expected;
 }
 
@@ -2382,7 +2401,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         (active && can_edit_hanja() &&
          (state->session.HasSpacingCandidates()
               ? AllowsSpacingReconversionAt(selection.get(), cookie)
-              : AllowsHanjaAt(selection.get(), cookie)) &&
+              : state->hanja_from_composition ||
+                    AllowsHanjaAt(selection.get(), cookie)) &&
          IsHanjaTargetCurrent(*state, selection.get(), cookie));
     if (!is_current()) {
       return S_OK;
@@ -2438,8 +2458,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (active && key.kind == Kind::kHanja && !key.repeat &&
         !state->session.HasHanja() &&
         (!state->session.HasNoSpacePreedit() || allow_no_space) &&
-        TipEditSession::IsFocusedContext(service, context) &&
-        AllowsHanjaAt(selection.get(), cookie)) {
+        TipEditSession::IsFocusedContext(service, context)) {
       if (UsesCommitOnlyKoreanInput(context) && !state->composition &&
           state->session.IsComposing()) {
         // Hanja reads the text at the caret. A commit-only store still holds
@@ -2465,6 +2484,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         state->hanja_selection = std::move(source_selection);
         state->hanja_original = std::move(original);
         state->hanja_focus_revision = work.focus_revision;
+        state->hanja_from_composition = state->composition != nullptr;
         const std::wstring focused =
             state->session.HasNoSpacePreedit()
                 ? Utf8ToWide(state->session.FocusedNoSpaceReading())
@@ -2734,7 +2754,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                   context, cookie, &selection, &active_end)) ||
               !(commit.spacing
                     ? AllowsSpacingReconversionAt(selection.get(), cookie)
-                    : AllowsHanjaAt(selection.get(), cookie)) ||
+                    : state->hanja_from_composition ||
+                          AllowsHanjaAt(selection.get(), cookie)) ||
               !IsHanjaTargetCurrent(*state, selection.get(), cookie) ||
               state->hanja_original !=
                   Utf8ToWide(output.hanja_commit->original) ||
@@ -2752,7 +2773,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                   context, cookie, &selection, &active_end)) ||
               !(commit.spacing
                     ? AllowsSpacingReconversionAt(selection.get(), cookie)
-                    : AllowsHanjaAt(selection.get(), cookie)) ||
+                    : state->hanja_from_composition ||
+                          AllowsHanjaAt(selection.get(), cookie)) ||
               !IsHanjaTargetCurrent(*state, selection.get(), cookie)) {
             return Result::kInvalidated;
           }

@@ -3350,6 +3350,58 @@ TEST_F(KoreanTsfTest, HanjaConvertsAcrossAnUntrackedCommittedPrefix) {
   }
 }
 
+TEST_F(KoreanTsfTest,
+       HanjaConvertsCompositionWithoutInputScopeAttributes) {
+  // WordPad accepts compositions but does not expose input scopes on or next
+  // to them. The live composition is enough evidence that Korean input is
+  // allowed in this store.
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  store_->SetDocument(L"이전 ");
+  store_->PlaceCaret(3);
+  Type("gkrry");
+  ASSERT_EQ(State().session.Preedit(), "교");
+  Key(VK_HANJA);
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"이전 學校");
+}
+
+TEST_F(KoreanTsfTest, HanjaCompositionHonorsPrivateAndPasswordScopes) {
+  for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD}) {
+    SCOPED_TRACE(scope);
+    // End any composition left by the previous iteration.
+    ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+    service_.Pump();
+    store_->SetDocument(L"");
+    store_->SetScope(IS_TEXT);
+    store_->PlaceCaret(0);
+    TypePhysical("gkrry");
+    ASSERT_TRUE(State().composition);
+    ASSERT_EQ(store_->text, L"학교");
+    ASSERT_EQ(State().session.Preedit(), "교");
+    // A protected scope can appear while a composition is already live.
+    store_->SetScope(scope);
+    ASSERT_TRUE(State().composition);
+    store_->text_reads.clear();
+    store_->text_read_capacities.clear();
+    const int writes = store_->writes;
+    Key(VK_HANJA);
+    ASSERT_EQ(store_->text_reads.size(), store_->text_read_capacities.size());
+    for (size_t i = 0; i < store_->text_reads.size(); ++i) {
+      // TSF reads attribute-run text itself while it enumerates the scope
+      // property (128-unit buffer). mozc must not read the protected text
+      // with any of its own buffers.
+      EXPECT_EQ(store_->text_read_capacities[i], 128)
+          << "read " << store_->text_reads[i].first << ".."
+          << store_->text_reads[i].second;
+    }
+    EXPECT_FALSE(State().session.HasHanja());
+    EXPECT_EQ(store_->writes, writes);
+  }
+}
+
 TEST_F(KoreanTsfTest, HanjaReopensSelectedOrJustCommittedSchool) {
   store_->layout_from_caret = true;
   store_->SetDocument(L"학교");
