@@ -229,6 +229,7 @@ class TipPrivateContext {
   bool right_alt_toggles() const;
   config::KoreanConfig::NoSpaceKeys no_space_keys() const;
   config::KoreanConfig::NoSpaceToggle no_space_toggle() const;
+  config::KoreanConfig::RespaceKey respace_key() const;
   bool right_ctrl_converts() const;
 
   const commands::Output& last_output() const;

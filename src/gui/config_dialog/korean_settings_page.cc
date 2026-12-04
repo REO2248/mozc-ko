@@ -157,6 +157,10 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
       spacing_layout, tr("Split caret, split and join"),
       {tr("Ctrl+Alt+Shift with F7, F8, F10 and F12"),
        tr("Ctrl+Alt+Shift with Home, End, Page Up and Page Down"), tr("Off")});
+  respace_key_ = AddChoice(
+      spacing_layout, tr("Respace committed text"),
+      {tr("Ctrl+Shift+F11"), tr("Ctrl+Shift+Space"),
+       tr("Ctrl+Alt+Shift+F11"), tr("Off")});
   auto* spacing_keys = new QLabel(
       tr("The switch shortcut applies to the current input field. The four "
          "editing keys move the split caret left or right, split, and join, "
@@ -214,7 +218,8 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   setTabOrder(engine_switches_.back(), no_space_mode_);
   setTabOrder(no_space_mode_, no_space_toggle_);
   setTabOrder(no_space_toggle_, no_space_keys_);
-  setTabOrder(no_space_keys_, switches_[2]);
+  setTabOrder(no_space_keys_, respace_key_);
+  setTabOrder(respace_key_, switches_[2]);
   for (size_t i = 3; i < 10; ++i) {
     setTabOrder(switches_[i - 1], switches_[i]);
   }
@@ -252,6 +257,7 @@ void KoreanSettingsPage::Load(
   no_space_mode_->setChecked(settings.no_space_mode());
   no_space_keys_->setCurrentIndex(settings.no_space_keys());
   no_space_toggle_->setCurrentIndex(settings.no_space_toggle());
+  respace_key_->setCurrentIndex(settings.respace_key());
   history_policy_->setCurrentIndex(history_policy);
 }
 
@@ -267,6 +273,8 @@ void KoreanSettingsPage::Save(const config::Config& initial,
       static_cast<KoreanConfig::NoSpaceKeys>(no_space_keys_->currentIndex()));
   edited.set_no_space_toggle(static_cast<KoreanConfig::NoSpaceToggle>(
       no_space_toggle_->currentIndex()));
+  edited.set_respace_key(
+      static_cast<KoreanConfig::RespaceKey>(respace_key_->currentIndex()));
   auto* options = edited.mutable_engine_options();
   if (order_->currentIndex() == 0) {
     options->clear_order();

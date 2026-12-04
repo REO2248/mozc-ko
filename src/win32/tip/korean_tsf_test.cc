@@ -1656,6 +1656,35 @@ TEST_F(KoreanTsfTest, NoSpaceShortcutsPreserveHostKeysAndFollowSettings) {
   EXPECT_FALSE(State().session.NoSpaceMode());
 }
 
+TEST_F(KoreanTsfTest, RespaceShortcutFollowsSettings) {
+  store_->SetDocument(L"학교에갑니다");
+  store_->PlaceCaret(store_->End());
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}), std::pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_respace_key(config::KoreanConfig::RESPACE_CTRL_SHIFT_F11);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}), std::pair(false, false));
+  EXPECT_EQ(Shortcut(VK_F11, {VK_CONTROL, VK_SHIFT}), std::pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  settings.set_respace_key(config::KoreanConfig::RESPACE_CTRL_ALT_SHIFT_F11);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}), std::pair(false, false));
+  EXPECT_EQ(Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT}),
+            std::pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key(VK_ESCAPE);
+
+  settings.set_respace_key(config::KoreanConfig::RESPACE_DISABLED);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}), std::pair(false, false));
+  EXPECT_FALSE(State().session.HasSpacingCandidates());
+}
+
 TEST_F(KoreanTsfTest, RefusedNoSpaceRestartKeepsOnlyTheConfirmedPrefixInStore) {
   TypeToNoSpaceRollover();
   ASSERT_TRUE(State().composition);
@@ -2721,7 +2750,7 @@ TEST_F(KoreanTsfTest, HostReconversionReturnsCandidatesAndWritesOnlyNfdNoun) {
 TEST_F(KoreanTsfTest, SpacingShortcutReplacesOnlyTheSelectedText) {
   store_->SetDocument(L"앞:학 교!");
   store_->Select(2, 5);
-  EXPECT_EQ(Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT}),
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
             std::make_pair(true, true));
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   EXPECT_TRUE(store_->text_writes.empty());
@@ -2731,10 +2760,23 @@ TEST_F(KoreanTsfTest, SpacingShortcutReplacesOnlyTheSelectedText) {
   EXPECT_EQ(store_->text_writes, (std::vector<std::pair<LONG, LONG>>{{3, 4}}));
 }
 
+TEST_F(KoreanTsfTest, SpacingShortcutWorksWithoutInputScopeAttributes) {
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  store_->SetDocument(L"학교에갑니다");
+  store_->PlaceCaret(store_->End());
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::make_pair(true, true));
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  Key('1');
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"학교에 갑니다");
+}
+
 TEST_F(KoreanTsfTest, SpacingShortcutExpandsCaretAndCanBeCancelled) {
   store_->SetDocument(L"앞.학교에갑니다!뒤");
   store_->PlaceCaret(5);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   EXPECT_EQ(State().session.candidate_reading(), "학교에갑니다");
   ASSERT_EQ(State().session.candidates()->size(), 2);
@@ -2747,7 +2789,7 @@ TEST_F(KoreanTsfTest, SpacingShortcutExpandsCaretAndCanBeCancelled) {
 TEST_F(KoreanTsfTest, MovingTheCaretRevokesSpacingCandidates) {
   store_->SetDocument(L"학교에갑니다");
   store_->PlaceCaret(2);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   store_->PlaceCaret(store_->End());
   service_.Pump();
@@ -2827,7 +2869,7 @@ TEST_F(KoreanTsfTest, SpacingShortcutsCannotReadOrChangePrivateText) {
   store_->PlaceCaret(1);
   store_->SetScope(IS_PRIVATE);
   store_->text_reads.clear();
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   Shortcut(VK_PRIOR, {VK_CONTROL, VK_MENU, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
   EXPECT_TRUE(store_->text_reads.empty());
@@ -2945,8 +2987,11 @@ TEST_F(KoreanTsfTest,
     TextStore* store_;
     bool fail_get_selection_;
   };
-  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_MENU, VK_SHIFT};
-  for (const UINT vk : {UINT{VK_PRIOR}, UINT{VK_NEXT}, UINT{VK_F11}}) {
+  for (const UINT vk : {UINT{VK_PRIOR}, UINT{VK_NEXT}, UINT{VK_SPACE}}) {
+    const std::initializer_list<UINT> kChord =
+        vk == VK_SPACE ? std::initializer_list<UINT>{VK_CONTROL, VK_SHIFT}
+                       : std::initializer_list<UINT>{VK_CONTROL, VK_MENU,
+                                                     VK_SHIFT};
     for (const bool fail_get_selection : {false, true}) {
       SCOPED_TRACE(vk);
       SCOPED_TRACE(fail_get_selection);
@@ -3007,7 +3052,7 @@ TEST_F(KoreanTsfTest,
   const std::vector<int> expected_styles = {11, 22, 33, 0, 44, 55, 66};
   store_->SetDocument(L"학 교에갑니다", rich_styles);
   store_->Select(0, store_->End());
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   ASSERT_EQ(State().session.candidates()->front().text, "학교에 갑니다");
   store_->text_writes.clear();
@@ -3045,7 +3090,7 @@ TEST_F(KoreanTsfTest,
   store_->SetDocument(L"학 교에갑니다", rich_styles);
   store_->Select(0, store_->End());
   store_->writable_start = 2;
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   Key('1');
   FinishQueuedKeys();
@@ -3058,7 +3103,7 @@ TEST_F(KoreanTsfTest,
        SpacingReconversionRejectsReadOnlyTransitionAndBoundaryEdgeCases) {
   store_->SetDocument(L"학교에갑니다");
   store_->PlaceCaret(2);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   ASSERT_TRUE(State().session.HasSpacingCandidates());
   store_->SetReadOnly();
   Key('1');
@@ -3069,23 +3114,23 @@ TEST_F(KoreanTsfTest,
   store_->SetReadOnly(false);
   store_->SetDocument(L"😀학교가😀");
   store_->Select(2, 5);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_TRUE(State().session.HasSpacingCandidates());
   Key(VK_ESCAPE);
 
   // Surrogate-pair split selection and combining mark adjacency must be rejected.
   store_->Select(1, 5);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
 
   store_->SetDocument(L"학교\u0301");
   store_->Select(0, 2);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
 
   store_->SetDocument(L"학교");
   store_->Select(1, 4);
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
 }
 
@@ -3106,14 +3151,14 @@ TEST_F(KoreanTsfTest, ReportsSpacingReconversionLatencyAndEnforcesLengthLimit) {
   store_->SetDocument(too_long);
   store_->PlaceCaret(130);
   store_->text_reads.clear();
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
   EXPECT_LE(store_->text_reads.size(), 260);
 
   store_->Select(0, 258);
   store_->text_reads.clear();
   store_->max_text_read = 0;
-  Shortcut(VK_F11, {VK_CONTROL, VK_MENU, VK_SHIFT});
+  Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT});
   EXPECT_FALSE(State().session.HasSpacingCandidates());
   EXPECT_LE(store_->text_reads.size(), 1);
   EXPECT_LE(store_->max_text_read, 257);
@@ -3129,7 +3174,7 @@ TEST_F(KoreanTsfTest, ReportsSpacingReconversionLatencyAndEnforcesLengthLimit) {
     std::ranges::sort(times);
     return times[(times.size() * pct + 99) / 100 - 1];
   };
-  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_MENU, VK_SHIFT};
+  const std::initializer_list<UINT> kChord = {VK_CONTROL, VK_SHIFT};
   const auto measure = [&](size_t syllables, bool acp_fallback, bool refuse_sync,
                            size_t samples, std::vector<double>& ms) {
     store_->expose_attr_transitions = !acp_fallback;
@@ -3157,10 +3202,10 @@ TEST_F(KoreanTsfTest, ReportsSpacingReconversionLatencyAndEnforcesLengthLimit) {
       BOOL eaten = FALSE;
       const auto begin = Clock::now();
       EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(&service_, context_.get(),
-                                                  VK_F11, 1, &tested),
+                                                  VK_SPACE, 1, &tested),
                 S_OK);
       EXPECT_EQ(TipKeyeventHandler::OnKeyDown(&service_, context_.get(),
-                                              VK_F11, 1, &eaten),
+                                              VK_SPACE, 1, &eaten),
                 S_OK);
       FinishQueuedKeys();
       service_.Pump();

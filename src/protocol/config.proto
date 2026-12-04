@@ -423,4 +423,11 @@ message KoreanConfig {
   }
   optional NoSpaceToggle no_space_toggle = 18
       [default = NO_SPACE_TOGGLE_DISABLED];
+  enum RespaceKey {
+    RESPACE_CTRL_SHIFT_F11 = 0;
+    RESPACE_CTRL_SHIFT_SPACE = 1;
+    RESPACE_CTRL_ALT_SHIFT_F11 = 2;
+    RESPACE_DISABLED = 3;
+  }
+  optional RespaceKey respace_key = 19 [default = RESPACE_CTRL_SHIFT_SPACE];
 }

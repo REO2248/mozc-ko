@@ -76,7 +76,8 @@ KoreanSession::Key GetKoreanKey(
     WPARAM wparam, LPARAM lparam, bool right_alt_toggles,
     bool right_ctrl_converts, bool down,
     config::KoreanConfig::NoSpaceKeys no_space_keys,
-    config::KoreanConfig::NoSpaceToggle no_space_toggle) {
+    config::KoreanConfig::NoSpaceToggle no_space_toggle,
+    config::KoreanConfig::RespaceKey respace_key) {
   using Kind = KoreanSession::Key::Kind;
   using Action = KoreanSession::Key::CandidateAction;
   using Edit = KoreanSession::Key::SpacingEdit;
@@ -130,7 +131,8 @@ KoreanSession::Key GetKoreanKey(
     if (vk == VK_F9) {
       return {.kind = Kind::kHostShortcut};  // Excel full recalculation.
     }
-    if (vk == VK_F11) {
+    if (vk == VK_F11 &&
+        respace_key == Config::RESPACE_CTRL_ALT_SHIFT_F11) {
       return {.kind = Kind::kRespace, .repeat = repeat};
     }
     if (vk == VK_F6 || vk == VK_INSERT) {
@@ -156,6 +158,11 @@ KoreanSession::Key GetKoreanKey(
                 .spacing_edit = bound ? kActions[i] : Edit::kNone};
       }
     }
+  }
+  if (!alt_or_win && control && shift &&
+      ((vk == VK_F11 && respace_key == config::KoreanConfig::RESPACE_CTRL_SHIFT_F11) ||
+       (vk == VK_SPACE && respace_key == config::KoreanConfig::RESPACE_CTRL_SHIFT_SPACE))) {
+    return {.kind = Kind::kRespace, .repeat = repeat};
   }
   if (!alt_or_win &&
       ((control && shift && vk == VK_F11) ||
@@ -264,7 +271,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   }
   const auto key = GetKoreanKey(
       wparam, lparam, state->right_alt_toggles(), state->right_ctrl_converts(),
-      is_key_down, state->no_space_keys(), state->no_space_toggle());
+      is_key_down, state->no_space_keys(), state->no_space_toggle(),
+      state->respace_key());
   using Edit = KoreanSession::Key::SpacingEdit;
   const bool committed_spacing =
       key.kind == Kind::kRespace ||
