@@ -1879,6 +1879,15 @@ TEST_F(KoreanTsfTest, RightAltKeyUpDoesNotToggleWithAnotherModifierHeld) {
   EXPECT_TRUE(State().composition);
 }
 
+TEST_F(KoreanTsfTest, RightAltKeyUpUsesThreadModifierTracking) {
+  service_.GetThreadContext()->NoteRightAltDown(false);
+  service_.GetThreadContext()->NoteKeyWhileRightAltDown();
+  service_.GetThreadContext()->FinishRightAltKeyup();
+  KeyUp(VK_RMENU);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
 TEST_F(KoreanTsfTest, RightAltKeyUpRespectsDisabledSetting) {
   auto settings = config::ConfigHandler::GetCopiedConfig();
   settings.mutable_korean_config()->set_right_alt_toggles(false);

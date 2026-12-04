@@ -1264,8 +1264,34 @@ class TipTextServiceImpl
     }
   }
 
+  void ObserveKoreanRightAlt(const MSG& msg) {
+    const bool down = msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN;
+    const bool up = msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP;
+    if ((!down && !up) || (msg.lParam & TipEditSession::kKoreanReplay)) {
+      return;
+    }
+    const UINT vk = LOWORD(msg.wParam);
+    const bool extended = (static_cast<uint32_t>(msg.lParam) & (1u << 24)) != 0;
+    const bool right_alt = vk == VK_RMENU || (vk == VK_MENU && extended);
+    auto* thread = GetThreadContext();
+    if (right_alt) {
+      if (down) {
+        const bool other_modifier =
+            (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
+            (::GetKeyState(VK_SHIFT) & 0x8000) != 0 ||
+            (::GetKeyState(VK_LWIN) & 0x8000) != 0 ||
+            (::GetKeyState(VK_RWIN) & 0x8000) != 0;
+        thread->NoteRightAltDown(other_modifier);
+      }
+    } else if (down) {
+      thread->NoteKeyWhileRightAltDown();
+    }
+  }
+
   void OnKoreanMessage(MSG& msg) {
     korean_replay_keyboard_.Restore(&msg);
+    ObserveKoreanRightAlt(msg);
     const bool carrier =
         msg.hwnd == task_window_handle_ && msg.message == kKoreanWorkMessage;
     if (carrier && korean_replay_) {

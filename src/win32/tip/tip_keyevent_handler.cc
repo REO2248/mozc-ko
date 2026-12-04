@@ -267,7 +267,8 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
   }
   std::optional<KoreanSession::Key> right_alt_tap;
   if (!is_key_down && right_alt) {
-    const bool used = std::exchange(korean->right_alt_used, false);
+    const bool used = std::exchange(korean->right_alt_used, false) ||
+                      text_service->GetThreadContext()->FinishRightAltKeyup();
     const bool other_modifier =
         (::GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
         (::GetKeyState(VK_LMENU) & 0x8000) != 0 ||
