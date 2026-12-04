@@ -1500,6 +1500,113 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
   std::string original_config_;
 };
 
+constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
+
+struct TestCancelReceiver {
+  TipTextService* service;
+  WNDPROC original;
+
+  static LRESULT CALLBACK Receive(HWND hwnd, UINT message, WPARAM token,
+                                  LPARAM window) {
+    auto& receiver = *static_cast<TestCancelReceiver*>(
+        ::GetPropW(hwnd, kTestCancelReceiver));
+    static const UINT cancel = ::RegisterWindowMessageW(kHanjaRendererCancel);
+    if (message == cancel) {
+      return TipEditSession::CancelRendererCandidates(
+          receiver.service, token, reinterpret_cast<HWND>(window));
+    }
+    return ::CallWindowProcW(receiver.original, hwnd, message, token, window);
+  }
+};
+
+// Keep this test before the rest of the suite. UI Automation caches host
+// elements per window handle in the process, and this fixture creates and
+// destroys a candidate window for every test. After enough tests, a reused
+// handle can resolve to a stale default element without the Window pattern.
+TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnter) {
+  Type("tn");
+  ASSERT_EQ(store_->text, L"수");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  const WPARAM old_token = State().hanja_visibility_token;
+  ASSERT_NE(old_token, 0);
+  Key(VK_DOWN);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  const WPARAM token = State().hanja_visibility_token;
+  ASSERT_NE(token, 0);
+  ASSERT_NE(old_token, token);
+
+  HWND popup = nullptr;
+  do {
+    popup = ::FindWindowExW(nullptr, popup, kCandidateWindowClassName, nullptr);
+    ASSERT_NE(popup, nullptr);
+  } while (::GetPropW(popup, kHanjaVisibleReceiver) != service_.receiver ||
+           reinterpret_cast<WPARAM>(::GetPropW(popup, kHanjaVisibleToken)) !=
+               token);
+  ASSERT_TRUE(::IsWindowVisible(popup));
+
+  TestCancelReceiver receiver{
+      &service_, reinterpret_cast<WNDPROC>(
+                     ::GetWindowLongPtrW(service_.receiver, GWLP_WNDPROC))};
+  ASSERT_NE(receiver.original, nullptr);
+  ASSERT_TRUE(::SetPropW(service_.receiver, kTestCancelReceiver, &receiver));
+  const auto restore_receiver = wil::scope_exit([&] {
+    ::SetWindowLongPtrW(service_.receiver, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(receiver.original));
+    ::RemovePropW(service_.receiver, kTestCancelReceiver);
+  });
+  ASSERT_NE(::SetWindowLongPtrW(
+                service_.receiver, GWLP_WNDPROC,
+                reinterpret_cast<LONG_PTR>(&TestCancelReceiver::Receive)),
+            0);
+  const UINT cancel = ::RegisterWindowMessageW(kHanjaRendererCancel);
+  ASSERT_NE(cancel, 0);
+  EXPECT_EQ(::SendMessageW(service_.receiver, cancel, old_token,
+                           reinterpret_cast<LPARAM>(popup)),
+            FALSE);
+  ASSERT_TRUE(State().session.HasHanja());
+
+  wil::unique_handle done(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  ASSERT_TRUE(done);
+  std::thread client([&] {
+    const auto signal_done = wil::scope_exit([&] { ::SetEvent(done.get()); });
+    ASSERT_TRUE(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+    const auto uninitialize = wil::scope_exit([] { ::CoUninitialize(); });
+    wil::com_ptr_nothrow<IUIAutomation> automation;
+    ASSERT_EQ(::CoCreateInstance(__uuidof(CUIAutomation), nullptr,
+                                 CLSCTX_INPROC_SERVER,
+                                 IID_PPV_ARGS(automation.put())),
+              S_OK);
+    wil::com_ptr_nothrow<IUIAutomationElement> element;
+    ASSERT_EQ(automation->ElementFromHandle(popup, element.put()), S_OK);
+    ASSERT_TRUE(element);
+    wil::com_ptr_nothrow<IUIAutomationWindowPattern> window;
+    ASSERT_EQ(element->GetCurrentPatternAs(UIA_WindowPatternId,
+                                           IID_PPV_ARGS(window.put())),
+              S_OK);
+    ASSERT_TRUE(window);
+    EXPECT_EQ(window->Close(), S_OK);
+  });
+  HANDLE wait_handle = done.get();
+  DWORD index = 0;
+  const HRESULT hr = ::CoWaitForMultipleHandles(
+      COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES, INFINITE, 1,
+      &wait_handle, &index);
+  client.join();
+  ASSERT_EQ(hr, S_OK);
+
+  EXPECT_FALSE(::IsWindowVisible(popup));
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(State().session.Preedit(), "수");
+  // Deliver Enter before the posted renderer update runs.
+  Key(VK_RETURN, 0, /*pump=*/false);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"수");
+  EXPECT_FALSE(State().session.HasHanja());
+}
+
 TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
   service_.private_context.ApplyKoreanInputSettings();
   State().session.SetNoSpaceMode(true);
@@ -3212,108 +3319,6 @@ TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
   }
 }
 
-constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
-
-struct TestCancelReceiver {
-  TipTextService* service;
-  WNDPROC original;
-
-  static LRESULT CALLBACK Receive(HWND hwnd, UINT message, WPARAM token,
-                                  LPARAM window) {
-    auto& receiver = *static_cast<TestCancelReceiver*>(
-        ::GetPropW(hwnd, kTestCancelReceiver));
-    static const UINT cancel = ::RegisterWindowMessageW(kHanjaRendererCancel);
-    if (message == cancel) {
-      return TipEditSession::CancelRendererCandidates(
-          receiver.service, token, reinterpret_cast<HWND>(window));
-    }
-    return ::CallWindowProcW(receiver.original, hwnd, message, token, window);
-  }
-};
-
-TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnter) {
-  Type("tn");
-  ASSERT_EQ(store_->text, L"수");
-  Key(VK_HANJA);
-  FinishQueuedKeys();
-  ASSERT_TRUE(State().session.HasHanja());
-  const WPARAM old_token = State().hanja_visibility_token;
-  ASSERT_NE(old_token, 0);
-  Key(VK_DOWN);
-  FinishQueuedKeys();
-  ASSERT_TRUE(State().session.HasHanja());
-  const WPARAM token = State().hanja_visibility_token;
-  ASSERT_NE(token, 0);
-  ASSERT_NE(old_token, token);
-
-  HWND popup = nullptr;
-  do {
-    popup = ::FindWindowExW(nullptr, popup, kCandidateWindowClassName, nullptr);
-    ASSERT_NE(popup, nullptr);
-  } while (::GetPropW(popup, kHanjaVisibleReceiver) != service_.receiver ||
-           reinterpret_cast<WPARAM>(::GetPropW(popup, kHanjaVisibleToken)) !=
-               token);
-  ASSERT_TRUE(::IsWindowVisible(popup));
-
-  TestCancelReceiver receiver{
-      &service_, reinterpret_cast<WNDPROC>(
-                     ::GetWindowLongPtrW(service_.receiver, GWLP_WNDPROC))};
-  ASSERT_NE(receiver.original, nullptr);
-  ASSERT_TRUE(::SetPropW(service_.receiver, kTestCancelReceiver, &receiver));
-  const auto restore_receiver = wil::scope_exit([&] {
-    ::SetWindowLongPtrW(service_.receiver, GWLP_WNDPROC,
-                        reinterpret_cast<LONG_PTR>(receiver.original));
-    ::RemovePropW(service_.receiver, kTestCancelReceiver);
-  });
-  ASSERT_NE(::SetWindowLongPtrW(
-                service_.receiver, GWLP_WNDPROC,
-                reinterpret_cast<LONG_PTR>(&TestCancelReceiver::Receive)),
-            0);
-  const UINT cancel = ::RegisterWindowMessageW(kHanjaRendererCancel);
-  ASSERT_NE(cancel, 0);
-  EXPECT_EQ(::SendMessageW(service_.receiver, cancel, old_token,
-                           reinterpret_cast<LPARAM>(popup)),
-            FALSE);
-  ASSERT_TRUE(State().session.HasHanja());
-
-  wil::unique_handle done(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
-  ASSERT_TRUE(done);
-  std::thread client([&] {
-    const auto signal_done = wil::scope_exit([&] { ::SetEvent(done.get()); });
-    ASSERT_TRUE(SUCCEEDED(::CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
-    const auto uninitialize = wil::scope_exit([] { ::CoUninitialize(); });
-    wil::com_ptr_nothrow<IUIAutomation> automation;
-    ASSERT_EQ(::CoCreateInstance(__uuidof(CUIAutomation), nullptr,
-                                 CLSCTX_INPROC_SERVER,
-                                 IID_PPV_ARGS(automation.put())),
-              S_OK);
-    wil::com_ptr_nothrow<IUIAutomationElement> element;
-    ASSERT_EQ(automation->ElementFromHandle(popup, element.put()), S_OK);
-    ASSERT_TRUE(element);
-    wil::com_ptr_nothrow<IUIAutomationWindowPattern> window;
-    ASSERT_EQ(element->GetCurrentPatternAs(UIA_WindowPatternId,
-                                           IID_PPV_ARGS(window.put())),
-              S_OK);
-    ASSERT_TRUE(window);
-    EXPECT_EQ(window->Close(), S_OK);
-  });
-  HANDLE wait_handle = done.get();
-  DWORD index = 0;
-  const HRESULT hr = ::CoWaitForMultipleHandles(
-      COWAIT_DISPATCH_CALLS | COWAIT_DISPATCH_WINDOW_MESSAGES, INFINITE, 1,
-      &wait_handle, &index);
-  client.join();
-  ASSERT_EQ(hr, S_OK);
-
-  EXPECT_FALSE(::IsWindowVisible(popup));
-  EXPECT_FALSE(State().session.HasHanja());
-  EXPECT_EQ(State().session.Preedit(), "수");
-  // Deliver Enter before the posted renderer update runs.
-  Key(VK_RETURN, 0, /*pump=*/false);
-  FinishQueuedKeys();
-  EXPECT_EQ(store_->text, L"수");
-  EXPECT_FALSE(State().session.HasHanja());
-}
 
 TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {
   store_->SetDocument(L"학교");
