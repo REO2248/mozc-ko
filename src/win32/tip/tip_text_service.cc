@@ -34,6 +34,7 @@
 #include <msctf.h>
 #include <objbase.h>
 #include <wil/com.h>
+#include <wil/resource.h>
 #include <wil/result_macros.h>
 #include <windows.h>
 
@@ -1218,11 +1219,25 @@ class TipTextServiceImpl
 
   bool KoreanSuggestionPolicyCurrent() const override {
     if (KoreanSuggestionPolicyReady()) return true;
+    auto* self = const_cast<TipTextServiceImpl*>(this);
+    // ReloadKoreanConfig calls back into this method through the hanja history
+    // and flush helpers. A reentrant call means the reload is still running and
+    // the policy is simply not confirmed yet.
+    if (self->reloading_korean_config_) return false;
     // The profile directory also receives unrelated first-run writes. Reload
     // the small config file when the watch is dirty instead of suppressing the
-    // first word until the next 250 ms timer tick. ReloadKoreanConfig rearms
-    // the watch before reading, so a concurrent config write remains visible.
-    const_cast<TipTextServiceImpl*>(this)->ReloadKoreanConfig();
+    // first word until the next 250 ms timer tick. Once a watch exists, a clean
+    // one is left to the timer so key paths never re-read a missing or
+    // mid-write config file on every keystroke; the first lazy load still runs
+    // when no watch has been installed yet.
+    const bool watch_current =
+        self->korean_config_watch_ &&
+        IsKoreanConfigWatchCurrent(self->korean_config_watch_);
+    if (watch_current ||
+        (!self->korean_config_watch_ && self->korean_config_loaded_)) {
+      return false;
+    }
+    self->ReloadKoreanConfig();
     return KoreanSuggestionPolicyReady();
   }
 
@@ -1864,6 +1879,10 @@ class TipTextServiceImpl
   }
 
   void ReloadKoreanConfig() {
+    if (reloading_korean_config_) return;
+    reloading_korean_config_ = true;
+    const auto finish =
+        wil::scope_exit([this] { reloading_korean_config_ = false; });
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
     hanja_history_.reset();
 #endif
@@ -1878,6 +1897,14 @@ class TipTextServiceImpl
           directory.c_str(), FALSE,
           FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
       korean_config_watch_ = watch == INVALID_HANDLE_VALUE ? nullptr : watch;
+    }
+    // One write can leave more than one directory notification pending.
+    // Acknowledge them all before reading so a successful reload is not
+    // immediately reported as stale by the next policy check.
+    for (int i = 0; i < 4 && korean_config_watch_ &&
+                    !IsKoreanConfigWatchCurrent(korean_config_watch_);
+         ++i) {
+      if (!::FindNextChangeNotification(korean_config_watch_)) break;
     }
     if (!korean_config_watch_ && !had_policy) return;
     // Rearm first so a concurrent update during Reload remains observable.
@@ -2162,6 +2189,7 @@ class TipTextServiceImpl
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
   bool korean_config_loaded_ = false;
+  bool reloading_korean_config_ = false;
   KoreanLayoutLoader korean_layout_loader_;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   std::shared_ptr<const hanja::History> hanja_history_;
