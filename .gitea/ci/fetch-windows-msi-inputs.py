@@ -30,7 +30,7 @@ def check(path, expected):
         raise SystemExit(
             f"{path}: size {size} sha256 {digest} does not match the pin"
         )
-    print(f"{path.relative_to(ROOT)}: {size} bytes {digest}")
+    print(f"{path}: {size} bytes {digest}")
 
 
 def install_qt(root):
@@ -44,18 +44,16 @@ def install_qt(root):
             check=True,
         )
     qt = PIN["qt"]
-    for key, host, arch_key in (
-        ("windows", "windows", "windows"),
-        ("linux", "linux", "linux"),
+    for key, host, directory, arch_dir in (
+        ("windows", "windows", "qt-win", "msvc2022_64"),
+        ("linux", "linux", "qt-host", "gcc_64"),
     ):
-        entry = qt[arch_key]
-        target = root / f"qt-{key}" / qt["version"] / (
-            "msvc2022_64" if key == "windows" else "gcc_64"
-        )
+        entry = qt[key]
+        target = root / directory / qt["version"] / arch_dir
         subprocess.run(
             [str(aqt), "install-qt", host, entry["target"], qt["version"],
              entry["arch"], "--archives", entry["archive"],
-             "-O", str(root / f"qt-{key}")],
+             "-O", str(root / directory)],
             check=True,
         )
         if not target.is_dir():
