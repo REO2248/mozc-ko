@@ -1143,6 +1143,18 @@ class TipTextServiceImpl
           ::PostMessageW(task_window_handle_, kUpdateUIMessage, 0, 0);
     }
   }
+  void PollKoreanLayout() override {
+    // The configuration timer remains a fallback. Polling here lets a load
+    // that finished between timer ticks apply before this key starts a new
+    // composition.
+    korean_layout_loader_.Poll();
+    bool update_ui = false;
+    for (const auto& [context, wrapper] : private_context_map_) {
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(
+          korean_layout_loader_.layout());
+    }
+    if (update_ui) PostUIUpdateMessage();
+  }
 
   bool KoreanSuggestionPolicyCurrent() const override {
     return korean_config_loaded_ &&
@@ -1313,6 +1325,9 @@ class TipTextServiceImpl
     if (private_context_map_.contains(context)) {
       return;
     }
+
+    // A background layout load may have completed while no context existed.
+    PollKoreanLayout();
 
     // If this |context| has not been registered, create our own private data
     // then associate it with |context|.
@@ -1697,14 +1712,7 @@ class TipTextServiceImpl
       if (wrapper->get()->korean_state()->editing) return;
     }
     if (KoreanSuggestionPolicyCurrent()) {
-      if (korean_layout_loader_.Poll()) {
-        bool update_ui = false;
-        for (const auto& [context, wrapper] : private_context_map_) {
-          update_ui |= wrapper->get()->SetKoreanCustomLayout(
-              korean_layout_loader_.layout());
-        }
-        if (update_ui) PostUIUpdateMessage();
-      }
+      PollKoreanLayout();
       FlushKoreanHanjaChoices();
       return;
     }

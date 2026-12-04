@@ -259,7 +259,10 @@ mozc_cc_library(
     hdrs = ["korean_layout_loader.h"],
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
-    deps = ["//hangul:user_layouts"],
+    deps = [
+        "//hangul:user_layouts",
+        "@com_google_absl//absl/log",
+    ],
 )
 
 mozc_cc_library(

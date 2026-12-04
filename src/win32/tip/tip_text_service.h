@@ -79,6 +79,10 @@ class TipTextService : public IUnknown {
 
   // Sends UI update message to the renderer.
   virtual void PostUIUpdateMessage() = 0;
+  // Adopts a completed background custom-layout load into every private
+  // context. Called before a new composition and when a context is created so
+  // the configuration timer is only a fallback.
+  virtual void PollKoreanLayout() {}
   virtual bool PostKoreanWork() { return false; }
   virtual bool KoreanSuggestionPolicyCurrent() const { return true; }
   virtual KoreanHanjaTables GetKoreanHanjaTables() const { return {}; }

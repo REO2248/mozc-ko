@@ -252,6 +252,10 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     *eaten = TRUE;
   }
   if (is_key_down && !already_tested) {
+    // Adopt a layout load that finished after the last timer tick before this
+    // key starts a new composition. ApplyKoreanInputSettings still defers the
+    // switch until the session is at a composition boundary.
+    text_service->PollKoreanLayout();
     const bool had_suggestions = korean->session.HasSuggestions();
     state->ApplyKoreanInputSettings();
     if (had_suggestions && !korean->session.HasSuggestions()) {

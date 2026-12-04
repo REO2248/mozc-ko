@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/log/log.h"
 #include "hangul/user_layouts.h"
 
 namespace mozc::win32::tsf {
@@ -35,7 +36,9 @@ struct KoreanLayoutLoader::Work {
   }
 };
 
-KoreanLayoutLoader::KoreanLayoutLoader(Loader load) : load_(std::move(load)) {}
+KoreanLayoutLoader::KoreanLayoutLoader(Loader load,
+                                       std::chrono::milliseconds timeout)
+    : load_(std::move(load)), timeout_(timeout) {}
 
 std::shared_ptr<const hangul::CompiledLayout> KoreanLayoutLoader::Load(
     std::string_view id) {
@@ -56,12 +59,28 @@ void KoreanLayoutLoader::Select(std::string_view id) {
 bool KoreanLayoutLoader::Poll() {
   bool changed = false;
   if (work_) {
-    if (!work_->done.load(std::memory_order_acquire)) return false;
-    if (work_->layout_id == selected_ && !refresh_) {
-      changed = layout_ != work_->result;
-      layout_ = std::move(work_->result);
+    if (!work_->done.load(std::memory_order_acquire)) {
+      // A newer selection would discard this result anyway, so do not make it
+      // wait for the old read. Otherwise only a read that never returns is
+      // abandoned; the previous snapshot stays active.
+      const bool superseded = refresh_ && work_->layout_id != selected_;
+      if (!superseded &&
+          std::chrono::steady_clock::now() - work_started_ < timeout_) {
+        return false;
+      }
+      if (!superseded) {
+        LOG(WARNING) << "custom Hangul layout load for \"" << selected_
+                     << "\" timed out; keeping the previous layout";
+      }
+      work_.reset();
+      if (!refresh_) return false;
+    } else {
+      if (work_->layout_id == selected_ && !refresh_) {
+        changed = layout_ != work_->result;
+        layout_ = std::move(work_->result);
+      }
+      work_.reset();
     }
-    work_.reset();
   }
   if (refresh_) Start();
   return changed;
@@ -87,6 +106,7 @@ void KoreanLayoutLoader::Start() {
     return;
   }
   work_ = std::move(work);
+  work_started_ = std::chrono::steady_clock::now();
   refresh_ = false;
 }
 
