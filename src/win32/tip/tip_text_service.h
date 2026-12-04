@@ -114,6 +114,10 @@ class TipTextService : public IUnknown {
     return false;
   }
   virtual bool CanDeferKoreanInput(HWND) { return false; }
+  // Applies renderer receipts that are already queued for this thread. A key
+  // typed right after the candidate window opens can arrive before the receipt
+  // that marks the list as presented.
+  virtual void DrainRendererReceipts() {}
   virtual bool PostKoreanReplay(ITfContext*, const KoreanNativeKey&) {
     return false;
   }

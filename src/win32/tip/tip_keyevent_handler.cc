@@ -251,6 +251,10 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
     return S_OK;
   }
   auto korean = state->korean_state();
+  if (is_key_down && korean->session.HasHanja()) {
+    // The receipt for a just-opened list may still be queued.
+    text_service->DrainRendererReceipts();
+  }
   const int32_t focus_revision =
       text_service->GetThreadContext()->GetFocusRevision();
   std::optional<KoreanContextState::TestedKey> tested_key;

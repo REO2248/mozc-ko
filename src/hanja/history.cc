@@ -109,6 +109,10 @@ bool History::IsCurrent() const {
          (path_ == HistoryPath() && generation_ == ReadGeneration(path_));
 }
 
+bool History::SameSnapshotAs(const History& other) const {
+  return path_ == other.path_ && generation_ == other.generation_;
+}
+
 bool History::Save(const std::vector<Choice>& choices) const {
   if (choices.empty()) {
     return true;

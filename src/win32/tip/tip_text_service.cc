@@ -1254,6 +1254,18 @@ class TipTextServiceImpl
     return korean_work_posted_;
   }
 
+  void DrainRendererReceipts() override {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (!::IsWindow(renderer_callback_window_handle_)) return;
+    const UINT receipt = RendererCallbackMessage();
+    MSG msg{};
+    while (::PeekMessageW(&msg, renderer_callback_window_handle_, receipt,
+                          receipt, PM_REMOVE | PM_NOYIELD)) {
+      OnRendererCallback(msg.wParam, msg.lParam);
+    }
+#endif
+  }
+
   bool CanDeferKoreanInput(HWND window) override {
     return korean_message_hook_ && window &&
            ::GetWindowThreadProcessId(window, nullptr) ==
