@@ -44,6 +44,7 @@ build:windows_env --action_env=BAZEL_VC
 common:xwin --noenable_platform_specific_config --define TARGET=xwin
 common:xwin --enable_runfiles
 common:xwin --repo_env=MOZC_XWIN_ROOT --repo_env=MOZC_XWIN_LLVM
+common:xwin --repo_env=MOZC_XWIN_QT_ROOT --repo_env=MOZC_XWIN_QT_HOST
 build:xwin --platforms=//:windows-x86_64 --extra_toolchains=@mozc_xwin//:all
 build:xwin --build_tag_filters=-nowin --features=-windows_export_all_symbols
 build:xwin --action_env=MOZC_XWIN_FINGERPRINT

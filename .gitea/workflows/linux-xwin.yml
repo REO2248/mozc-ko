@@ -30,15 +30,21 @@ jobs:
         id: setup
         run: |
           bash .gitea/ci/pin-ipv4.sh pkgs.dev.azure.com download.visualstudio.microsoft.com \
-            aka.ms go.microsoft.com vsdownload.blob.core.windows.net api.nuget.org builds.dotnet.microsoft.com
+            aka.ms go.microsoft.com vsdownload.blob.core.windows.net api.nuget.org \
+            builds.dotnet.microsoft.com download.qt.io
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
           apt-get install -y --no-install-recommends build-essential clang clang-tools \
-            lld llvm curl file msitools pkgconf python3 unzip zip zstd wine wine64 xvfb xauth
+            lld llvm curl file msitools pkgconf python3 python3-venv unzip zip zstd wine wine64 xvfb xauth
           bash .gitea/ci/install-bazel.sh
           echo "MOZC_XWIN_LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
+          qt_version=$(python3 -c 'import json;print(json.load(open(".gitea/ci/qt-inputs.json"))["qt"]["version"])')
+          echo "MOZC_XWIN_QT_ROOT=$MOZC_XWIN_ROOT/qt-win/$qt_version/msvc2022_64" >> "$GITHUB_ENV"
+          echo "MOZC_XWIN_QT_HOST=$MOZC_XWIN_ROOT/qt-host/$qt_version/gcc_64" >> "$GITHUB_ENV"
+          echo "MOZC_XWIN_CRT_REDIST=$MOZC_XWIN_ROOT/crt-redist" >> "$GITHUB_ENV"
           digest=$( (printf '%s\n%s\n' "$XWIN_VERSION" "$XWIN_SHA256"
             sha256sum .gitea/ci/install-bazel.sh .gitea/ci/xwin-case-aliases.sh \
+            .gitea/ci/qt-inputs.json .gitea/ci/fetch-windows-msi-inputs.py \
             src/.bazeliskrc src/.bazelrc src/MODULE.bazel* \
             src/bazel/xwin/* src/bazel/windows_sdk* src/bazel/rules_cc_* \
             src/bazel/cc_target_os/BUILD.bazel; dpkg-query -W) | sha256sum)
@@ -67,6 +73,13 @@ jobs:
             --cache-dir "$download/cache" splat --output "$MOZC_XWIN_ROOT"
           du -sh "$MOZC_XWIN_ROOT"
 
+      - name: Install the pinned Qt and VC++ runtime
+        if: steps.sysroot.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          python3 .gitea/ci/fetch-windows-msi-inputs.py "$MOZC_XWIN_ROOT"
+          du -sh "$MOZC_XWIN_ROOT"/qt-* "$MOZC_XWIN_ROOT"/crt-redist
+
       - name: Alias the xwin import libraries for lld-link
         run: bash .gitea/ci/xwin-case-aliases.sh "$MOZC_XWIN_ROOT"
 
@@ -93,6 +106,7 @@ jobs:
             //win32/tip:mozc_tip64 //win32/tip:mozc_tip32 //server:mozc_server_win \
             //renderer/win32:win32_renderer_main //win32/broker:mozc_broker_main \
             //win32/cache_service:mozc_cache_service //win32/custom_action \
+            //gui/tool:mozc_tool_win \
             //hanja:hanja_data //hanja:symbol_data //base:mozc_version_txt \
             2>&1 | tee "$out/test-logs/build.log"
           # The TIPs use a platform transition, so their outputs are not under
@@ -107,6 +121,12 @@ jobs:
             fi
             cp -L -- "$path" "$out/windows/$name"
           done
+          path=$(find -L bazel-out -type f -name mozc_tool_win.exe -print -quit)
+          if [[ -z "$path" ]]; then
+            echo "Missing build output: mozc_tool_win.exe" >&2
+            exit 1
+          fi
+          cp -L -- "$path" "$out/windows/mozc_tool.exe"
           file "$out/windows/"*
 
       - name: Run Korean Windows tests under Wine

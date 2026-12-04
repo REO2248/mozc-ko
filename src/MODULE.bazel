@@ -210,11 +210,6 @@ register_toolchains(
     dev_dependency = True,
 )
 
-new_local_repository = use_repo_rule(
-    "@bazel_tools//tools/build_defs/repo:local.bzl",
-    "new_local_repository",
-)
-
 pkg_config_repository = use_repo_rule(
     "//bazel:pkg_config_repository.bzl",
     "pkg_config_repository",
@@ -267,9 +262,10 @@ qt_mac_repository(
 )
 
 # Qt for Windows
-new_local_repository(
+qt_win_repository = use_repo_rule("//bazel:qt_win_repository.bzl", "qt_win_repository")
+
+qt_win_repository(
     name = "qt_win",
-    build_file = "//bazel:BUILD.qt_win.bazel",
     path = QT_PATH,  # Windows build requires the Qt source code to be in QT_PATH.
 )
 
