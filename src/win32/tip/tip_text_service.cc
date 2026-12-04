@@ -65,12 +65,12 @@
 #include "base/win32/win_util.h"
 #include "config/config_handler.h"
 #include "config/korean_config.h"
-#include "hangul/user_layouts.h"
 #include "hanja/dictionary.h"
 #include "hanja/history.h"
 #include "protocol/commands.pb.h"
 #include "session/korean_session.h"
 #include "win32/base/win32_window_util.h"
+#include "win32/tip/korean_layout_loader.h"
 #include "win32/tip/korean_replay_keyboard.h"
 #include "win32/tip/tip_display_attributes.h"
 #include "win32/tip/tip_dll_module.h"
@@ -1321,7 +1321,7 @@ class TipTextServiceImpl
       // In general this should not happen.
       // Register private context without sink-cleanup callback.
       auto wrapper = std::make_unique<PrivateContextWrapper>([]() {});
-      wrapper->get()->SetKoreanCustomLayout(custom_layout_);
+      wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
       private_context_map_.emplace(context, std::move(wrapper));
       return;
     }
@@ -1359,7 +1359,7 @@ class TipTextServiceImpl
             source->UnadviseSink(status_sink_cookie);
           }
         });
-    wrapper->get()->SetKoreanCustomLayout(custom_layout_);
+    wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
     private_context_map_.emplace(context, std::move(wrapper));
   }
 
@@ -1650,8 +1650,7 @@ class TipTextServiceImpl
     hanja_history_.reset();
 #endif
     korean_config_loaded_ = false;
-    custom_layout_.reset();
-    custom_layout_id_.clear();
+    korean_layout_loader_.Reset();
     ui_update_posted_ = false;
     if (korean_config_watch_) {
       ::FindCloseChangeNotification(korean_config_watch_);
@@ -1698,6 +1697,14 @@ class TipTextServiceImpl
       if (wrapper->get()->korean_state()->editing) return;
     }
     if (KoreanSuggestionPolicyCurrent()) {
+      if (korean_layout_loader_.Poll()) {
+        bool update_ui = false;
+        for (const auto& [context, wrapper] : private_context_map_) {
+          update_ui |= wrapper->get()->SetKoreanCustomLayout(
+              korean_layout_loader_.layout());
+        }
+        if (update_ui) PostUIUpdateMessage();
+      }
       FlushKoreanHanjaChoices();
       return;
     }
@@ -1734,12 +1741,8 @@ class TipTextServiceImpl
     FlushKoreanHanjaChoices();
 #endif
     const auto korean = config::ReadKoreanConfig(*settings);
-    if (custom_layout_id_ != korean.custom_layout_id()) {
-      custom_layout_id_ = korean.custom_layout_id();
-      custom_layout_ = hangul::IsValidUserLayoutId(custom_layout_id_)
-                           ? hangul::LoadUserLayouts().Find(custom_layout_id_)
-                           : nullptr;
-    }
+    korean_layout_loader_.Select(korean.custom_layout_id());
+    korean_layout_loader_.Poll();
     const bool allowed = KoreanSuggestionPolicyCurrent() &&
                          !settings->incognito_mode() &&
                          settings->history_learning_level() ==
@@ -1747,7 +1750,7 @@ class TipTextServiceImpl
     bool update_ui = false;
     for (const auto& [context, wrapper] : private_context_map_) {
       update_ui |= wrapper->get()->RefreshKoreanConfig(korean);
-      update_ui |= wrapper->get()->SetKoreanCustomLayout(custom_layout_);
+      update_ui |= wrapper->get()->SetKoreanCustomLayout(korean_layout_loader_.layout());
       update_ui |= wrapper->get()->korean_state()->InvalidateHanjaHistory(
           hanja_allowed, GetKoreanHanjaHistory().get());
       if (!allowed) {
@@ -1938,8 +1941,7 @@ class TipTextServiceImpl
   HWND task_window_handle_;
   HANDLE korean_config_watch_ = nullptr;
   bool korean_config_loaded_ = false;
-  std::string custom_layout_id_;
-  std::shared_ptr<const hangul::CompiledLayout> custom_layout_;
+  KoreanLayoutLoader korean_layout_loader_;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
   std::shared_ptr<const hanja::History> hanja_history_;
   hanja::PendingChoices hanja_choices_;

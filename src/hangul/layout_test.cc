@@ -154,13 +154,15 @@ void ExpectSameLayout(const CompiledLayout& expected,
 TEST(LayoutTest, SeededLayoutFiles) {
   constexpr unsigned kSeed = 0x4C41594F;
   std::mt19937 random(kSeed);
+  constexpr std::string_view kProbeKeymap =
+      R"(id: "test" key { key: "KeyR" jamo: "Lㄱ" })";
   for (const auto kind : {DataKind::kKeymap, DataKind::kAutomaton}) {
     for (const std::string& id : BuiltinIds(kind)) {
       const auto original = BuiltinText(kind, id);
       ASSERT_TRUE(original && !original->empty()) << id;
       const auto baseline = kind == DataKind::kKeymap
                                 ? LoadLayout(*original)
-                                : LoadLayout("id: \"test\"", nullptr, id);
+                                : LoadLayout(kProbeKeymap, nullptr, id);
       ASSERT_TRUE(baseline.ok()) << baseline.status();
       for (int trial = 0; trial < 64; ++trial) {
         SCOPED_TRACE(absl::StrCat(id, " seed=", kSeed, " trial=", trial));
@@ -186,7 +188,7 @@ TEST(LayoutTest, SeededLayoutFiles) {
         };
         const auto layout = kind == DataKind::kKeymap
                                 ? LoadLayout(input)
-                                : LoadLayout("id: \"test\"", resolver, id);
+                                : LoadLayout(kProbeKeymap, resolver, id);
         if (trial % 4 == 0) {
           ASSERT_TRUE(layout.ok()) << layout.status();
           ExpectSameLayout(**baseline, **layout);

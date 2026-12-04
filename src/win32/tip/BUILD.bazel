@@ -207,6 +207,7 @@ mozc_cc_library(
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        ":korean_layout_loader",
         ":korean_replay_keyboard",
         ":tip_display_attributes",
         ":tip_dll_module",
@@ -238,7 +239,6 @@ mozc_cc_library(
         "//base/win32:wide_char",
         "//config:config_handler",
         "//config:korean_config",
-        "//hangul:user_layouts",
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:commands_cc_proto",
@@ -251,6 +251,15 @@ mozc_cc_library(
         "@com_google_absl//absl/log",
         "@com_microsoft_wil//:wil",
     ],
+)
+
+mozc_cc_library(
+    name = "korean_layout_loader",
+    srcs = ["korean_layout_loader.cc"],
+    hdrs = ["korean_layout_loader.h"],
+    tags = MOZC_TAGS.WIN_ONLY,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//hangul:user_layouts"],
 )
 
 mozc_cc_library(
@@ -539,6 +548,7 @@ mozc_cc_test(
     tags = MOZC_TAGS.WIN_ONLY,
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        ":korean_layout_loader",
         ":tip_edit_session",
         ":tip_hanja_boundary",
         ":tip_keyevent_handler",
@@ -559,6 +569,7 @@ mozc_cc_test(
         "//config:config_handler",
         "//config:korean_config",
         "//hangul:layout",
+        "//hangul:user_layouts",
         "//hanja:dictionary",
         "//hanja:history",
         "//protocol:config_cc_proto",

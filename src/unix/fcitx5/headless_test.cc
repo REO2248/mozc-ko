@@ -418,10 +418,10 @@ void Run(fcitx::Instance& instance, bool& draw,
     if (std::getenv("MOZC_KO_TEST_RESTART_DURING_COMPOSITION")) {
       Require(proxy != nullptr,
               "restart during composition needs the IPC race proxy");
-      const auto preedit = [&] {
+      const auto preedit = [ic] {
         return ic->inputPanel().clientPreedit().toString();
       };
-      const auto expect_commit = [&](std::string text) {
+      const auto expect_commit = [frontend](std::string text) {
         frontend->call<TestFrontend::pushCommitExpectation>(std::move(text));
       };
       // Compose 가 so the server restart happens with a live session.
@@ -1130,14 +1130,15 @@ void Run(fcitx::Instance& instance, bool& draw,
   ga();
   std::cout << "PASS keyless layout falls back to built-in composition\n";
 
-  const auto config_path =
+  const auto custom_config_path =
       std::filesystem::path(config_home) / "fcitx5/conf/mozc-ko.conf";
   {
     fcitx::RawConfig raw;
     addon->getConfig()->save(raw);
     raw.setValueByPath("CustomLayout", std::string(8192, 'x'));
-    std::unique_ptr<FILE, decltype(&std::fclose)> file(
-        std::fopen(config_path.c_str(), "wb"), &std::fclose);
+    const auto close_file = [](FILE* fd) { std::fclose(fd); };
+    std::unique_ptr<FILE, decltype(close_file)> file(
+        std::fopen(custom_config_path.c_str(), "wb"), close_file);
     Require(file && fcitx::writeAsIni(raw, file.get()),
             "could not write test INI");
   }
@@ -1556,13 +1557,17 @@ int main(int argc, char** argv) {
   TestUiFactory ui;
   TestNotificationsFactory notifications;
   TestKeyboardFactory keyboard;
+  fcitx::StaticAddonRegistry dbus_registry{{"notifications", &notifications},
+                                           {"keyboard", &keyboard}};
   fcitx::StaticAddonRegistry registry{{"mozc-ko-test-ui", &ui},
-                                      {"notifications", &notifications},
-                                      {"keyboard", &keyboard}};
+                                      {"notifications", &notifications}};
   fcitx::Instance instance(argc, argv);
   std::unique_ptr<fcitx::EventSourceTime> restart_timer;
+  if (std::getenv("MOZC_KO_TEST_CONFIG_DBUS")) {
+    instance.addonManager().registerDefaultLoader(&dbus_registry);
+    return instance.exec();
+  }
   instance.addonManager().registerDefaultLoader(&registry);
-  if (std::getenv("MOZC_KO_TEST_CONFIG_DBUS")) return instance.exec();
   instance.eventDispatcher().schedule([&] {
     Check(instance,
           [&] { Run(instance, ui.draw, notifications, proxy.get(), restart_timer); });

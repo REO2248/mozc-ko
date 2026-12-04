@@ -32,7 +32,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential clang curl dpkg-dev \
             fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev \
-            libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
+            dbus-daemon systemd libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
           bash .gitea/ci/install-bazel.sh
           digest=$( (sha256sum .gitea/ci/install-bazel.sh \
             src/.bazeliskrc src/.bazelrc src/MODULE.bazel*; dpkg-query -W) | sha256sum)
