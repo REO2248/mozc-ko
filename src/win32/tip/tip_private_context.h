@@ -145,6 +145,8 @@ struct KoreanContextState {
   bool CheckSuggestionVisibility(HWND receiver);
   void AcceptRendererReceipt(HWND receiver, WPARAM token, HWND window,
                              int32_t focus_revision);
+  bool CancelRendererCandidates(HWND receiver, WPARAM token, HWND window,
+                                int32_t focus_revision);
 
   void AbandonEdit() {
     CancelHanja();

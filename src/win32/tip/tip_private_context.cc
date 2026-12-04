@@ -155,6 +155,28 @@ void KoreanContextState::AcceptRendererReceipt(HWND receiver, WPARAM token,
   session.MarkHanjaPresented();
 }
 
+bool KoreanContextState::CancelRendererCandidates(HWND receiver, WPARAM token,
+                                                  HWND window,
+                                                  int32_t focus_revision) {
+  // An outstanding edit may already be writing the selected candidate. Only
+  // acknowledge a cancellation while the displayed page still owns input.
+  if (token != hanja_visibility_token ||
+      !RendererWindowMatches(receiver, window, token) || edit || editing ||
+      key_requested || !keys.empty() || close.pending || retired ||
+      replay_pending || abandoned) {
+    return false;
+  }
+  if (session.HasHanja() && hanja_focus_revision == focus_revision) {
+    CancelHanja();
+    return true;
+  }
+  if (session.HasSuggestions() && suggestion_focus_revision == focus_revision) {
+    CancelSuggestions();
+    return true;
+  }
+  return false;
+}
+
 class TipPrivateContext::InternalState {
  public:
   InternalState() : client_(ClientFactory::NewClient()) {}

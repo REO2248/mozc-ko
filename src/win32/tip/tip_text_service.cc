@@ -1801,6 +1801,13 @@ class TipTextServiceImpl
     return message;
   }
 
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+  static UINT RendererCancelMessage() {
+    static const UINT message = ::RegisterWindowMessageW(kHanjaRendererCancel);
+    return message;
+  }
+#endif
+
   HRESULT InitRendererCallbackWindow() {
     if (::IsWindow(renderer_callback_window_handle_)) {
       return S_FALSE;
@@ -1819,6 +1826,17 @@ class TipTextServiceImpl
       renderer_callback_window_handle_ = nullptr;
       return E_FAIL;
     }
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+    if (const UINT cancel_message = RendererCancelMessage()) {
+      // Losing this filter only disables cancellation from the candidate
+      // window; Close then fails closed. Log it so the failure is traceable.
+      if (!WindowUtil::ChangeMessageFilter(renderer_callback_window_handle_,
+                                           cancel_message)) {
+        LOG(ERROR) << "ChangeMessageFilter failed for the renderer cancel "
+                      "message";
+      }
+    }
+#endif
     return S_OK;
   }
 
@@ -1840,6 +1858,12 @@ class TipTextServiceImpl
     }
 
     if (window_handle == self->renderer_callback_window_handle_) {
+#ifndef GOOGLE_JAPANESE_INPUT_BUILD
+      if (message != 0 && message == RendererCancelMessage()) {
+        return TipEditSession::CancelRendererCandidates(
+            self, wparam, reinterpret_cast<HWND>(lparam));
+      }
+#endif
       if (message == RendererCallbackMessage()) {
         self->OnRendererCallback(wparam, lparam);
         return 0;

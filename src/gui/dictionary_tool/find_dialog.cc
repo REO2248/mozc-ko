@@ -46,6 +46,8 @@ FindDialog::FindDialog(QWidget *parent, QTableWidget *table)
       table_(table),
       last_item_(nullptr) {
   setupUi(this);
+  Querylabel->setBuddy(QuerylineEdit);
+  QuerylineEdit->setAccessibleName(Querylabel->text());
   setModal(false);
 
   connect(QuerylineEdit, SIGNAL(textChanged(const QString &)), this,
@@ -69,10 +71,7 @@ void FindDialog::showEvent(QShowEvent *event) {
   UpdateUIStatus();
 }
 
-void FindDialog::closeEvent(QCloseEvent *event) {
-  table_->setStyleSheet(QString());
-  last_item_ = nullptr;
-}
+void FindDialog::closeEvent(QCloseEvent* event) { last_item_ = nullptr; }
 
 void FindDialog::UpdateUIStatus() {
   const bool enabled = !QuerylineEdit->text().isEmpty();
@@ -140,8 +139,6 @@ FOUND:
     QTableWidgetItem *item = table_->item(matched_row, matched_column);
     DCHECK(item);
     last_item_ = item;
-    table_->setStyleSheet(
-        QStringLiteral("selection-background-color : yellow;"));
     table_->setCurrentItem(item);
     table_->scrollToItem(item);
   } else {

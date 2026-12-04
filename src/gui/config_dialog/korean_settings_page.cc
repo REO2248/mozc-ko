@@ -93,6 +93,9 @@ QComboBox* AddChoice(QFormLayout* form, const QString& label,
   auto* buddy = new QLabel(label);
   buddy->setWordWrap(true);
   buddy->setBuddy(combo);
+  // Publish the translated label as the combo's name without its mnemonic.
+  QString accessible_name = label;
+  combo->setAccessibleName(accessible_name.remove(QLatin1Char('&')));
   form->addRow(buddy, combo);
   return combo;
 }

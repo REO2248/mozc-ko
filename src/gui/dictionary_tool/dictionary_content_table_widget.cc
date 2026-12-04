@@ -92,8 +92,4 @@ void DictionaryContentTableWidget::mouseDoubleClickEvent(QMouseEvent *event) {
   }
 }
 
-void DictionaryContentTableWidget::focusInEvent(QFocusEvent *event) {
-  setStyleSheet(QString());
-}
-
 }  // namespace mozc::gui

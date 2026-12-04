@@ -554,6 +554,8 @@ mozc_cc_test(
         "//base:system_util",
         "//base/win32:com_implements",
         "//base/win32:wide_char",
+        "//bazel/win32:ole32",
+        "//bazel/win32:uiautomationcore",
         "//client/user_dictionary:user_dictionary_storage",
         "//config:config_handler",
         "//config:korean_config",

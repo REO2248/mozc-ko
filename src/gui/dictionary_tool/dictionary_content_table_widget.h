@@ -41,8 +41,7 @@ class DictionaryContentTableWidget : public QTableWidget {
  public:
   // overwrite paintEvent to draw a striped pattern to all
   // view port area This makes the view port Mac style.
-  void paintEvent(QPaintEvent *event) override;
-  void focusInEvent(QFocusEvent *event) override;
+  void paintEvent(QPaintEvent* event) override;
 
   // overwrite mouseDoubleClickEvent to catch click event
   // when user double-clicked empty area in viewport

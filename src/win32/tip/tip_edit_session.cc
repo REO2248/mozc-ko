@@ -871,6 +871,28 @@ bool TipEditSession::IsFocusedContext(TipTextService* service,
          SUCCEEDED(document->GetTop(&top)) && top.get() == context;
 }
 
+bool TipEditSession::CancelRendererCandidates(TipTextService* service,
+                                              WPARAM token, HWND window) {
+  auto* manager = service->GetThreadManager();
+  wil::com_ptr_nothrow<ITfDocumentMgr> document;
+  wil::com_ptr_nothrow<ITfContext> context;
+  if (!manager || FAILED(manager->GetFocus(&document)) || !document ||
+      FAILED(document->GetTop(&context)) || !context) {
+    return false;
+  }
+  auto* thread = service->GetThreadContext();
+  auto state = GetKoreanState(service, context.get());
+  if (!thread || !state ||
+      !state->CancelRendererCandidates(
+          service->renderer_callback_window_handle(), token, window,
+          thread->GetFocusRevision())) {
+    return false;
+  }
+  // Match Esc's UI update without entering the renderer synchronously.
+  service->PostUIUpdateMessage();
+  return true;
+}
+
 bool TipEditSession::KoreanModeForNewKey(TipTextService* service,
                                          ITfContext* context) {
   bool open = TipStatus::IsOpen(service->GetThreadManager());
