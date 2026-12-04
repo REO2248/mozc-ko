@@ -299,6 +299,16 @@ TEST_F(KoreanUserSuggestionTest, DuplicateRunDoesNotHideNextCandidate) {
             << '\n';
 }
 
+TEST(KoreanSuggestionsTest, DeferredSuggestionOutputCarriesWholeEojeol) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type(session, "dlTtmqs");
+  const auto output =
+      session.SendKey(Physical('l'), true, nullptr, true, {}, true);
+  ASSERT_TRUE(output.suggestion_query);
+  EXPECT_EQ(output.suggestion_word, "있습니");
+}
+
 TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.now = FrozenSuggestionTime});

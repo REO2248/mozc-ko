@@ -714,8 +714,7 @@ void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
   }
   expected += text;
   std::wstring actual;
-  if (!AllowsHanjaAt(range.get(), cookie) ||
-      !ReadHanjaRange(range.get(), cookie, &actual) || actual != expected ||
+  if (!ReadHanjaRange(range.get(), cookie, &actual) || actual != expected ||
       FAILED(
           range->SetGravity(cookie, TF_GRAVITY_FORWARD, TF_GRAVITY_BACKWARD))) {
     return;
@@ -1908,7 +1907,8 @@ void TipEditSessionImpl::RefreshKoreanSuggestions(TipTextService* service,
     state->CancelSuggestions();
     return;
   }
-  state->session.RefreshSuggestions(pending->query, pending->preedit);
+  state->session.RefreshSuggestions(pending->query, pending->preedit,
+                                    pending->word);
   state->suggestion_focus_revision = pending->focus_revision;
   PublishCompositionSuggestion(*state, cookie);
 #endif
@@ -2967,7 +2967,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (output.suggestion_query && same_suggestion_context() &&
         AllowsSuggestionPolicy(service, context)) {
       state->pending_suggestion = KoreanContextState::PendingSuggestion{
-          *output.suggestion_query, output.preedit, work.input_revision,
+          *output.suggestion_query, output.preedit,
+          output.suggestion_word.value_or(std::string()), work.input_revision,
           work.focus_revision};
     } else if (!same_suggestion_context()) {
       state->CancelSuggestions();

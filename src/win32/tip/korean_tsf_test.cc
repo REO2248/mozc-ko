@@ -3007,6 +3007,19 @@ TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
   EXPECT_EQ(store_->text, L"학교");
 }
 
+TEST_F(KoreanTsfTest, MultiSyllableCompletionWorksWithoutInputScopeAttributes) {
+  store_->expose_scope = false;
+  store_->expose_attr_transitions = false;
+  EnableFixtureSuggestions();
+  Type("dl");
+  Key('T', 0, true, /*shift=*/true);
+  Type("tmqsl");
+  ASSERT_EQ(store_->text, L"있습니");
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
 TEST_F(KoreanTsfTest, PrivateScopeChangeRevokesRenderedSuggestion) {
   EnableFixtureSuggestions({.learning = true});
   Type("gkr");
