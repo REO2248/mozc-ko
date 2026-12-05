@@ -433,4 +433,7 @@ message KoreanConfig {
     RESPACE_DISABLED = 3;
   }
   optional RespaceKey respace_key = 20 [default = RESPACE_CTRL_SHIFT_SPACE];
+  optional bool hangul_key_toggles = 21 [default = true];
+  optional bool shift_space_toggles = 22 [default = false];
+  optional bool right_ctrl_toggles = 23 [default = false];
 }

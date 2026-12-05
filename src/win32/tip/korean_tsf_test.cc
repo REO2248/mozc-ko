@@ -1483,6 +1483,15 @@ class KoreanTsfTest : public testing::TestWithTempUserProfile {
       service_.Pump();
     }
   }
+  template <typename Edit>
+  void EditKoreanSettings(Edit edit) {
+    auto settings = config::ConfigHandler::GetCopiedConfig();
+    edit(settings.mutable_korean_config());
+    config::ConfigHandler::SetConfig(settings);
+    config::ConfigHandler::Reload();
+    ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(
+        config::ConfigHandler::GetSharedConfig()->korean_config()));
+  }
   void KeyUp(UINT vk, bool pump = true) {
     const UINT scan = ::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xff;
     const LPARAM flags =
@@ -3247,6 +3256,87 @@ TEST_F(KoreanTsfTest, RightAltKeyUpRespectsDisabledSetting) {
   KeyUp(VK_RMENU);
   Type("g");
   EXPECT_FALSE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, HangulKeyRespectsDisabledSetting) {
+  EditKoreanSettings(
+      [](config::KoreanConfig* settings) {
+        settings->set_hangul_key_toggles(false);
+      });
+
+  Type("g");
+  ASSERT_TRUE(State().composition);
+  Key(VK_HANGUL);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, ShiftSpaceTogglesWhenEnabled) {
+  EditKoreanSettings(
+      [](config::KoreanConfig* settings) {
+        settings->set_shift_space_toggles(true);
+      });
+
+  Type("g");
+  Key(VK_SPACE, 0, true, true);
+  Type("abc");
+  Key(VK_SPACE, 0, true, true);
+  Type("g");
+  EXPECT_TRUE(store_->text.ends_with(L"ㅎabcㅎ"));
+}
+
+TEST_F(KoreanTsfTest, ShiftSpaceDoesNotToggleWhenDisabled) {
+  EditKoreanSettings(
+      [](config::KoreanConfig* settings) {
+        settings->set_shift_space_toggles(false);
+      });
+
+  Type("g");
+  Key(VK_SPACE, 0, true, true);
+  Type("g");
+  EXPECT_TRUE(State().composition);
+}
+
+TEST_F(KoreanTsfTest, RightCtrlTapTogglesWhenEnabled) {
+  EditKoreanSettings(
+      [](config::KoreanConfig* settings) {
+        settings->set_right_ctrl_toggles(true);
+      });
+
+  Type("g");
+  KeyUp(VK_RCONTROL);
+  Type("abc");
+  KeyUp(VK_RCONTROL);
+  Type("g");
+  EXPECT_TRUE(store_->text.ends_with(L"ㅎabcㅎ"));
+}
+
+TEST_F(KoreanTsfTest, RightCtrlTapDoesNotToggleWhenUsedAsModifier) {
+  EditKoreanSettings(
+      [](config::KoreanConfig* settings) {
+        settings->set_right_ctrl_toggles(true);
+      });
+
+  Key(VK_RCONTROL);
+  BYTE saved_keyboard[256]{};
+  ASSERT_TRUE(::GetKeyboardState(saved_keyboard));
+  {
+    const auto restore =
+        wil::scope_exit([&] { ::SetKeyboardState(saved_keyboard); });
+    BYTE keyboard[256]{};
+    keyboard[VK_CONTROL] = keyboard[VK_RCONTROL] = 0x80;
+    ASSERT_TRUE(::SetKeyboardState(keyboard));
+    const UINT scan = ::MapVirtualKeyW('A', MAPVK_VK_TO_VSC) & 0xff;
+    BOOL eaten = FALSE;
+    EXPECT_EQ(TipKeyeventHandler::OnTestKeyDown(
+                  &service_, context_.get(), 'A', 1 | (scan << 16), &eaten),
+              S_OK);
+  }
+  EXPECT_TRUE(State().right_ctrl_used);
+  KeyUp(VK_RCONTROL);
+  EXPECT_FALSE(State().right_ctrl_used);
+  Type("g");
+  EXPECT_TRUE(State().composition);
 }
 
 TEST_F(KoreanTsfTest, RegistryInputSettingsChangeInTheSameContext) {

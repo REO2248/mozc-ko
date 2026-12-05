@@ -155,10 +155,16 @@ struct HistoryPolicyMarshaller : fcitx::DefaultMarshaller<HistoryPolicy> {
   X(Learning, "Learn from Korean input for suggestions", learning) \
   X(HanjaLearning, "Remember Hanja selections", hanja_learning)
 
-#define MOZC_FCITX_key_switches(X)                                  \
-  X(RightAltToggles, "Also use Right Alt to switch Korean/English", \
-    right_alt_toggles)                                              \
-  X(RightCtrlConverts, "Also use Right Ctrl for Hanja conversion",  \
+#define MOZC_FCITX_key_switches(X)                                      \
+  X(HangulKeyToggles, "Use the 한/영 key to switch Korean/English",     \
+    hangul_key_toggles)                                                 \
+  X(RightAltToggles, "Also use Right Alt to switch Korean/English",     \
+    right_alt_toggles)                                                  \
+  X(ShiftSpaceToggles, "Use Shift+Space to switch Korean/English",      \
+    shift_space_toggles)                                                \
+  X(RightCtrlToggles, "Use Right Ctrl to switch Korean/English",        \
+    right_ctrl_toggles)                                                 \
+  X(RightCtrlConverts, "Also use Right Ctrl for Hanja conversion",      \
     right_ctrl_converts)
 
 #define MOZC_FCITX_bool_option(key, label, field) \

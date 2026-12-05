@@ -73,6 +73,8 @@ bool TranslateKey(const fcitx::KeyEvent& event, Key& key) {
   } else if (raw.isModifier() || sym == FcitxKey_Num_Lock ||
              sym == FcitxKey_Scroll_Lock || sym == FcitxKey_Caps_Lock) {
     return false;
+  } else if (sym == FcitxKey_space && shift && !ctrl && !alt && !super) {
+    key.set_kind(Key::SHIFT_SPACE);
   } else if (ctrl || alt || super || states.test(State::Mod5)) {
     if (sym == FcitxKey_F12 && ctrl && shift && !alt && !super) {
       key.set_kind(Key::REPAIR);

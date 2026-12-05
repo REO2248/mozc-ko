@@ -22,6 +22,28 @@ TEST(FcitxKeyTest, MapsJisNumpadCommaAndInternationalKeys) {
   EXPECT_TRUE(PhysicalCode(0).empty());
 }
 
+TEST(FcitxKeyTest, RecognizesConfigurableToggleKeys) {
+  Key hangul;
+  fcitx::KeyEvent hangul_event(
+      nullptr, fcitx::Key(FcitxKey_Hangul, fcitx::KeyStates(), KEY_HANGEUL + 8));
+  ASSERT_TRUE(TranslateKey(hangul_event, hangul));
+  EXPECT_EQ(hangul.kind(), Key::TOGGLE);
+
+  Key shift_space;
+  fcitx::KeyEvent shift_space_event(
+      nullptr,
+      fcitx::Key(FcitxKey_space, fcitx::KeyState::Shift, KEY_SPACE + 8));
+  ASSERT_TRUE(TranslateKey(shift_space_event, shift_space));
+  EXPECT_EQ(shift_space.kind(), Key::SHIFT_SPACE);
+
+  Key right_ctrl;
+  fcitx::KeyEvent right_ctrl_event(
+      nullptr, fcitx::Key(FcitxKey_Control_R, fcitx::KeyStates(),
+                          KEY_RIGHTCTRL + 8));
+  ASSERT_TRUE(TranslateKey(right_ctrl_event, right_ctrl));
+  EXPECT_EQ(right_ctrl.kind(), Key::RIGHT_CTRL);
+}
+
 TEST(FcitxKeyTest, KeepsKeypadNavigationOutOfHangulLayout) {
   Key navigation;
   fcitx::KeyEvent keypad_off(

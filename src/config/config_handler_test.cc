@@ -147,6 +147,9 @@ TEST(KoreanConfigTest, RegistryLayoutOverridesTheStoredLayout) {
     if (key == L"KoreanNextWord") return 0;
     if (key == L"KoreanTypo") return 1;
     if (key == L"RightCtrlConverts") return 0;
+    if (key == L"HangulKeyToggles") return 0;
+    if (key == L"ShiftSpaceToggles") return 1;
+    if (key == L"RightCtrlToggles") return 1;
     return std::nullopt;
   };
   KoreanConfig settings;
@@ -155,7 +158,10 @@ TEST(KoreanConfigTest, RegistryLayoutOverridesTheStoredLayout) {
   const auto merged = WithKoreanRegistrySettings(settings, read);
   EXPECT_EQ(merged.layout(), KoreanConfig::SEBEOLSIK_390);
   EXPECT_FALSE(merged.right_ctrl_converts());
+  EXPECT_FALSE(merged.hangul_key_toggles());
   EXPECT_TRUE(merged.right_alt_toggles());
+  EXPECT_TRUE(merged.shift_space_toggles());
+  EXPECT_TRUE(merged.right_ctrl_toggles());
   EXPECT_FALSE(merged.next_word());
   EXPECT_FALSE(merged.typo());
   EXPECT_TRUE(merged.completion());
@@ -185,6 +191,21 @@ TEST(KoreanConfigTest, ApplyingOnlySystemSettingsLeavesRegistryFieldsUnset) {
   const auto effective = WithKoreanRegistrySettings(stored, updated_registry);
   EXPECT_EQ(effective.layout(), KoreanConfig::SEBEOLSIK_OLD);
   EXPECT_TRUE(effective.completion());
+}
+
+TEST(KoreanConfigTest, ToggleKeyEditsAreStored) {
+  KoreanConfig initial;
+  KoreanConfig edited;
+  edited.set_hangul_key_toggles(false);
+  edited.set_right_alt_toggles(false);
+  edited.set_shift_space_toggles(true);
+  edited.set_right_ctrl_toggles(true);
+  KoreanConfig stored;
+  ApplyKoreanSettingsEdits(initial, edited, &stored);
+  EXPECT_FALSE(stored.hangul_key_toggles());
+  EXPECT_FALSE(stored.right_alt_toggles());
+  EXPECT_TRUE(stored.shift_space_toggles());
+  EXPECT_TRUE(stored.right_ctrl_toggles());
 }
 
 TEST(KoreanConfigTest, CustomLayoutChoicePreservesBuiltinFallback) {

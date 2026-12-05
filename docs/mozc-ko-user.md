@@ -62,7 +62,7 @@ Fcitx5에서는 프로필의 `korean-fcitx5.textproto`를 편집한 뒤 다른 �
 | 키 | 동작 |
 | --- | --- |
 | `Win+Space` | Windows 입력 방식 목록에서 mozc-ko 선택. |
-| `한/영` 또는 오른쪽 Alt | 한글/영문 전환. 오른쪽 Alt 대체 키는 설정에서 끌 수 있음. |
+| `한/영` 또는 오른쪽 Alt | 한글/영문 전환. 설정에서 `한/영`, 오른쪽 Alt, Shift+Space, 오른쪽 Ctrl 중 여러 키를 고를 수 있음. 기본은 `한/영`과 오른쪽 Alt. |
 | `한자` 또는 오른쪽 Ctrl | 한자 변환 또는 자음 한 글자의 기호 변환. 오른쪽 Ctrl 대체 키는 설정에서 끌 수 있음. |
 | `Backspace` | 진행 중인 조합을 되돌림. 조합이 끝난 뒤에는 앱이 처리. |
 | `Space` | 일반 조합을 확정하고 반각 공백 입력. 한자 후보에서는 다음 페이지. |
@@ -89,7 +89,7 @@ Fcitx5에서는 프로필의 `korean-fcitx5.textproto`를 편집한 뒤 다른 �
 
 | 설정 항목 | 기본값 | 동작 |
 | --- | --- | --- |
-| `right_alt_toggles`, `right_ctrl_converts` | 켬 | 오른쪽 Alt 및 Ctrl을 한/영 및 한자 대체 키로 사용. AltGr가 필요하면 오른쪽 Alt 대체 키를 끔. |
+| `hangul_key_toggles`, `right_alt_toggles`, `shift_space_toggles`, `right_ctrl_toggles`, `right_ctrl_converts` | `한/영`, 오른쪽 Alt, 한자는 켬. Shift+Space와 오른쪽 Ctrl 전환은 끔 | 한/영 전환 키와 오른쪽 Ctrl 한자 대체 키 선택. 오른쪽 Ctrl 전환을 켜면 한자 대체 키보다 우선함. AltGr가 필요하면 오른쪽 Alt 전환을 끔. |
 | `completion` | 켬 | 입력 중인 말의 완성 후보. |
 | `next_word` | 켬 | 공백 뒤에 올 다음 어절 후보. |
 | `typo` | 끔 | 알 수 없는 입력에 대해 인접 키, 누락·추가, 순서 변경 등을 고려한 교정 후보. 후보를 고르면 적용. |

@@ -74,7 +74,8 @@ using ::mozc::commands::SessionCommand;
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
 KoreanSession::Key GetKoreanKey(
     WPARAM wparam, LPARAM lparam, const KeyboardStatus& keyboard,
-    bool right_ctrl_converts, bool down,
+    bool right_ctrl_converts, bool hangul_key_toggles,
+    bool shift_space_toggles, bool right_ctrl_toggles, bool down,
     config::KoreanConfig::NoSpaceKeys no_space_keys,
     config::KoreanConfig::NoSpaceToggle no_space_toggle,
     config::KoreanConfig::RespaceKey respace_key) {
@@ -92,10 +93,12 @@ KoreanSession::Key GetKoreanKey(
   const bool control = keyboard.IsPressed(VK_CONTROL);
   const bool shift = keyboard.IsPressed(VK_SHIFT);
   if (vk == VK_HANGUL) {
-    return {.kind = Kind::kToggle, .repeat = repeat};
+    return {.kind = hangul_key_toggles ? Kind::kToggle : Kind::kModifier,
+            .repeat = repeat};
   }
   const bool right_ctrl = vk == VK_RCONTROL || (vk == VK_CONTROL && extended);
-  if (vk == VK_HANJA || (right_ctrl_converts && right_ctrl &&
+  if (vk == VK_HANJA || (right_ctrl_converts && !right_ctrl_toggles &&
+                         right_ctrl &&
                          !keyboard.IsPressed(VK_LCONTROL) &&
                          !keyboard.IsPressed(VK_MENU) &&
                          !keyboard.IsPressed(VK_SHIFT) &&
@@ -123,6 +126,10 @@ KoreanSession::Key GetKoreanKey(
   const bool alt = keyboard.IsPressed(VK_MENU);
   const bool win =
       keyboard.IsPressed(VK_LWIN) || keyboard.IsPressed(VK_RWIN);
+  if (shift_space_toggles && vk == VK_SPACE && shift && !control && !alt &&
+      !win) {
+    return {.kind = Kind::kToggle, .repeat = repeat};
+  }
   const bool alt_or_win = alt || win;
   if (control && shift && alt && !win &&
       !keyboard.IsPressed(VK_RMENU)) {
@@ -302,10 +309,30 @@ HRESULT HandleKoreanKey(TipTextService* text_service, ITfContext* context,
       right_alt_tap = KoreanSession::Key{.kind = Kind::kToggle};
     }
   }
-  const auto key = right_alt_tap.value_or(GetKoreanKey(
+  const bool right_ctrl = vk == VK_RCONTROL || (vk == VK_CONTROL && extended);
+  if (is_key_down && !right_ctrl && keyboard_status.IsPressed(VK_RCONTROL)) {
+    korean->right_ctrl_used = true;
+  }
+  std::optional<KoreanSession::Key> right_ctrl_tap;
+  if (!is_key_down && right_ctrl) {
+    const bool used = std::exchange(korean->right_ctrl_used, false);
+    const bool other_modifier =
+        keyboard_status.IsPressed(VK_LCONTROL) ||
+        keyboard_status.IsPressed(VK_MENU) ||
+        keyboard_status.IsPressed(VK_SHIFT) ||
+        keyboard_status.IsPressed(VK_LWIN) ||
+        keyboard_status.IsPressed(VK_RWIN);
+    if (state->right_ctrl_toggles() && !used && !other_modifier) {
+      right_ctrl_tap = KoreanSession::Key{.kind = Kind::kToggle};
+    }
+  }
+  const auto modifier_tap =
+      right_alt_tap ? right_alt_tap : right_ctrl_tap;
+  const auto key = modifier_tap.value_or(GetKoreanKey(
       wparam, lparam, keyboard_status, state->right_ctrl_converts(),
-      is_key_down, state->no_space_keys(), state->no_space_toggle(),
-      state->respace_key()));
+      state->hangul_key_toggles(), state->shift_space_toggles(),
+      state->right_ctrl_toggles(), is_key_down, state->no_space_keys(),
+      state->no_space_toggle(), state->respace_key()));
   using Edit = KoreanSession::Key::SpacingEdit;
   const bool committed_spacing =
       key.kind == Kind::kRespace ||
