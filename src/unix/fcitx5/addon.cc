@@ -442,8 +442,11 @@ class Addon final : public fcitx::InputMethodEngineV2 {
                 fcitx::KeyEvent& event) override {
     Key key;
     if (!endpoint_ || !TranslateKey(event, key) ||
+        (key.kind() == Key::TOGGLE && !*settings_.hangul_key_toggles) ||
+        (key.kind() == Key::SHIFT_SPACE && !*settings_.shift_space_toggles) ||
         (key.kind() == Key::RIGHT_ALT && !*settings_.right_alt_toggles) ||
-        (key.kind() == Key::RIGHT_CTRL && !*settings_.right_ctrl_converts)) {
+        (key.kind() == Key::RIGHT_CTRL && !*settings_.right_ctrl_toggles &&
+         !*settings_.right_ctrl_converts)) {
       return;
     }
     const auto sym = event.rawKey().sym();

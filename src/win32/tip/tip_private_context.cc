@@ -196,6 +196,9 @@ class TipPrivateContext::InternalState {
   bool korean_input_settings_pending_ = false;
   bool korean_suggestion_settings_pending_ = false;
   bool right_alt_toggles_ = true;
+  bool hangul_key_toggles_ = true;
+  bool shift_space_toggles_ = false;
+  bool right_ctrl_toggles_ = false;
   std::optional<bool> korean_no_space_pending_;
   config::KoreanConfig::NoSpaceKeys no_space_keys_ =
       config::KoreanConfig::NO_SPACE_NAVIGATION_KEYS;
@@ -261,6 +264,9 @@ bool TipPrivateContext::RefreshKoreanConfig(
   }
   state_->korean_input_settings_pending_ |=
       !old || old->right_alt_toggles() != settings.right_alt_toggles() ||
+      old->hangul_key_toggles() != settings.hangul_key_toggles() ||
+      old->shift_space_toggles() != settings.shift_space_toggles() ||
+      old->right_ctrl_toggles() != settings.right_ctrl_toggles() ||
       old->right_ctrl_converts() != settings.right_ctrl_converts() ||
       old->no_space_keys() != settings.no_space_keys() ||
       old->no_space_toggle() != settings.no_space_toggle() ||
@@ -310,6 +316,9 @@ void TipPrivateContext::ApplyKoreanInputSettings() {
   const auto& settings = *state_->korean_settings_;
   if (state_->korean_input_settings_pending_) {
     state_->right_alt_toggles_ = settings.right_alt_toggles();
+    state_->hangul_key_toggles_ = settings.hangul_key_toggles();
+    state_->shift_space_toggles_ = settings.shift_space_toggles();
+    state_->right_ctrl_toggles_ = settings.right_ctrl_toggles();
     state_->right_ctrl_converts_ = settings.right_ctrl_converts();
   }
   if (context.session.IsComposing() ||
@@ -370,6 +379,18 @@ std::shared_ptr<KoreanContextState> TipPrivateContext::korean_state() const {
 
 bool TipPrivateContext::right_alt_toggles() const {
   return state_->right_alt_toggles_;
+}
+
+bool TipPrivateContext::hangul_key_toggles() const {
+  return state_->hangul_key_toggles_;
+}
+
+bool TipPrivateContext::shift_space_toggles() const {
+  return state_->shift_space_toggles_;
+}
+
+bool TipPrivateContext::right_ctrl_toggles() const {
+  return state_->right_ctrl_toggles_;
 }
 
 config::KoreanConfig::NoSpaceKeys TipPrivateContext::no_space_keys() const {
