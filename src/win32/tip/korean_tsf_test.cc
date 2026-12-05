@@ -464,6 +464,7 @@ class TextStore final
   STDMETHODIMP GetText(LONG start, LONG end, WCHAR* buffer, ULONG capacity,
                        ULONG* chars, TS_RUNINFO* runs, ULONG run_capacity,
                        ULONG* n_runs, LONG* next) override {
+    if (fail_get_text) return E_FAIL;
     if (end == -1) end = End();
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     const ULONG count =
@@ -712,6 +713,7 @@ class TextStore final
   bool transitory = false;
   bool no_hidden_text = true;
   bool fail_selection = false;
+  bool fail_get_text = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
   bool expose_scope = true;
@@ -2140,6 +2142,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
   // The stable syllable is committed; the rest of the word is in the session.
   ASSERT_EQ(store_->text, L"안녕 학");
   ASSERT_TRUE(State().session.IsComposing());
+  store_->fail_get_text = true;
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   EXPECT_EQ(State().session.candidate_reading(), "학교");
@@ -2150,6 +2153,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaEnterSelectsCandidateWithoutReplay) {
   service_.replay_accepts = true;
   TypePhysical("gkrry");
   ASSERT_TRUE(State().session.IsComposing());
+  store_->fail_get_text = true;
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   const int replays = service_.replays;
