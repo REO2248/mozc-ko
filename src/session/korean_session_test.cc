@@ -503,6 +503,79 @@ TEST(KoreanNoSpaceTest, ProposalAndCommitKeys) {
   EXPECT_FALSE(session.NoSpaceMode());
 }
 
+
+TEST(KoreanNoSpaceTest, BackspaceUndoesOnlyNewAutomaticSpaceOnce) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetNoSpaceMode(true);
+  constexpr std::string_view keys = "dhsmfskfTlrkwhgdkdy";
+  KoreanSession::Output output;
+  bool automatic_space = false;
+  for (char letter : keys) {
+    const bool shift = letter >= 'A' && letter <= 'Z';
+    output = session.SendKey(
+        Physical(kLetterScans[letter - (shift ? 'A' : 'a')], shift), true);
+    automatic_space = output.preedit.find(' ') != std::string::npos;
+    if (automatic_space) break;
+  }
+  ASSERT_TRUE(automatic_space);
+  const auto spaces = [](std::string_view text) {
+    return std::count(text.begin(), text.end(), ' ');
+  };
+  const std::string raw = session.RawNoSpacePreedit();
+  const size_t before_spaces = spaces(output.preedit);
+
+  const auto undo = session.SendKey({Kind::kBackspace}, true);
+  EXPECT_TRUE(undo.consumed);
+  EXPECT_TRUE(undo.commit.empty());
+  EXPECT_EQ(session.RawNoSpacePreedit(), raw);
+  EXPECT_EQ(spaces(undo.preedit), before_spaces - 1);
+
+  session.SendKey({Kind::kBackspace}, true);
+  EXPECT_NE(session.RawNoSpacePreedit(), raw);
+}
+
+TEST(KoreanNoSpaceTest, RepeatedBoundaryUndoIsLearnedAsAJoin) {
+  KoreanSuggestionModel::ClearHistory();
+  constexpr std::string_view keys = "dhsmfskfTlrkwhgdkdy";
+  const auto type_until_space = [&keys](KoreanSession& session) {
+    KoreanSession::Output output;
+    for (char letter : keys) {
+      const bool shift = letter >= 'A' && letter <= 'Z';
+      output = session.SendKey(
+          Physical(kLetterScans[letter - (shift ? 'A' : 'a')], shift), true);
+      if (output.preedit.find(' ') != std::string::npos) break;
+    }
+    return output;
+  };
+  const auto spaces = [](std::string_view text) {
+    return std::count(text.begin(), text.end(), ' ');
+  };
+
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetNoSpaceMode(true);
+  session.EnableSuggestions(
+      {.spacing = true, .learning = true});
+  const auto first = type_until_space(session);
+  ASSERT_NE(first.preedit.find(' '), std::string::npos);
+  const size_t learned_spaces = spaces(first.preedit);
+  const auto first_undo = session.SendKey({Kind::kBackspace}, true);
+  ASSERT_EQ(spaces(first_undo.preedit), learned_spaces - 1);
+
+  session.Reset();
+  session.SetNoSpaceMode(true);
+  const auto second = type_until_space(session);
+  ASSERT_EQ(spaces(second.preedit), learned_spaces);
+  const auto second_undo = session.SendKey({Kind::kBackspace}, true);
+  ASSERT_EQ(spaces(second_undo.preedit), learned_spaces - 1);
+
+  session.Reset();
+  session.SetNoSpaceMode(true);
+  const auto learned = type_until_space(session);
+  ASSERT_LT(6, learned.preedit.size());
+  EXPECT_NE(learned.preedit[6], ' ');
+  KoreanSuggestionModel::ClearHistory();
+}
+
 TEST(KoreanNoSpaceTest, FocusCaretSplitJoinResizeAndPinnedAppend) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.SetNoSpaceMode(true);
@@ -844,8 +917,10 @@ TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
       const bool check_long_backspace =
           layout == KoreanLayout::kDubeolsik && i == 400;
       std::string expected_raw;
+      std::string before_long_backspace;
       if (check_long_backspace) {
-        expected_raw = session.RawNoSpacePreedit();
+        before_long_backspace = session.RawNoSpacePreedit();
+        expected_raw = before_long_backspace;
         constexpr std::string_view kLastSyllable = "가";
         ASSERT_TRUE(expected_raw.ends_with(kLastSyllable));
         expected_raw.resize(expected_raw.size() - kLastSyllable.size());
@@ -863,6 +938,13 @@ TEST_F(KoreanHanjaTest, SeededLongKeySequences) {
         if (active && was_composing) ASSERT_TRUE(output.consumed);
       }
       if (check_long_backspace) {
+        if (session.RawNoSpacePreedit() == before_long_backspace) {
+          // The first Backspace undid a newly shown automatic space. The next
+          // one must resume ordinary syllable deletion.
+          const auto second = session.SendKey(key, active, &key_request);
+          ASSERT_TRUE(second.commit.empty());
+          ASSERT_TRUE(second.consumed);
+        }
         ASSERT_EQ(session.RawNoSpacePreedit(), expected_raw);
       }
       if (key.candidate_action == CandidateAction::kCancel && had_hanja) {

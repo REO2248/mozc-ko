@@ -74,6 +74,10 @@ class KoreanSuggestionModel {
       std::span<const hangul::KeyStroke> strokes = {},
       const KoreanCompositionState* composition = nullptr) const;
   void Learn(const Learning& learning) const;
+  // Hashed no-space boundary preferences share the prediction history's
+  // learning switch, decay and clear operation. They never contain text.
+  void LearnBoundary(uint64_t key, bool space) const;
+  std::optional<bool> BoundaryPreference(uint64_t key) const;
   static bool ClearHistory();
   static uint64_t HistoryGeneration();
 

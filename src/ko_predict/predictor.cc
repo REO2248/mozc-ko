@@ -721,11 +721,25 @@ void AddCandidate(std::string_view candidate, size_t limit,
 
 }  // namespace
 
+struct BoundaryEntry {
+  bool space;
+  uint16_t count;
+  int64_t last_used;
+  std::list<uint64_t>::iterator position;
+
+  uint16_t Score(int64_t now) const {
+    const int64_t periods = (std::max(now, last_used) - last_used) / kHalfLife;
+    return periods >= 16 ? 0 : count >> periods;
+  }
+};
+
 struct Predictor::Impl {
   std::string owned_bytes;
   Model model;
   std::unique_ptr<History> history = std::make_unique<History>();
   std::map<uint32_t, HistoryEntry> endings;
+  std::map<uint64_t, BoundaryEntry> boundaries;
+  std::list<uint64_t> boundary_recency;
 };
 
 namespace {
@@ -875,6 +889,47 @@ void Predictor::LearnPair(std::string_view previous, std::string_view word,
   }
 }
 
+void Predictor::LearnBoundary(uint64_t key, bool space, FieldMode mode,
+                              int64_t now) {
+  if (mode != FieldMode::kPersonalized || now < 0) return;
+  auto& boundaries = impl_->boundaries;
+  auto it = boundaries.find(key);
+  if (it == boundaries.end()) {
+    if (boundaries.size() >= kMaxHistoryEntries) {
+      boundaries.erase(impl_->boundary_recency.front());
+      impl_->boundary_recency.pop_front();
+    }
+    impl_->boundary_recency.push_back(key);
+    boundaries.emplace(
+        key, BoundaryEntry{space, 1, now,
+                           std::prev(impl_->boundary_recency.end())});
+    return;
+  }
+  now = std::max(now, it->second.last_used);
+  const uint16_t score = it->second.Score(now);
+  if (it->second.space == space && score != 0) {
+    it->second.count = std::min<int>(score + 1,
+                                     std::numeric_limits<uint16_t>::max());
+  } else {
+    it->second.space = space;
+    it->second.count = 1;
+  }
+  it->second.last_used = now;
+  impl_->boundary_recency.erase(it->second.position);
+  impl_->boundary_recency.push_back(key);
+  it->second.position = std::prev(impl_->boundary_recency.end());
+}
+
+std::optional<bool> Predictor::BoundaryPreference(uint64_t key, FieldMode mode,
+                                                  int64_t now) const {
+  if (mode != FieldMode::kPersonalized || now < 0) return std::nullopt;
+  const auto it = impl_->boundaries.find(key);
+  if (it == impl_->boundaries.end() || it->second.Score(now) < 2) {
+    return std::nullopt;
+  }
+  return it->second.space;
+}
+
 void Predictor::Forget(std::string_view word) {
   if (const auto key = SurfaceKey(word)) {
     impl_->history->Forget(word, *key);
@@ -884,6 +939,8 @@ void Predictor::Forget(std::string_view word) {
 void Predictor::ClearHistory() {
   impl_->history = std::make_unique<History>();
   impl_->endings.clear();
+  impl_->boundaries.clear();
+  impl_->boundary_recency.clear();
 }
 
 bool Predictor::LoadHistory(std::istream& input, int64_t now) {

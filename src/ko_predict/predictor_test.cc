@@ -316,6 +316,51 @@ TEST_F(PredictorTest, RejectsTruncationAtHistoryRecordBoundaries) {
   EXPECT_EQ(predictor->Complete("학원", kPersonalized, kNow), original);
 }
 
+
+TEST_F(PredictorTest, BoundaryPreferenceNeedsTwoMatchingCorrections) {
+  constexpr uint64_t key = 0x123456789abcdef0ULL;
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow),
+            std::nullopt);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow + 1);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow + 1), true);
+
+  predictor->LearnBoundary(key, false, kPersonalized, kNow + 2);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow + 2),
+            std::nullopt);
+  predictor->LearnBoundary(key, false, kPersonalized, kNow + 3);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow + 3), false);
+}
+
+TEST_F(PredictorTest, BoundaryPreferenceDecaysAndClearsWithHistory) {
+  constexpr uint64_t key = 42;
+  constexpr int64_t half_life = 7 * 24 * 60 * 60;
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow), true);
+  EXPECT_EQ(
+      predictor->BoundaryPreference(key, kPersonalized, kNow + half_life + 1),
+      std::nullopt);
+
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->ClearHistory();
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow),
+            std::nullopt);
+}
+
+TEST_F(PredictorTest, BoundaryPreferenceStaysLocalToPersonalizedMode) {
+  constexpr uint64_t key = 7;
+  predictor->LearnBoundary(key, true, kStandard, kNow);
+  predictor->LearnBoundary(key, true, kSensitive, kNow);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kStandard, kNow), std::nullopt);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kStandard, kNow), std::nullopt);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kSensitive, kNow), std::nullopt);
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow), true);
+}
+
 TEST(PredictorModelTest, RejectsMalformedModels) {
   auto bad = fixture;
   // First child edge offset of the root must be zero.
