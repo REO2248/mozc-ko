@@ -56,6 +56,7 @@ py_test(
     srcs = [
         "evaluate.py",
         "evaluate_test.py",
+        "spacing_eval_model.py",
         "train.py",
     ],
     imports = ["."],

@@ -30,6 +30,29 @@ int Batch() {
   return 0;
 }
 
+
+// Used by evaluate.py to inspect every preview decision without applying the
+// calibrated hold-back policy in Python. Fields are
+// byte_offset:space:decided:absolute_margin:calibrated_error.
+int AnalyzeBatch() {
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    const auto decisions = AnalyzePreview(
+        line, {.max_syllables = kMaxCompositionSyllables});
+    if (!decisions) {
+      std::cerr << "Invalid spacing analysis input\n";
+      return 1;
+    }
+    for (const auto& decision : *decisions) {
+      std::cout << decision.byte_offset << ':' << decision.space << ':'
+                << decision.decided << ':' << decision.confidence << ':'
+                << decision.calibrated_error << ' ';
+    }
+    std::cout << '\n';
+  }
+  return 0;
+}
+
 int Benchmark(SpacingMode mode) {
   constexpr std::array phrases{
       "문을닫기전에고양이가방안으로들어왔는지확인했어요",
@@ -86,6 +109,9 @@ int Benchmark(SpacingMode mode) {
 int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--batch") {
     return mozc::ko_spacing::Batch();
+  }
+  if (argc == 2 && std::string_view(argv[1]) == "--analyze-batch") {
+    return mozc::ko_spacing::AnalyzeBatch();
   }
   if (argc == 2 && std::string_view(argv[1]) == "--preview") {
     return mozc::ko_spacing::Benchmark(mozc::ko_spacing::SpacingMode::kPreview);

@@ -278,27 +278,39 @@ TEST(SpacingTest, PinsAUserJoinAndChangesViterbiPath) {
   EXPECT_FALSE(SuggestBoundaries(text, {.fixed_joins = after_space}));
 }
 
-TEST(SpacingTest, KeepsVisiblePreviewStableAsSyllablesAreAppended) {
+TEST(SpacingTest, PreviewUsesCalibratedConfidenceBeforeMaximumRightContext) {
   constexpr SpacingOptions preview{.mode = SpacingMode::kPreview};
-  std::string text = "비용을줄이되정기점검횟";
-  auto previous = SuggestBoundaries(text, preview);
-  ASSERT_TRUE(previous);
-  ASSERT_FALSE(previous->empty());
-  for (const char* next : {"수", "를", "확", "인", "해", "요"}) {
-    const size_t visible_until = text.size() - 5 * 3;
-    text += next;
-    const auto current = SuggestBoundaries(text, preview);
-    ASSERT_TRUE(current);
-    auto visible_end = std::ranges::find_if(*current, [&](Boundary boundary) {
-      return boundary.byte_offset > visible_until;
-    });
-    EXPECT_TRUE(std::ranges::equal(
-        *previous, std::ranges::subrange(current->begin(), visible_end)));
-    previous = current;
+  const auto boundaries = SuggestBoundaries("비용을줄이", preview);
+  ASSERT_TRUE(boundaries);
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{9, 167}));
+
+  const auto analysis = AnalyzePreview("비용을줄이", preview);
+  ASSERT_TRUE(analysis);
+  ASSERT_EQ(analysis->size(), 4);
+  EXPECT_TRUE((*analysis)[2].decided);
+  EXPECT_TRUE((*analysis)[2].space);
+  EXPECT_EQ((*analysis)[2].calibrated_error, 1);
+}
+
+TEST(SpacingTest, PreviewWaitsForUncertainGapsUntilMaximumRightContext) {
+  constexpr SpacingOptions preview{.mode = SpacingMode::kPreview};
+  const std::string base = "첫";
+  const auto uncertain = AnalyzePreview(base, preview);
+  ASSERT_TRUE(uncertain);
+  EXPECT_TRUE(uncertain->empty());
+
+  for (const auto [text, right, decided] :
+       {std::tuple{"첫차", 0, false}, std::tuple{"첫차를", 1, false},
+        std::tuple{"첫차를놓", 2, false}, std::tuple{"첫차를놓쳐", 3, true}}) {
+    const auto analysis = AnalyzePreview(text, preview);
+    ASSERT_TRUE(analysis);
+    ASSERT_FALSE(analysis->empty());
+    EXPECT_EQ(analysis->front().byte_offset, 3);
+    EXPECT_EQ(analysis->front().decided, decided) << text;
+    if (right < static_cast<int>(kPreviewMaxRightSyllables)) {
+      EXPECT_GT(analysis->front().calibrated_error, kPreviewMaxErrorScaled);
+    }
   }
-  const auto short_preview = SuggestBoundaries("비용을줄이", preview);
-  ASSERT_TRUE(short_preview);
-  EXPECT_THAT(*short_preview, IsEmpty());
 }
 
 TEST(SpacingTest, RespaceRanksDifferentPathsAndCanRemoveAnOldSpace) {
