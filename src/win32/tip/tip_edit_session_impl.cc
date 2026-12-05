@@ -2455,7 +2455,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         state->InvalidateHanjaHistory(
             HanjaHistoryLevel(service) != config::Config::NO_HISTORY,
             service->GetKoreanHanjaHistory().get());
-    if (invalid_personalization || state->session.DiscardStaleHanja()) {
+    // A visible request that the renderer has not acknowledged yet still owns
+    // the list: the token is cleared whenever the window is revoked or closed.
+    const bool awaiting_presentation =
+        state->hanja_visibility_token != 0 && !state->close.pending;
+    if (invalid_personalization ||
+        state->session.DiscardStaleHanja(awaiting_presentation)) {
       // A Hanja press can reopen the list. Selection keys from a revoked
       // personalized list cannot apply that list to the document.
       state->CancelHanja();
