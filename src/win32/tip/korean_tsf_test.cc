@@ -259,6 +259,18 @@ TEST_F(KoreanHistoryProcessTest, ClearDropsLearnedData) {
     ASSERT_NE(watch, INVALID_HANDLE_VALUE);
     const auto close_watch =
         wil::scope_exit([&] { ::FindCloseChangeNotification(watch); });
+    // The parent only needs this process to be watching before it writes the
+    // clear request. Learn the test word after signalling; change notifications
+    // are already queued on |watch| while the model is prepared.
+    wchar_t early_ready_name[MAX_PATH];
+    const DWORD early_ready_length =
+        ::GetEnvironmentVariableW(kReadyEnv, early_ready_name, MAX_PATH);
+    ASSERT_GT(early_ready_length, 0);
+    ASSERT_LT(early_ready_length, MAX_PATH);
+    wil::unique_handle early_ready(
+        ::OpenEventW(EVENT_MODIFY_STATE, FALSE, early_ready_name));
+    ASSERT_TRUE(early_ready);
+    ASSERT_TRUE(::SetEvent(early_ready.get()));
     KoreanSession session(KoreanLayout::kDubeolsik);
     session.EnableSuggestions(
         {.typo = false, .learning = true, .now = FrozenSuggestionTime});
@@ -275,14 +287,6 @@ TEST_F(KoreanHistoryProcessTest, ClearDropsLearnedData) {
         .history_generation = KoreanSuggestionModel::HistoryGeneration()};
     model->Learn(learning);
     ASSERT_TRUE(has_learned_word());
-    wchar_t ready_name[MAX_PATH];
-    const DWORD length = ::GetEnvironmentVariableW(kReadyEnv, ready_name, MAX_PATH);
-    ASSERT_GT(length, 0);
-    ASSERT_LT(length, MAX_PATH);
-    wil::unique_handle ready(::OpenEventW(EVENT_MODIFY_STATE, FALSE, ready_name));
-    ASSERT_TRUE(ready);
-    ASSERT_TRUE(::SetEvent(ready.get()));
-
     // A notification for the temporary file can precede the atomic rename.
     const auto deadline = Clock::now() + std::chrono::seconds(30);
     do {
