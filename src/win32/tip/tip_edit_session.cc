@@ -1367,7 +1367,12 @@ bool TipEditSession::OnOpenCloseChangedAsync(TipTextService* text_service) {
   }
   if (auto state = GetKoreanState(text_service, context.get());
       state && !state->changing_mode &&
-      (!state->keys.empty() || (!open && state->composition))) {
+      (!state->keys.empty() || (!open && state->composition) ||
+       (!open && state->session.HeldWordMode() &&
+        state->session.IsComposing()))) {
+    // Closing the IME externally is a word boundary too. A commit-only store
+    // holds its word outside the document, so it is written here rather than
+    // being left to the next key.
     KoreanNativeKey key;
     key.action = KoreanNativeKey::Action::kModeChanged;
     key.open = open;

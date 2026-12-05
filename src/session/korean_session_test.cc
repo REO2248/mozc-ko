@@ -123,6 +123,29 @@ TEST(KoreanSessionTest, HeldWordBackspaceCrossesHeldSyllables) {
   EXPECT_EQ(enter.commit, "하");
 }
 
+TEST(KoreanSessionTest, HeldWordIsBoundedAndWrittenInOrder) {
+  KoreanSession held(KoreanLayout::kDubeolsik);
+  KoreanSession plain(KoreanLayout::kDubeolsik);
+  held.SetHeldWordMode(true);
+  std::string held_text;
+  std::string plain_text;
+  size_t flushes = 0;
+  for (int i = 0; i < 200; ++i) {
+    const auto output = held.SendKey(Physical(0x13), true);
+    ASSERT_TRUE(output.consumed);
+    ASSERT_LE(output.preedit.size(), 192u) << "the held word stays bounded";
+    if (!output.commit.empty()) {
+      ++flushes;
+      held_text += output.commit;
+    }
+    plain_text += plain.SendKey(Physical(0x13), true).commit;
+  }
+  EXPECT_GT(flushes, 0) << "a long run is flushed before its boundary";
+  held_text += held.SendKey({.kind = Kind::kSpace}, true).commit;
+  plain_text += plain.SendKey({.kind = Kind::kSpace}, true).commit;
+  EXPECT_EQ(held_text, plain_text);
+}
+
 TEST(KoreanSessionTest, DubeolsikFinalMigrationAndCommitBoundaries) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   const Step steps[] = {

@@ -264,6 +264,27 @@ void KoreanSession::ApplyHeldWord(const Key& key, Output* output) {
     return;
   }
   if (key.kind == Kind::kPhysical && output->consumed) {
+    // The held run is bounded like the prediction word. Output that would pass
+    // the bound is written now, so the document, Backspace replay and the
+    // final insertion stay bounded. The key's own syllable continues as a new
+    // run, and candidate eligibility for the written run ends.
+    constexpr size_t kMaxHeldBytes = 192;
+    constexpr size_t kMaxHeldStrokes = 32;
+    const size_t held_size = held_word_prefix_.size() + output->commit.size() +
+                             output->preedit.size();
+    const bool full = held_size >= kMaxHeldBytes ||
+                      held_word_strokes_.size() >= kMaxHeldStrokes;
+    if (full && !held_word_prefix_.empty()) {
+      output->commit.insert(0, held_word_prefix_);
+      held_word_strokes_.clear();
+      held_word_prefix_.clear();
+      ResetSuggestionContext();
+      output->preedit = engine_.Preedit();
+      output->suggestion_query.reset();
+      output->suggestion_word.reset();
+      output->suggestion_learning.reset();
+      return;
+    }
     held_word_strokes_.push_back(
         {std::string(key.PhysicalCode()),
          static_cast<uint8_t>(key.shift ? hangul::kShift : 0), key.repeat});

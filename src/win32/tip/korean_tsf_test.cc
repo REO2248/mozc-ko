@@ -1893,6 +1893,69 @@ TEST_F(KoreanTsfTest, LegacyTransitoryReplayedKeyFollowsCommittedSyllable) {
   EXPECT_EQ(service_.text_at_replay, L"ab학");
 }
 
+TEST_F(KoreanTsfTest, LegacyTransitoryHeldWordCommitPrecedesReplayedKey) {
+  // A punctuation key closes the held word. The word must land before the key
+  // the host receives, and the owned prefix must not survive as if it still
+  // ended at the caret: the host inserts the punctuation after the commit.
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"");
+  const int replays = service_.replays;
+  Key(VK_OEM_PERIOD);
+  EXPECT_EQ(store_->text, L"학교");
+  EXPECT_EQ(service_.replays, replays + 1);
+  EXPECT_EQ(service_.last_replay_key.wparam, VK_OEM_PERIOD);
+  EXPECT_EQ(service_.text_at_replay, L"학교")
+      << "the held word must be written before the replayed key";
+  EXPECT_TRUE(State().committed_prefix.empty())
+      << "a key that reaches the host ends the owned prefix";
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaAfterReplayedKeyActsOnHeldWord) {
+  // The punctuation from the previous key is no longer part of the owned
+  // prefix, so Hanja on the next held word must not shift back over it.
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"");
+  Key(VK_OEM_PERIOD);
+  ASSERT_TRUE(State().committed_prefix.empty());
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_EQ(State().session.Preedit(), "학교");
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+  Key('1');
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"학교學校");
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryExternalImeOffCommitsHeldWord) {
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_TRUE(TipStatus::SetIMEOpen(service_.manager.get(), service_.client_id,
+                                    false));
+  TipEditSession::OnOpenCloseChangedAsync(&service_);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"학교")
+      << "closing the IME externally is a word boundary";
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHeldWordShowsWithoutPrediction) {
+  MarkLegacyTransitory();
+  ASSERT_EQ(State().session.suggestion_model(), nullptr);
+  const int rendered = service_.rendered;
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  EXPECT_GT(service_.rendered, rendered)
+      << "the held word must be shown while typing";
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryPassThroughEnterIsReplayedAfterCommit) {
   const std::wstring path =
       L"Software\\mozc-ko-tsf-test-" + std::to_wstring(::GetCurrentProcessId());

@@ -3588,7 +3588,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     }
     state->suggestion_range.reset();
     state->suggestion_caret.reset();
-    if (had_candidates || state->pending_suggestion) {
+    // A held word is shown in the candidate window even when no candidate
+    // exists, so ordinary typing gives feedback without prediction enabled.
+    if (had_candidates || state->pending_suggestion ||
+        (state->session.HeldWordMode() && state->session.IsComposing())) {
       service->PostUIUpdateMessage();
     }
   }
@@ -3633,9 +3636,12 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     UpdateUI(service, context, cookie);
   } else if (!state->session.IsComposing()) {
     const std::wstring committed_text = Utf8ToWide(output.commit);
+    // A key that goes on to the host can insert or delete text at the caret
+    // after this edit. The owned prefix would then no longer end at the caret,
+    // so a later Hanja or completion must not shift back over it.
     const bool retain_owned_prefix =
-        UsesCommitOnlyKoreanInput(context) && key.kind == Kind::kPhysical &&
-        !committed_text.empty() &&
+        output.consumed && UsesCommitOnlyKoreanInput(context) &&
+        key.kind == Kind::kPhysical && !committed_text.empty() &&
         std::ranges::all_of(committed_text, IsHangulReadingUnit);
     if (!retain_owned_prefix) {
       auto committed_range = std::move(state->committed_prefix_range);
