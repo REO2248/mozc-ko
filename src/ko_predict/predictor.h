@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,6 +52,13 @@ class Predictor {
   void LearnCompletion(std::string_view word, FieldMode mode, int64_t now);
   void LearnPair(std::string_view previous, std::string_view word,
                  FieldMode mode, int64_t now);
+
+  // Boundary keys are opaque caller-supplied hashes. Two matching corrections
+  // activate a preference; opposing corrections replace it. Preferences are
+  // in-memory, decay like word history, and are cleared with it.
+  void LearnBoundary(uint64_t key, bool space, FieldMode mode, int64_t now);
+  std::optional<bool> BoundaryPreference(uint64_t key, FieldMode mode,
+                                         int64_t now) const;
 
   // Remove the word and every learned pair containing it.
   void Forget(std::string_view word);
