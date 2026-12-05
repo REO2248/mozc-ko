@@ -5295,6 +5295,29 @@ TEST_F(KoreanTsfTest, HanjaDigitSurvivesEquivalentHistoryReload) {
   EXPECT_EQ(store_->text, L"學校");
 }
 
+TEST_F(KoreanTsfTest, HanjaListClosesWhenHistoryIsCleared) {
+  // An equivalent reload keeps the list, but Clear starts a new generation.
+  // The list may not outlive the history it personalized its choices from.
+  config::Config settings;
+  config::ConfigHandler::GetDefaultConfig(&settings);
+  settings.set_history_learning_level(config::Config::DEFAULT_HISTORY);
+  config::ConfigHandler::SetConfig(settings);
+  service_.hanja_history =
+      std::make_shared<const hanja::History>(hanja::History::Load());
+  Type("gkrry");
+  Key(VK_HANJA);
+  FinishQueuedKeys();
+  ASSERT_TRUE(State().session.HasHanja());
+  ASSERT_TRUE(hanja::History::Clear());
+  service_.hanja_history = std::make_shared<const hanja::History>(
+      hanja::History::ReadSnapshot());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_NE(store_->text, L"學校")
+      << "a list from a cleared history must not commit its candidate";
+}
+
 TEST_F(KoreanTsfTest, OpenHanjaListEatsSelectionKeyWhenInputCannotBeDeferred) {
   // The host refuses the synchronous lock and no message hook can queue the
   // key. An open candidate list still owns Enter, Space and the digits, so
