@@ -16,11 +16,13 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2531,6 +2533,8 @@ TEST_F(KoreanTsfTest, LegacyTransitoryTracksCommittedSyllable) {
 }
 
 constexpr wchar_t kTestCancelReceiver[] = L"MozcKo.Test.HanjaCancelReceiver";
+// Present only for the child process that runs the worker test below.
+constexpr wchar_t kUiaCloseWorkerEnv[] = L"MozcKo.Test.UiaCloseWorker";
 
 struct TestCancelReceiver {
   TipTextService* service;
@@ -2549,11 +2553,13 @@ struct TestCancelReceiver {
   }
 };
 
-// Keep this test before the rest of the suite. UI Automation caches host
-// elements per window handle in the process, and this fixture creates and
-// destroys a candidate window for every test. After enough tests, a reused
-// handle can resolve to a stale default element without the Window pattern.
-TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnter) {
+// Worker half of UiaCloseCancelsVisibleHanjaBeforeEnter; it only runs in the
+// child process that test launches.
+TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnterWorker) {
+  if (::GetEnvironmentVariableW(kUiaCloseWorkerEnv, nullptr, 0) == 0) {
+    GTEST_SKIP() << "runs in a child process from "
+                    "UiaCloseCancelsVisibleHanjaBeforeEnter";
+  }
   Type("tn");
   ASSERT_EQ(store_->text, L"수");
   Key(VK_HANJA);
@@ -2635,6 +2641,69 @@ TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnter) {
   FinishQueuedKeys();
   EXPECT_EQ(store_->text, L"수");
   EXPECT_FALSE(State().session.HasHanja());
+}
+
+// UI Automation caches the host element it builds for the provider process.
+// Once a candidate window in this process has delivered
+// UIA_Window_WindowOpenedEventId, the next candidate window resolves to the
+// legacy pattern-less pane and ElementFromHandle offers no Window pattern to
+// close. The cache survives the window that populated it, and the public
+// provider APIs (UiaDisconnectAllProviders, UiaDisconnectProvider and a second
+// UiaReturnRawElementProvider) all leave it in place, so run this test alone in
+// a child process. The production renderer is a separate process, which keeps
+// the provider on its usual side of the boundary as well.
+TEST_F(KoreanTsfTest, UiaCloseCancelsVisibleHanjaBeforeEnter) {
+  wchar_t image[MAX_PATH];
+  const DWORD image_length = ::GetModuleFileNameW(nullptr, image, MAX_PATH);
+  ASSERT_GT(image_length, 0);
+  ASSERT_LT(image_length, MAX_PATH);
+  const char* test_tmpdir = std::getenv("TEST_TMPDIR");
+  const std::filesystem::path log_path =
+      (test_tmpdir ? std::filesystem::path(test_tmpdir)
+                   : std::filesystem::temp_directory_path()) /
+      ("mozc-ko-uia-close-" + std::to_string(::GetCurrentProcessId()) + ".log");
+  SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+  wil::unique_handle log(::CreateFileW(
+      log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+      &inheritable, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+  ASSERT_TRUE(log) << ::GetLastError();
+  wil::unique_handle input(::CreateFileW(L"NUL", GENERIC_READ,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                         &inheritable, OPEN_EXISTING,
+                                         FILE_ATTRIBUTE_NORMAL, nullptr));
+  ASSERT_TRUE(input) << ::GetLastError();
+  STARTUPINFOW startup{sizeof(startup)};
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = input.get();
+  startup.hStdOutput = log.get();
+  startup.hStdError = log.get();
+  std::wstring command =
+      L"\"" + std::wstring(image, image_length) +
+      L"\" --gtest_filter=KoreanTsfTest."
+      L"UiaCloseCancelsVisibleHanjaBeforeEnterWorker --gtest_color=no";
+  ::SetEnvironmentVariableW(kUiaCloseWorkerEnv, L"1");
+  PROCESS_INFORMATION process{};
+  const BOOL launched = ::CreateProcessW(
+      image, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr,
+      &startup, &process);
+  ::SetEnvironmentVariableW(kUiaCloseWorkerEnv, nullptr);
+  ASSERT_TRUE(launched) << ::GetLastError();
+  wil::unique_handle client(process.hProcess);
+  wil::unique_handle client_thread(process.hThread);
+  const auto stop_client = wil::scope_exit([&] {
+    if (::WaitForSingleObject(client.get(), 0) == WAIT_TIMEOUT) {
+      ::TerminateProcess(client.get(), 1);
+    }
+  });
+  const DWORD wait = ::WaitForSingleObject(client.get(), 120000);
+  log.reset();
+  DWORD exit_code = 1;
+  EXPECT_TRUE(::GetExitCodeProcess(client.get(), &exit_code));
+  std::ifstream log_stream(log_path);
+  const std::string output((std::istreambuf_iterator<char>(log_stream)),
+                           std::istreambuf_iterator<char>());
+  EXPECT_EQ(wait, WAIT_OBJECT_0);
+  EXPECT_EQ(exit_code, 0) << output;
 }
 
 TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
