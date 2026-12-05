@@ -54,7 +54,7 @@ pwsh -NoProfile -File tools/ko/ci_build.ps1 --workflow linux --dispatch --input 
 | Workflow | Artifacts |
 | --- | --- |
 | Linux | `linux-test-logs`, `fcitx5-mozc-ko-deb` |
-| Windows | `windows-test-logs`, `mozc-ko-msi` |
+| Windows | `test-logs-Windows-X64` (on failure), `mozc-ko-msi` |
 
 ## Targets
 
@@ -72,9 +72,11 @@ Windows (`--config release_build`):
 
 ## Caching
 
-Both jobs use `bazel-contrib/setup-bazel` for Bazelisk, disk, and repository caches.
-Windows also caches `src/third_party_cache` from `update_deps.py` (Qt sources download).
-Pull requests restore caches but do not save them (avoids fork/PR cache pollution).
+Both jobs cache Bazel's disk and repository caches with `actions/cache`; Windows
+also caches `src/third_party_cache` from `update_deps.py` (Qt sources download)
+and keeps upstream's Qt build cache. The cache key is the Bazel configuration
+files; `restore-keys` lets a later commit reuse the newest entry, while the
+current commit still saves its own cache on success.
 
 Record cold vs warm wall times from the Actions UI (`gh run view <id> --json updatedAt,createdAt,status,conclusion,displayTitle,url`).
 

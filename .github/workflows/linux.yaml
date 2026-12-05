@@ -1,18 +1,20 @@
-name: Linux
-# Fcitx5 build, Korean unit tests, Debian package, and headless install check.
+name: CI for Linux
+# Fcitx5 build, Korean Bazel tests, Debian package, and a headless install check.
+# Based on google/mozc's linux.yaml and mozc-ko's former linux-native workflow.
+# https://github.com/google/mozc/blob/master/docs/build_mozc_for_linux.md
 
 on:
   push:
     branches: [master]
     paths-ignore:
-      - '**.md'
       - 'docs/**'
       - 'research/**'
+      - '**.md'
   pull_request:
     paths-ignore:
-      - '**.md'
       - 'docs/**'
       - 'research/**'
+      - '**.md'
   workflow_dispatch:
     inputs:
       headless_repeat:
@@ -22,6 +24,7 @@ on:
 permissions:
   contents: read
 
+# Prevent previous workflows from running.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
@@ -32,8 +35,9 @@ env:
 
 jobs:
   fcitx5:
+    # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -42,28 +46,32 @@ jobs:
           submodules: false
           persist-credentials: false
 
-      - name: Install build dependencies
+      - name: Setup
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential clang curl dpkg-dev \
             fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev \
-            dbus-daemon libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
+            dbus-daemon systemd libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
 
-      - name: Setup Bazel
-        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
+      - name: Try to restore Bazel cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          bazelisk-cache: true
-          disk-cache: linux-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}
-          repository-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          path: |
+            ~/.cache/mozc-bazel/disk
+            ~/.cache/mozc-bazel/repository
+          key: bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-
 
       - name: Build Fcitx5 and run Korean tests
         working-directory: src
         run: |
           set -o pipefail
-          logs="${GITHUB_WORKSPACE}/dist/test-logs"
+          logs="$GITHUB_WORKSPACE/dist/test-logs"
           mkdir -p "$logs"
           bazelisk --host_jvm_args=-Xmx3g test -c opt --jobs=4 \
+            --disk_cache="$HOME/.cache/mozc-bazel/disk" \
+            --repository_cache="$HOME/.cache/mozc-bazel/repository" \
             --test_output=errors --build_event_json_file="$logs/bep.jsonl" \
             //unix/fcitx5:fcitx5-mozc-ko.so //unix/fcitx5:mozc-ko-server \
             //unix/fcitx5:runtime_licenses //unix/fcitx5:key_event_test \
@@ -88,6 +96,8 @@ jobs:
           if [[ ! "$repeat" =~ ^[0-9]+$ ]] || ((repeat < 1)); then
             repeat=1
           fi
+          # A single run keeps the relaxed functional budgets. Repetitions
+          # measure the production key and candidate budgets on the runner.
           timing=1
           if ((repeat > 1)); then
             timing=0
@@ -117,7 +127,6 @@ jobs:
       - name: Summarize tests
         if: always()
         run: |
-          mkdir -p "$HOME/.cache/mozc-bazel/disk" "$HOME/.cache/mozc-bazel/repository"
           python3 .github/ci/report.py dist/test-logs "$HOME/.cache/mozc-bazel"
 
       - name: Upload test logs

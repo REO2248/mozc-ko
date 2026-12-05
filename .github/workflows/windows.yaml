@@ -1,60 +1,44 @@
-name: Windows
-# Native Windows build of //:package (MSI) and Korean Windows tests including TSF.
+name: CI for Windows
+# Native Windows build of the mozc-ko MSI and the Korean Windows tests.
+# Based on google/mozc's windows.yaml, reduced to the x64 targets we support.
+# https://github.com/google/mozc/blob/master/docs/build_mozc_in_windows.md
 
 on:
   push:
     branches: [master]
     paths-ignore:
-      - '**.md'
       - 'docs/**'
       - 'research/**'
+      - '**.md'
   pull_request:
     paths-ignore:
-      - '**.md'
       - 'docs/**'
       - 'research/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Prevent previous workflows from running.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build_and_test:
+    # https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 300
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # MSI ProductVersion uses BUILD_OSS plus the commit count.
+          # The MSI build number is BUILD_OSS plus the commit count.
           fetch-depth: 0
           submodules: false
           persist-credentials: false
-
-      - name: Free disk space
-        shell: pwsh
-        run: |
-          # GitHub-hosted Windows runners are tight on disk after Qt + Bazel.
-          @(
-            'C:\Program Files\dotnet',
-            'C:\Program Files (x86)\Android',
-            'C:\Program Files\Android',
-            'C:\hostedtoolcache\windows\CodeQL',
-            'C:\hostedtoolcache\windows\go',
-            'C:\hostedtoolcache\windows\node',
-            'C:\hostedtoolcache\windows\Python',
-            'C:\hostedtoolcache\windows\Ruby'
-          ) | ForEach-Object {
-            if (Test-Path $_) {
-              Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue
-            }
-          }
-          Get-PSDrive -PSProvider FileSystem | Format-Table -AutoSize
 
       - name: Try to restore update_deps cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -62,22 +46,16 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.14'
 
-      - name: Setup Bazel
-        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab  # 0.19.2
-        with:
-          bazelisk-cache: true
-          disk-cache: windows-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}
-          repository-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-
       - name: Install Dependencies
         shell: pwsh
         working-directory: .\src
+        # This command uses src/third_party_cache as the download cache.
         run: |
           python build_tools/update_deps.py
 
@@ -87,47 +65,57 @@ jobs:
         run: |
           python build_tools/build_qt.py --release --confirm_license
 
+      # This is needed only for GitHub Actions where free disk space is quite limited.
       - name: Delete Qt src to save disk space
         shell: pwsh
         working-directory: .\src
         run: |
-          if (Test-Path third_party\qt_src) {
-            Remove-Item third_party\qt_src -Recurse -Force
-          }
+          Remove-Item third_party\qt_src -Recurse -Force
+
+      - name: Try to restore Bazel cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ${{ github.workspace }}/.bazel-cache/disk
+            ${{ github.workspace }}/.bazel-cache/repository
+          key: bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-
 
       - name: Choose the monotonic MSI build number
         shell: pwsh
         run: |
           $build = python tools/ko/mozc_build_number.py
-          echo "MOZC_VERSION=$build" >> $env:GITHUB_ENV
-          echo "MSI build number: $build" >> $env:GITHUB_STEP_SUMMARY
+          "MOZC_VERSION=$build" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "MSI build number: $build" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
-      - name: Build MSI package
+      - name: build artifacts
         shell: pwsh
         working-directory: .\src
         env:
-          ANDROID_NDK_HOME: ''
+          ANDROID_NDK_HOME: ""
         run: |
-          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dist\test-logs" | Out-Null
-          bazelisk --host_jvm_args=-Xmx3g build //:package --config release_build --jobs=4 `
-            --verbose_failures --build_event_json_file="$env:GITHUB_WORKSPACE\dist\test-logs\build-bep.jsonl"
+          bazelisk build //:package --config release_build `
+            --disk_cache="$env:GITHUB_WORKSPACE\.bazel-cache\disk" `
+            --repository_cache="$env:GITHUB_WORKSPACE\.bazel-cache\repository"
 
-      - name: Upload mozc-ko.msi
+      - name: upload mozc-ko.msi
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: mozc-ko-msi
           path: src/bazel-bin/win32/installer/mozc-ko.msi
           if-no-files-found: error
 
-      - name: Run Korean Windows tests
+      - name: runtests
         shell: pwsh
         working-directory: .\src
         env:
-          ANDROID_NDK_HOME: ''
+          ANDROID_NDK_HOME: ""
         run: |
-          # Native Windows runs the Wine suite plus TSF/ICU targets that Wine lacks.
-          bazelisk --host_jvm_args=-Xmx3g test --config release_build --jobs=4 `
-            --test_output=errors --build_event_json_file="$env:GITHUB_WORKSPACE\dist\test-logs\test-bep.jsonl" `
+          bazelisk test --config release_build `
+            --disk_cache="$env:GITHUB_WORKSPACE\.bazel-cache\disk" `
+            --repository_cache="$env:GITHUB_WORKSPACE\.bazel-cache\repository" `
+            --test_output=errors --build_event_json_file=bep.jsonl `
             //hangul:all //hanja:dictionary_test //session:korean_session_test `
             //session:korean_suggestions_test //win32/tip:korean_replay_keyboard_test `
             //win32/tip:korean_tsf_test //win32/tip:tip_hanja_range_test
@@ -137,21 +125,12 @@ jobs:
         shell: pwsh
         working-directory: .\src
         run: |
-          if (Test-Path "$env:GITHUB_WORKSPACE\dist\test-logs\test-bep.jsonl") {
-            python build_tools\collect_test_logs.py --bep "$env:GITHUB_WORKSPACE\dist\test-logs\test-bep.jsonl" `
-              --out "$env:GITHUB_WORKSPACE\dist\test-logs\failures"
-          }
+          python build_tools\collect_test_logs.py --bep bep.jsonl --out "$env:GITHUB_WORKSPACE\test_logs"
 
-      - name: Upload test logs
-        if: always()
+      - name: Upload failing test logs
+        if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          name: windows-test-logs
-          path: dist/test-logs
+          name: test-logs-${{ runner.os }}-${{ runner.arch }}
+          path: test_logs
           if-no-files-found: ignore
-
-      - name: Report disk usage
-        if: always()
-        shell: pwsh
-        run: |
-          Get-PSDrive -PSProvider FileSystem | Format-Table -AutoSize | Out-String | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
