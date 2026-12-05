@@ -67,6 +67,19 @@ Selected and normalized to NFC and single spaces, filtered, deduplicated and agg
 14083553 | ninefi | https://tatoeba.org/en/sentences/show/14083553
 14110584 | Ldyhippo | https://tatoeba.org/en/sentences/show/14110584
 
+Morphological validation data: mecab-ko-dic 2.1.1-20180720
+Source: https://bitbucket.org/eunjeon/mecab-ko-dic/downloads/mecab-ko-dic-2.1.1-20180720.tar.gz
+License: Apache License 2.0. The upstream project states that its corpus
+training and part of the dictionary lists used results of the 21st Century
+Sejong Project. mozc-ko ships only compact corpus-observed stem/form counts
+validated against that dictionary; raw mecab-ko-dic CSV files are not committed.
+
+Morphology counts also use the normalized spacing-corpus extracts: Tatoeba Korean
+sentences (CC BY 2.0 France, contributed by Tatoeba project members), the
+Constitution of the Republic of Korea (Korean Copyright Act article 7), and
+selected 대한민국 정책브리핑 text (공공누리 제1유형 / article 24-2).
+
+
 KOGL Type 1. https://www.kogl.or.kr/info/licenseType1.do
 Normalized, selected, filtered, deduplicated and aggregated into pruned surface-form statistics.
 

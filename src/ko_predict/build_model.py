@@ -1,6 +1,7 @@
 """Builds a Korean surface-form model, optionally bundled with a NOTICE."""
 
 import argparse
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 import re
@@ -47,7 +48,50 @@ def bundle_model(model, notice):
     return struct.pack("<4sI", b"KPB1", len(notice)) + notice + model
 
 
-def build_model(unigrams, bigrams):
+def intern_string(value, pool, offsets):
+    data = value.encode("utf-8")
+    if data not in offsets:
+        offsets[data] = len(pool)
+        pool.extend(data)
+    return offsets[data], len(data)
+
+
+def build_morph_section(morph):
+    """Serialize stem -> inflected-form backoff data as KPM1.
+
+    morph maps a stem surface to (form, ending, count) triples. Forms are
+    complete eojeol surfaces observed in the corpus; ending is the coarse
+    surface class used for personalized reranking.
+    """
+    stems = sorted(morph)
+    forms = []
+    stem_rows = []
+    endings = {}
+    pool = bytearray()
+    offsets = {}
+    for stem in stems:
+        stem_offset, stem_length = intern_string(stem, pool, offsets)
+        ranked = sorted(morph[stem], key=lambda row: (-row[2], row[0], row[1]))
+        start = len(forms)
+        for form, ending, count in ranked:
+            if ending not in endings:
+                endings[ending] = len(endings)
+            forms.append((form, endings[ending], count))
+        stem_rows.append((stem_offset, stem_length, start, len(ranked)))
+    ending_names = sorted(endings, key=endings.get)
+    ending_rows = [intern_string(ending, pool, offsets) for ending in ending_names]
+    form_rows = []
+    for form, ending_id, count in forms:
+        form_offset, form_length = intern_string(form, pool, offsets)
+        form_rows.append((form_offset, form_length, ending_id, count))
+    header = struct.pack("<4sIIII", b"KPM1", len(stem_rows), len(form_rows),
+                         len(ending_rows), len(pool))
+    return (header + b"".join(struct.pack("<IIII", *row) for row in stem_rows) +
+            b"".join(struct.pack("<IIII", *row) for row in form_rows) +
+            b"".join(struct.pack("<II", *row) for row in ending_rows) + bytes(pool))
+
+
+def build_model(unigrams, bigrams, morph=None):
     words = sorted(unigrams, key=lambda word: (-unigrams[word], word))
     if not words:
         raise ValueError("No modern Hangul words in corpus")
@@ -94,7 +138,10 @@ def build_model(unigrams, bigrams):
 
     header = struct.pack("<4sIIII", b"KOP1", len(pending), len(words),
                          len(successors) // 4, len(surfaces))
-    return header + nodes + edges + vocabulary + successors + surfaces
+    model = header + nodes + edges + vocabulary + successors + surfaces
+    if morph:
+        model += build_morph_section(morph)
+    return model
 
 
 def main():
@@ -102,9 +149,13 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--notice", type=Path, help="UTF-8 NOTICE for a distribution bundle")
+    parser.add_argument("--morph", type=Path, help="JSON stem backoff statistics")
     args = parser.parse_args()
     unigrams, bigrams = count_words(args.input)
-    model = build_model(unigrams, bigrams)
+    morph = None
+    if args.morph is not None:
+        morph = json.loads(args.morph.read_text(encoding="utf-8"))
+    model = build_model(unigrams, bigrams, morph=morph)
     if args.notice is not None:
         model = bundle_model(model, args.notice.read_bytes())
     args.output.write_bytes(model)

@@ -197,7 +197,8 @@ KoreanSuggestionModel::~KoreanSuggestionModel() = default;
 
 std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
     Query query, std::string_view text,
-    std::span<const hangul::KeyStroke> strokes) const {
+    std::span<const hangul::KeyStroke> strokes,
+    const KoreanCompositionState* composition) const {
   const auto start = options_.now();
   const auto deadline = start + options_.budget;
   const auto expired = [&] { return options_.now() >= deadline; };
@@ -257,7 +258,13 @@ std::vector<KoreanSuggestion> KoreanSuggestionModel::Suggest(
           }
         }
       } else {
-        for (auto& word : state.predictor->Complete(text, mode, now)) {
+        const auto words =
+            composition
+                ? state.predictor->CompleteComposition(
+                      composition->committed, composition->initial,
+                      composition->medial, composition->final, mode, now)
+                : state.predictor->Complete(text, mode, now);
+        for (auto& word : words) {
           add(std::move(word), "완성", /*completion=*/true);
         }
       }

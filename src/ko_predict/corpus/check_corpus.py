@@ -144,7 +144,7 @@ def check_spacing_cases(root, checker, seen):
         for number, entry in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             line_count += 1
             fields = entry.split("\t")
-            if len(fields) != 3 or fields[0] not in {"41", "42", "43", "44", "45", "46", "47"}:
+            if len(fields) != 3 or fields[0] not in {"41", "42", "43", "44", "45", "46", "47", "48", "49", "50"}:
                 hits.append({"file": path.relative_to(root).as_posix(), "line": number,
                              "categories": ["rule_annotation"]})
                 continue

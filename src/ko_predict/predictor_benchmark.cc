@@ -60,7 +60,7 @@ int RunBenchmark(int argc, char** argv) {
     return 1;
   }
   constexpr std::array prefixes{"ㅎ", "하ㄱ", "학",    "대한",
-                                "경", "오늘", "없는말"};
+                                "경", "오늘", "먹", "있", "없는말"};
   constexpr std::array contexts{"한국",     "우리",   "오늘",
                                 "대한민국", "그리고", "없는말"};
   auto complete = [&](size_t i) {
@@ -79,6 +79,12 @@ int RunBenchmark(int argc, char** argv) {
   Measure("Model next word", next);
   Measure("Model completion + next word",
           [&](size_t i) { return complete(i) + next(i); });
+  Measure("Model composition-state completion", [&](size_t) {
+    return predictor
+        ->CompleteComposition("바", 0x1107, 0x1173, 0, FieldMode::kStandard,
+                              kNow)
+        .size();
+  });
 
   for (size_t i = 0; i < Predictor::kMaxHistoryEntries; ++i) {
     if (i % 2 == 0) {

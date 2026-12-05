@@ -10,6 +10,7 @@
 #include <optional>
 #include <ostream>
 #include <queue>
+#include <unordered_map>
 #include <utility>
 
 #include "hangul/jamo.h"
@@ -109,6 +110,85 @@ std::vector<std::string> PrefixKeys(std::string_view prefix) {
   return {std::move(key)};
 }
 
+char32_t FinalForInitial(char32_t initial) {
+  const char32_t compat = hangul::ToCompat(initial);
+  return compat == 0 ? 0 : hangul::CompatToRole(compat, hangul::Role::kT);
+}
+
+char32_t CombineFinals(char32_t existing, char32_t moved) {
+  const char32_t compat = hangul::ToCompat(moved);
+  const char32_t existing_compat = hangul::ToCompat(existing);
+  if (compat == 0 || existing_compat == 0) return 0;
+  struct Rule { char32_t existing; char32_t moved_compat; char32_t result; };
+  constexpr Rule kRules[] = {
+      {U'ㄹ', U'ㄱ', U'ㄺ'}, {U'ㄹ', U'ㅁ', U'ㄻ'}, {U'ㄹ', U'ㅂ', U'ㄼ'},
+      {U'ㄹ', U'ㅅ', U'ㄽ'}, {U'ㄹ', U'ㅌ', U'ㄾ'}, {U'ㄹ', U'ㅍ', U'ㄿ'},
+      {U'ㄹ', U'ㅎ', U'ㅀ'}, {U'ㄴ', U'ㅈ', U'ㄵ'}, {U'ㄴ', U'ㅎ', U'ㄶ'},
+      {U'ㅂ', U'ㅅ', U'ㅄ'},
+  };
+  for (const Rule& rule : kRules) {
+    if (rule.existing == existing_compat && rule.moved_compat == compat) {
+      return hangul::CompatToRole(rule.result, hangul::Role::kT);
+    }
+  }
+  return 0;
+}
+
+void AppendCompositionJamo(char32_t initial, char32_t medial, char32_t final,
+                           std::string* out) {
+  if (initial != 0) hangul::AppendUtf8(initial, out);
+  if (medial != 0) hangul::AppendUtf8(medial, out);
+  if (final != 0) hangul::AppendUtf8(final, out);
+}
+
+std::vector<std::string> CompositionInputs(std::string_view committed,
+                                           char32_t initial, char32_t medial,
+                                           char32_t final) {
+  std::vector<std::string> inputs;
+  std::string exact(committed);
+  AppendCompositionJamo(initial, medial, final, &exact);
+  inputs.push_back(exact);
+
+  const auto decoded = hangul::DecodeUtf8(committed);
+  if (medial != 0 && initial == 0 && decoded) {
+    std::string implicit(committed);
+    hangul::AppendUtf8(0x110b, &implicit);
+    hangul::AppendUtf8(medial, &implicit);
+    if (final != 0) hangul::AppendUtf8(final, &implicit);
+    inputs.push_back(std::move(implicit));
+  }
+  if (initial != 0 && medial != 0 && decoded && !decoded->empty()) {
+    const char32_t moved = FinalForInitial(initial);
+    if (moved != 0) {
+      const char32_t last = decoded->back();
+      if (const auto syllable = hangul::DecomposeSyllable(last)) {
+        char32_t replacement = 0;
+        if (syllable->t == 0) {
+          replacement = moved;
+        } else {
+          replacement = CombineFinals(syllable->t, moved);
+        }
+        if (replacement != 0) {
+          if (const auto reattached =
+                  hangul::ComposeSyllable(syllable->l, syllable->v, replacement)) {
+            std::string split;
+            for (size_t i = 0; i + 1 < decoded->size(); ++i) {
+              hangul::AppendUtf8((*decoded)[i], &split);
+            }
+            hangul::AppendUtf8(*reattached, &split);
+            hangul::AppendUtf8(0x110b, &split);
+            hangul::AppendUtf8(medial, &split);
+            if (final != 0) hangul::AppendUtf8(final, &split);
+            inputs.push_back(std::move(split));
+          }
+        }
+      }
+    }
+  }
+  inputs.erase(std::unique(inputs.begin(), inputs.end()), inputs.end());
+  return inputs;
+}
+
 class Model {
  public:
   bool Init(std::string_view data) {
@@ -134,10 +214,10 @@ class Model {
     word_count_ = ReadLittleEndian<uint32_t>(data, 8);
     const uint32_t successor_count = ReadLittleEndian<uint32_t>(data, 12);
     const uint32_t surface_bytes = ReadLittleEndian<uint32_t>(data, 16);
-    if (node_count_ == 0 || word_count_ == 0 ||
-        data.size() != kHeaderBytes + 13ULL * node_count_ - 1 +
-                           12ULL * word_count_ + 4ULL * successor_count +
-                           surface_bytes) {
+    const size_t core_size = kHeaderBytes + 13ULL * node_count_ - 1 +
+                             12ULL * word_count_ +
+                             4ULL * successor_count + surface_bytes;
+    if (node_count_ == 0 || word_count_ == 0 || data.size() < core_size) {
       return false;
     }
     nodes_ = data.substr(kHeaderBytes, 12ULL * node_count_);
@@ -147,7 +227,10 @@ class Model {
     successors_ = data.substr(
         kHeaderBytes + nodes_.size() + edges_.size() + words_.size(),
         4ULL * successor_count);
-    surfaces_ = data.substr(data.size() - surface_bytes);
+    surfaces_ = data.substr(core_size - surface_bytes, surface_bytes);
+    if (data.size() != core_size && !InitMorph(data.substr(core_size))) {
+      return false;
+    }
     return Validate();
   }
 
@@ -203,6 +286,51 @@ class Model {
     return result;
   }
 
+  struct MorphCandidate {
+    std::string_view surface;
+    uint32_t ending;
+    uint32_t frequency;
+  };
+
+  template <typename EndingScore>
+  std::vector<MorphCandidate> MorphComplete(
+      const std::vector<std::string>& prefixes, size_t limit,
+      EndingScore ending_score, bool allow_exact = false) const {
+    std::vector<MorphCandidate> result;
+    std::vector<std::string_view> seen;
+    for (const std::string& key : prefixes) {
+      const uint32_t stem_index = FindStem(key);
+      if (stem_index == kNoWord) continue;
+      const MorphStem& stem = morph_stems_[stem_index];
+      std::vector<uint32_t> order;
+      for (uint32_t i = 0; i < stem.form_count; ++i) {
+        order.push_back(stem.forms_begin + i);
+      }
+      std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+        return ending_score(morph_forms_[a].ending) >
+               ending_score(morph_forms_[b].ending);
+      });
+      for (const uint32_t index : order) {
+        const MorphForm& form = morph_forms_[index];
+        const std::string& form_key = morph_form_keys_[index];
+        if (!form_key.starts_with(key) || (!allow_exact && form_key == key) ||
+            std::ranges::find(seen, form.surface) != seen.end()) {
+          continue;
+        }
+        seen.push_back(form.surface);
+        result.push_back({form.surface, form.ending, form.frequency});
+        if (result.size() == limit) return result;
+      }
+    }
+    return result;
+  }
+
+  std::optional<uint32_t> MorphEnding(std::string_view key) const {
+    const auto it = morph_form_endings_.find(key);
+    return it == morph_form_endings_.end() ? std::nullopt
+                                           : std::optional<uint32_t>(it->second);
+  }
+
   uint32_t word_count() const { return word_count_; }
 
  private:
@@ -234,6 +362,95 @@ class Model {
       node = (it - edges_.begin()) + 1;
     }
     return node;
+  }
+
+  struct MorphStem {
+    std::string_view surface;
+    uint32_t forms_begin;
+    uint32_t form_count;
+  };
+  struct MorphForm {
+    std::string_view surface;
+    uint32_t ending;
+    uint32_t frequency;
+  };
+
+  bool InitMorph(std::string_view data) {
+    constexpr size_t kHeaderBytes = 20;
+    if (data.size() < kHeaderBytes || !data.starts_with("KPM1")) {
+      return false;
+    }
+    const uint32_t stem_count = ReadLittleEndian<uint32_t>(data, 4);
+    const uint32_t form_count = ReadLittleEndian<uint32_t>(data, 8);
+    const uint32_t ending_count = ReadLittleEndian<uint32_t>(data, 12);
+    const uint32_t string_bytes = ReadLittleEndian<uint32_t>(data, 16);
+    const size_t stem_bytes = 16ULL * stem_count;
+    const size_t form_bytes = 16ULL * form_count;
+    const size_t ending_bytes = 8ULL * ending_count;
+    if (data.size() != kHeaderBytes + stem_bytes + form_bytes + ending_bytes +
+                           string_bytes) {
+      return false;
+    }
+    const std::string_view stem_data = data.substr(kHeaderBytes, stem_bytes);
+    const std::string_view form_data =
+        data.substr(kHeaderBytes + stem_bytes, form_bytes);
+    const std::string_view strings = data.substr(data.size() - string_bytes);
+    const auto string_at = [&](uint32_t offset, uint32_t size) {
+      return offset <= strings.size() && size <= strings.size() - offset
+                 ? strings.substr(offset, size)
+                 : std::string_view();
+    };
+    morph_stems_.reserve(stem_count);
+    morph_forms_.reserve(form_count);
+    morph_form_keys_.reserve(form_count);
+    morph_stem_keys_.reserve(stem_count);
+    for (uint32_t i = 0; i < stem_count; ++i) {
+      const size_t at = 16ULL * i;
+      const uint32_t offset = ReadLittleEndian<uint32_t>(stem_data, at);
+      const uint32_t size = ReadLittleEndian<uint32_t>(stem_data, at + 4);
+      const uint32_t begin = ReadLittleEndian<uint32_t>(stem_data, at + 8);
+      const uint32_t count = ReadLittleEndian<uint32_t>(stem_data, at + 12);
+      const std::string_view surface = string_at(offset, size);
+      const auto key = SurfaceKey(surface);
+      if (surface.empty() || !key || begin > form_count ||
+          count > form_count - begin) {
+        return false;
+      }
+      morph_stems_.push_back({surface, begin, count});
+      morph_stem_keys_.push_back(*key);
+    }
+    for (uint32_t i = 0; i < form_count; ++i) {
+      const size_t at = 16ULL * i;
+      const uint32_t offset = ReadLittleEndian<uint32_t>(form_data, at);
+      const uint32_t size = ReadLittleEndian<uint32_t>(form_data, at + 4);
+      const uint32_t ending = ReadLittleEndian<uint32_t>(form_data, at + 8);
+      const uint32_t frequency = ReadLittleEndian<uint32_t>(form_data, at + 12);
+      const std::string_view surface = string_at(offset, size);
+      const auto key = SurfaceKey(surface);
+      if (surface.empty() || !key || ending >= ending_count || frequency == 0) {
+        return false;
+      }
+      morph_forms_.push_back({surface, ending, frequency});
+      morph_form_keys_.push_back(*key);
+    }
+    for (uint32_t i = 0; i < stem_count; ++i) {
+      stem_lookup_.emplace(morph_stem_keys_[i], i);
+      max_stem_key_bytes_ =
+          std::max(max_stem_key_bytes_, morph_stem_keys_[i].size());
+    }
+    for (uint32_t i = 0; i < form_count; ++i) {
+      morph_form_endings_.emplace(morph_form_keys_[i], morph_forms_[i].ending);
+    }
+    return true;
+  }
+
+  uint32_t FindStem(std::string_view key) const {
+    const size_t limit = std::min(key.size(), max_stem_key_bytes_);
+    for (size_t size = limit; size != 0; --size) {
+      const auto it = stem_lookup_.find(key.substr(0, size));
+      if (it != stem_lookup_.end()) return it->second;
+    }
+    return kNoWord;
   }
 
   bool Validate() const {
@@ -303,6 +520,13 @@ class Model {
   std::string_view words_;
   std::string_view successors_;
   std::string_view surfaces_;
+  std::vector<MorphStem> morph_stems_;
+  std::vector<MorphForm> morph_forms_;
+  std::vector<std::string> morph_stem_keys_;
+  std::vector<std::string> morph_form_keys_;
+  std::unordered_map<std::string_view, uint32_t> stem_lookup_;
+  std::unordered_map<std::string_view, uint32_t> morph_form_endings_;
+  size_t max_stem_key_bytes_ = 0;
   uint32_t node_count_ = 0;
   uint32_t word_count_ = 0;
 };
@@ -501,7 +725,59 @@ struct Predictor::Impl {
   std::string owned_bytes;
   Model model;
   std::unique_ptr<History> history = std::make_unique<History>();
+  std::map<uint32_t, HistoryEntry> endings;
 };
+
+namespace {
+
+template <typename ImplT>
+uint16_t EndingScore(const ImplT& impl, uint32_t ending, int64_t now) {
+  const auto it = impl.endings.find(ending);
+  return it == impl.endings.end() ? 0 : it->second.Score(now);
+}
+
+template <typename ImplT>
+void LearnEnding(ImplT& impl, std::string_view word, FieldMode mode,
+                 int64_t now) {
+  if (mode != FieldMode::kPersonalized || now < 0) return;
+  const auto key = SurfaceKey(word);
+  if (!key) return;
+  const auto ending = impl.model.MorphEnding(*key);
+  if (!ending) return;
+  auto& entry = impl.endings[*ending];
+  now = std::max(now, entry.last_used);
+  entry.count = std::min<int>(entry.Score(now) + 1,
+                              std::numeric_limits<uint16_t>::max());
+  entry.last_used = now;
+}
+
+template <typename ImplT>
+std::vector<std::string> CompleteFromKeys(
+    const ImplT& impl, const std::vector<std::string>& keys,
+    FieldMode mode, int64_t now, size_t limit, bool allow_exact = false) {
+  std::vector<std::string> result;
+  if (mode == FieldMode::kPersonalized) {
+    result = impl.history->Top({}, keys, true, now, limit);
+  }
+  if (result.size() < limit) {
+    for (const uint32_t id : impl.model.Complete(keys, limit)) {
+      AddCandidate(impl.model.Surface(id), limit, result);
+    }
+  }
+  if (result.size() < limit) {
+    const auto ending_score = [&](uint32_t ending) {
+      return mode == FieldMode::kPersonalized ? EndingScore(impl, ending, now)
+                                              : 0;
+    };
+    for (const auto& candidate : impl.model.MorphComplete(
+             keys, limit - result.size(), ending_score, allow_exact)) {
+      AddCandidate(candidate.surface, limit, result);
+    }
+  }
+  return result;
+}
+
+}  // namespace
 
 Predictor::Predictor(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Predictor::~Predictor() = default;
@@ -532,17 +808,27 @@ std::vector<std::string> Predictor::Complete(std::string_view prefix,
     return {};
   }
   limit = std::min(limit, kMaxCandidates);
-  const auto keys = PrefixKeys(prefix);
-  std::vector<std::string> result;
-  if (mode == FieldMode::kPersonalized) {
-    result = impl_->history->Top({}, keys, true, now, limit);
+  return CompleteFromKeys(*impl_, PrefixKeys(prefix), mode, now, limit);
+}
+
+std::vector<std::string> Predictor::CompleteComposition(
+    std::string_view committed, char32_t initial, char32_t medial,
+    char32_t final, FieldMode mode, int64_t now, size_t limit) const {
+  if (mode == FieldMode::kSensitive || limit == 0) {
+    return {};
   }
-  if (result.size() < limit) {
-    for (const uint32_t id : impl_->model.Complete(keys, limit)) {
-      AddCandidate(impl_->model.Surface(id), limit, result);
+  limit = std::min(limit, kMaxCandidates);
+  std::vector<std::string> keys;
+  for (const std::string& input :
+       CompositionInputs(committed, initial, medial, final)) {
+    for (std::string key : PrefixKeys(input)) {
+      if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+        keys.push_back(std::move(key));
+      }
     }
   }
-  return result;
+  return CompleteFromKeys(*impl_, keys, mode, now, limit,
+                          /*allow_exact=*/true);
 }
 
 std::vector<std::string> Predictor::NextAfterSpace(std::string_view previous,
@@ -574,6 +860,7 @@ void Predictor::LearnCompletion(std::string_view word, FieldMode mode,
   if (mode == FieldMode::kPersonalized && now >= 0) {
     if (auto key = SurfaceKey(word)) {
       impl_->history->Learn({}, word, std::move(*key), now);
+      LearnEnding(*impl_, word, mode, now);
     }
   }
 }
@@ -583,6 +870,7 @@ void Predictor::LearnPair(std::string_view previous, std::string_view word,
   if (mode == FieldMode::kPersonalized && now >= 0 && SurfaceKey(previous)) {
     if (auto key = SurfaceKey(word)) {
       impl_->history->Learn(previous, word, std::move(*key), now);
+      LearnEnding(*impl_, word, mode, now);
     }
   }
 }
@@ -593,7 +881,10 @@ void Predictor::Forget(std::string_view word) {
   }
 }
 
-void Predictor::ClearHistory() { impl_->history = std::make_unique<History>(); }
+void Predictor::ClearHistory() {
+  impl_->history = std::make_unique<History>();
+  impl_->endings.clear();
+}
 
 bool Predictor::LoadHistory(std::istream& input, int64_t now) {
   auto history = std::make_unique<History>();

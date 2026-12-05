@@ -382,7 +382,14 @@ void KoreanSession::ResetSuggestionContext() {
 
 bool KoreanSession::ShowSuggestions(KoreanSuggestionModel::Query query,
                                     std::string_view word, bool from_host) {
-  auto rows = model_->Suggest(query, word, strokes_);
+  KoreanCompositionState composition;
+  const KoreanCompositionState* composition_ptr = nullptr;
+  if (query == KoreanSuggestionModel::Query::kWord) {
+    const auto state = engine_.jamo_state();
+    composition = {word_prefix_, state.initial, state.medial, state.final};
+    composition_ptr = &composition;
+  }
+  auto rows = model_->Suggest(query, word, strokes_, composition_ptr);
   if (rows.empty()) {
     return false;
   }
