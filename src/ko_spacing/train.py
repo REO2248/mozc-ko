@@ -9,12 +9,18 @@ import re
 import struct
 import sys
 
+from spacing_dictionary import Dictionary, ENDING, PARTICLE
+
 
 HERE = Path(__file__).resolve().parent
 CORPUS = HERE.parent / 'ko_predict/corpus/cc0/authored'
 # Split whole domains at a fixed interval across the numbered corpus.
 HELD_OUT = frozenset({5, 10, 15, 20, 25, 30, 34})
 CORPUS_SHA256 = 'b4f2eab43b2cd32790b69a513d2d74e182f33bfd3d41784342b9efe2eb033557'
+EXTERNAL = HERE.parent / 'ko_predict/corpus/external'
+EXTERNAL_SHA256 = '38d8f50c267d61654d1b384a6b2fb88e4bb1100d1470615f538ef4b7e4579f30'
+DICTIONARY = HERE / 'dict.bin'
+DICTIONARY_SHA256 = 'a1f18b3fff71925c0e6b0559c6cd8b4f177922603555bef020253ae9f94e5f15'
 MAX_SYLLABLES = 64
 TABLE_SIZE = 1 << 18
 SCALE = 8
@@ -42,6 +48,25 @@ def read_corpus():
     split = held_out if int(domain.name.split('-')[0]) in HELD_OUT else train
     split.extend(contents[domain])
   hard = [line.split('\t') for path in spacing for line in contents[path]]
+
+  digest = hashlib.sha256()
+  external_lines = []
+  for path in sorted(EXTERNAL.glob('*.txt')):
+    content = path.read_text(encoding='utf-8')
+    digest.update(path.name.encode('ascii') + b'\0')
+    digest.update(content.encode('utf-8') + b'\0')
+    external_lines.extend(content.splitlines())
+  actual = digest.hexdigest()
+  if actual != EXTERNAL_SHA256:
+    raise ValueError(f'External corpus digest mismatch: {actual}')
+
+  # Keep evaluation runs strictly out of the external training text.
+  evaluation_texts = held_out + [row[-1] for row in hard]
+  evaluation_runs = {text for text, _ in examples(evaluation_texts, None)}
+  filtered = [line for line in external_lines
+              if not any(run.replace(' ', '') in evaluation_runs
+                         for run in RUN.findall(line))]
+  train.extend(filtered)
   return train, held_out, hard
 
 
@@ -72,7 +97,27 @@ def feature_id(namespace, value):
   return (key ^ (key >> 13)) & (TABLE_SIZE - 1)
 
 
-def features(text):
+def lexical_class(mask):
+  if mask & (PARTICLE | ENDING):
+    return 1
+  if mask & 16:  # DEPENDENT
+    return 2
+  if mask & 32:  # COUNTER
+    return 3
+  if mask & 64:  # AFFIX
+    return 4
+  if mask & 2:  # STEM
+    return 5
+  if mask & 1:  # NOUN
+    return 6
+  return 0
+
+
+def function_class(mask):
+  return ((mask & PARTICLE) != 0) * 2 + ((mask & ENDING) != 0)
+
+
+def features(text, dictionary=None):
   chars = [0, 0, 0, *(ord(char) - 0xac00 + 1 for char in text), 0, 0, 0]
   for i in range(4, len(text) + 3):
     a, b, c, d, e, f = chars[i - 3:i + 3]
@@ -80,7 +125,7 @@ def features(text):
     right = d * 11200 + e
     final = (c - 1) % 28
     onset = (d - 1) // 588
-    values = (
+    values = [
         b, c, d, e,
         left, c * 11200 + d, right,
         (a * 11200 + b) * 11200 + c, left * 11200 + d,
@@ -88,8 +133,21 @@ def features(text):
         left * 11200 * 11200 + right,
         final, onset, final * 19 + onset,
         final * 11200 + d, c * 19 + onset,
-    )
-    yield (0, *(feature_id(j, value) + 1 for j, value in enumerate(values, 1)))
+    ]
+    row = [0, *(feature_id(j, value) + 1 for j, value in enumerate(values, 1))]
+    if dictionary is not None:
+      gap = i - 4 + 1
+      left_mask, left_length = dictionary.ending_at(text, gap)
+      right_mask, right_length = dictionary.starting_at(text, gap)
+      dictionary_values = (
+          lexical_class(left_mask) * 16 + left_length,
+          lexical_class(right_mask) * 16 + right_length,
+          function_class(left_mask),
+          function_class(right_mask),
+      )
+      row.extend(feature_id(j, value) + 1
+                 for j, value in enumerate(dictionary_values, 18))
+    yield tuple(row)
 
 
 def decode(rows, weights, transitions):
@@ -116,7 +174,12 @@ def decode(rows, weights, transitions):
 
 def train(lines):
   """Average online structured-perceptron weights and quantize to int8."""
-  instances = [(list(features(text)), labels) for text, labels in examples(lines)]
+  dictionary_data = DICTIONARY.read_bytes()
+  digest = hashlib.sha256(dictionary_data).hexdigest()
+  if digest != DICTIONARY_SHA256:
+    raise ValueError(f'Dictionary digest mismatch: {digest}')
+  dictionary = Dictionary(dictionary_data)
+  instances = [(list(features(text, dictionary)), labels) for text, labels in examples(lines)]
   weights = [0] * (TABLE_SIZE + 5)  # Bias, hashed features, four transitions.
   total = [0] * len(weights)
   last = [0] * len(weights)

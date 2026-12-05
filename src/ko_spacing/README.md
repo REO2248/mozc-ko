@@ -131,7 +131,7 @@ python src/ko_spacing/train.py --output src/ko_spacing/model.bin
 ```
 
 Training writes the 262,154-byte (about 256 KiB) weight table with SHA-256
-`68ccef3a190c6802f2cb1f4cf10efd9eaad3d05490d6f972cf1073fa1cbdcb2f`.
+`552faf3deb29ab6eaabf0b5fa982ad76b0ba5cf97d44e81c43c079ae9d778725`.
 Regenerate the calibration trailer after training or replacing the model:
 
 ```sh
@@ -139,7 +139,7 @@ python src/ko_spacing/calibrate.py --model src/ko_spacing/model.bin
 ```
 
 The calibrated model is 262,289 bytes and its SHA-256 is
-`d8a9ea01cb32101d165e3cc5dec8092a6ac9dd8c1d34daeaf53d84837118bb8e`.
+`77adef86355a4af583cebf45b56ff8ff480a76011037330d114fd4391740866c`.
 The C++ library checks a pinned 64-bit FNV-1a checksum on the actual
 embedded bytes once, before returning its first result. See
 [NOTICE](NOTICE) for the source license, data and weight dedication.
@@ -159,7 +159,7 @@ python ko_spacing/evaluate.py bazel-bin/ko_spacing/spacing_benchmark.exe
 
 ## Boundary evaluation
 
-The training set has 3,254 lines in 27 domains. Held-out domains are
+The training set has the original 3,254 CC0 lines in 27 domains plus 15,140 normalized external lines: 14,733 Tatoeba Korean sentences (CC BY 2.0 FR), 288 constitutional/legal lines (Korean Copyright Act article 7), and 119 정책브리핑 lines (공공누리 제1유형). `fetch_external_corpus.py` downloads, checksum-verifies, normalizes, deduplicates and domain-labels those sources; the redistributable normalized text and manifest are committed. Exact unspaced evaluation runs are filtered out of external training lines. A 44,048-entry hashed mecab-ko-dic subset (440,488 bytes, Apache-2.0) supplies longest-match and coarse POS features. Held-out domains are
 05 transit, 10 drawing, 15 calendar, 20 customer service, 25 packaging,
 30 photo and 34 chat. All 1,087 rows in `spacing.tsv` and
 `spacing.d/*.tsv` form a separate test set. Neither test set shares an
@@ -199,26 +199,26 @@ At least one candidate matched in 222 runs (56.92%).
 
 | Evaluation set | Runs | Strict gaps | Model P / R / F1 | Baseline P / R / F1 |
 | --- | ---: | ---: | --- | --- |
-| Held-out domains (836 lines) | 985 | 28,132 | 0.9682 / 0.9670 / 0.9676 | 0.3520 / 0.3315 / 0.3415 |
-| Hard-case sentences (1,087 rows) | 1,117 | 26,968 | 0.9390 / 0.9292 / 0.9341 | 0.3507 / 0.3317 / 0.3410 |
-| Hard-case annotated expressions | 1,074 | 4,053 | 0.6598 / 0.6520 / 0.6559 | 0.2324 / 0.3223 / 0.2701 |
+| Held-out domains (836 lines) | 985 | 28,132 | 0.9746 / 0.9681 / 0.9713 | 0.3520 / 0.3315 / 0.3415 |
+| Hard-case sentences (1,087 rows) | 1,117 | 26,968 | 0.9519 / 0.9307 / 0.9412 | 0.3507 / 0.3317 / 0.3410 |
+| Hard-case annotated expressions | 1,074 | 4,053 | 0.7350 / 0.6949 / 0.7144 | 0.2324 / 0.3223 / 0.2701 |
 
 The current model's additional fixed measurements are: held-out eojeol
-F1 0.9253, sentence exact match 467/836 (0.5586), false-space insertion
-rate 0.0165; hard-sentence eojeol F1 0.8526, exact match 384/1,087
-(0.3533), false-space rate 0.0310. The 271 both-allowed gaps receive a
-space in 85.24% of model outputs. Eight Arabic-numeral unit boundaries
+F1 0.9304, sentence exact match 483/836 (0.5778), false-space insertion
+rate 0.0131; hard-sentence eojeol F1 0.8600, exact match 411/1,087
+(0.3781), false-space rate 0.0241. The 271 both-allowed gaps receive a
+space in 76.75% of model outputs. Eight Arabic-numeral unit boundaries
 are style-dependent; the compact model inserts no space at them.
 
 | Right syllables k | P | R | F1 | False-space rate |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 | 0.9875 | 0.7717 | 0.8663 | 0.0051 |
-| 1 | 0.9507 | 0.9714 | 0.9609 | 0.0261 |
-| 2 | 0.9694 | 0.9650 | 0.9672 | 0.0158 |
-| 3 | 0.9680 | 0.9670 | 0.9675 | 0.0166 |
-| 5 | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
-| 8 | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
-| inf | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
+| 0 | 0.9892 | 0.7329 | 0.8419 | 0.0042 |
+| 1 | 0.9606 | 0.9687 | 0.9646 | 0.0206 |
+| 2 | 0.9748 | 0.9669 | 0.9709 | 0.0130 |
+| 3 | 0.9745 | 0.9681 | 0.9712 | 0.0132 |
+| 5 | 0.9746 | 0.9681 | 0.9713 | 0.0131 |
+| 8 | 0.9746 | 0.9681 | 0.9713 | 0.0131 |
+| inf | 0.9746 | 0.9681 | 0.9713 | 0.0131 |
 
 The no-space streaming replay measures a gap from the key completing its
 right syllable. Flicker counts changes between decided labels;
@@ -227,12 +227,17 @@ wrong-stable uses the first or final decided label.
 | Policy | Decision latency | Flicker / boundary | Wrong first | Wrong final | Decided |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Fixed k=5 | 12.54 keys | 0.0000 | 0.0233 | 0.0233 | 0.8260 |
-| Calibrated, max k=3 | 1.62 keys | 0.0040 | 0.0239 | 0.0216 | 0.9903 |
+| Calibrated, max k=3 | 1.71 keys | 0.0064 | 0.0231 | 0.0188 | 0.9889 |
+
+Ablating the learned weights for the two dictionary feature groups on the
+held-out strict boundaries gives: full model F1 0.9713, without lexical
+match features 0.9590, without particle/ending features 0.9610, and
+without all dictionary features 0.9559. Both groups are retained.
 
 On Windows 11 x64 with an Intel Core Ultra 7 265KF, Bazel 9.0.2 and
 clang-cl 23.1.6 in `release_build`, 20,000 calls after 1,000 warmups
-measured p50 **3.00 µs**, p95 **3.20 µs** and p99 **3.50 µs** in complete
-mode and p50 **3.10 µs**, p95 **3.40 µs** and p99 **3.70 µs** in preview.
+measured p50 **12.40 µs**, p95 **12.80 µs** and p99 **27.80 µs** in complete
+mode and p50 **13.40 µs**, p95 **14.20 µs** and p99 **22.20 µs** in preview.
 The benchmark rotates four 64-syllable unspaced strings and includes
 UTF-8 decoding, inference and result construction.
 
