@@ -765,6 +765,32 @@ void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
   state.committed_prefix_owned = false;
 }
 
+// Record the text a TIP-owned commit-only replacement just put in the store.
+// |replaced_units| of the previous owned prefix were overwritten, so drop them
+// before appending the replacement; the owned prefix must describe the store's
+// trailing text exactly or the next eojeol miscounts it.
+void TrackOwnedReplacement(KoreanContextState& state, ITfRange* written,
+                           TfEditCookie cookie, std::wstring_view text,
+                           size_t replaced_units) {
+  if (replaced_units >= state.committed_prefix.size()) {
+    state.committed_prefix.clear();
+  } else if (replaced_units) {
+    state.committed_prefix.resize(state.committed_prefix.size() -
+                                  replaced_units);
+  }
+  state.committed_prefix.append(text);
+  constexpr size_t kOwnedCommitLimit = 128;
+  if (state.committed_prefix.size() > kOwnedCommitLimit) {
+    state.committed_prefix.erase(0, state.committed_prefix.size() -
+                                        kOwnedCommitLimit);
+  }
+  state.committed_prefix_owned = true;
+  if (written && SUCCEEDED(written->Clone(&state.committed_prefix_range))) {
+    state.committed_prefix_range->SetGravity(cookie, TF_GRAVITY_FORWARD,
+                                             TF_GRAVITY_BACKWARD);
+  }
+}
+
 bool CaptureRecentHangul(KoreanContextState& state, ITfRange* committed_range,
                          TfEditCookie cookie, std::wstring_view committed) {
   const bool space = committed.ends_with(L" ");
@@ -3001,6 +3027,7 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       [&](ITfRange* selection, const std::wstring& replacement,
           LONG units) -> Result {
         if (replacement.empty()) return Result::kInvalidated;
+        wil::com_ptr_nothrow<ITfRange> written_range;
         if (!units) {
           const auto insert = ComQuery<ITfInsertAtSelection>(context);
           wil::com_ptr_nothrow<ITfRange> inserted;
@@ -3009,46 +3036,31 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                              &inserted))) {
             return Result::kRetry;
           }
+          inserted->Clone(&written_range);
           state->pending_caret = std::move(inserted);
         } else {
-          bool written = false;
+          // The stable syllables of this word were already written to a
+          // commit-only store. Replace exactly those units in one write. The
+          // store cannot be read back, so a partial deletion has no way to be
+          // verified: never synthesize host Backspace keys to make room. A
+          // posted key can outlive the acceptance (another caret, control,
+          // paste or focus) and erase text the TIP never owned, and a partial
+          // post followed by a failed insert loses text outright. If the range
+          // write is refused, decline the choice and keep the held preedit.
           wil::com_ptr_nothrow<ITfRange> target;
           LONG shifted = 0;
-          if (selection && SUCCEEDED(selection->Clone(&target)) &&
-              SUCCEEDED(target->ShiftStart(cookie, -units, &shifted,
-                                           nullptr)) &&
-              shifted == -units) {
-            const HRESULT written_hr = target->SetText(
-                cookie, 0, replacement.data(), replacement.size());
-            if (SUCCEEDED(written_hr)) {
-              state->pending_caret = std::move(target);
-              written = true;
-            }
+          if (!selection || FAILED(selection->Clone(&target)) ||
+              FAILED(target->ShiftStart(cookie, -units, &shifted, nullptr)) ||
+              shifted != -units ||
+              FAILED(target->SetText(cookie, 0, replacement.data(),
+                                     replacement.size()))) {
+            return Result::kInvalidated;
           }
-          if (!written) {
-            HWND host = work.window;
-            if (!host || !::IsWindow(host)) host = ::GetFocus();
-            if (!host || !::IsWindow(host)) {
-              return Result::kInvalidated;
-            }
-            constexpr LPARAM scan_code = LPARAM{0x0e} << 16;
-            const LPARAM down =
-                LPARAM{1} | scan_code | TipEditSession::kKoreanReplay;
-            const LPARAM up = down | (LPARAM{3} << 30);
-            for (LONG i = 0; i < units; ++i) {
-              if (!::PostMessageW(host, WM_KEYDOWN, VK_BACK, down) ||
-                  !::PostMessageW(host, WM_KEYUP, VK_BACK, up)) {
-                return Result::kInvalidated;
-              }
-            }
-            state->pending_hanja_replacement = replacement;
-            state->pending_hanja_window = host;
-            state->pending_hanja_focus_revision = work.focus_revision;
-            state->pending_hanja_backspaces = units;
-            state->pending_hanja_write_ready = false;
-            service->PostKoreanWork();
-          }
+          target->Clone(&written_range);
+          state->pending_caret = std::move(target);
         }
+        TrackOwnedReplacement(*state, written_range.get(), cookie, replacement,
+                              static_cast<size_t>(units));
         *eaten = TRUE;
         if (!is_current()) {
           return Result::kInvalidated;

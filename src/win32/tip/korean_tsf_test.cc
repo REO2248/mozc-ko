@@ -2310,7 +2310,7 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
   EXPECT_EQ(store_->text, L"");
 }
 
-TEST_F(KoreanTsfTest, LegacyTransitoryHanjaFallsBackWhenPrefixReplacementIsRefused) {
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesWhenThePrefixCannotBeReplaced) {
   MarkLegacyTransitory();
   TypePhysical("gkrry");
   // The stable syllable is already in the store; only 교 is held.
@@ -2322,28 +2322,24 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaFallsBackWhenPrefixReplacementIsRefus
   EXPECT_EQ(State().session.candidate_reading(), "학교");
 
   // The store refuses the range replacement of the committed syllable. The
-  // TIP owns that syllable, so it erases exactly that visible prefix through
-  // host Backspace keys and inserts the choice in a later edit session.
+  // TIP must not synthesize host Backspace keys or otherwise erase text it
+  // cannot verify; the choice is dropped and the held preedit survives.
   store_->deny_set_text = true;
-  Key('1', 0, false);
-  EXPECT_EQ(State().pending_hanja_backspaces, 1);
-  EXPECT_EQ(State().pending_hanja_replacement, L"學校");
+  const int writes = store_->writes;
+  Key('1');
+  service_.Pump();
+  EXPECT_EQ(store_->writes, writes);
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "교");
   EXPECT_EQ(service_.replays, replays)
-      << "a candidate selection key must never be replayed to the host";
+      << "a declined conversion must not replay the selection key";
 
-  store_->SetDocument(L"");
-  store_->PlaceCaret(0);
-  State().pending_hanja_backspaces = 0;
-  State().pending_hanja_write_ready = true;
+  // Ordinary commit still delivers the untouched syllable once.
   store_->deny_set_text = false;
-  for (int attempt = 0;
-       attempt < 32 && !State().pending_hanja_replacement.empty(); ++attempt) {
-    service_.PumpKoreanWork();
-    if (store_->HasPending()) store_->GrantPending();
-    service_.Pump();
-  }
-  EXPECT_TRUE(State().pending_hanja_replacement.empty());
-  EXPECT_EQ(store_->text, L"學校");
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesAfterExternalCaretMove) {
@@ -3886,26 +3882,49 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionReplacesOwnedPrefix) {
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_TRUE(State().suggestion_from_unwritten_preedit);
 
-  // Real CUAS stores can refuse the direct range replacement. The fallback
-  // erases only the TIP-owned visible prefix, then inserts the completion in a
-  // later edit session.
+  // The store accepts the verified one-shot replacement of the TIP-owned
+  // prefix, so the completion lands without any host key synthesis. Arm the
+  // list with a navigation key so a digit selects it: that path keeps the
+  // commit-only prefix tracking live, unlike a boundary key such as Tab.
+  Key(VK_DOWN);
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  const int replays = service_.replays;
+  Key('1');
+  EXPECT_EQ(store_->text, L"있습니다");
+  EXPECT_EQ(service_.replays, replays);
+  // The owned prefix must describe the text now in the store, not the
+  // pre-completion tail; otherwise the next eojeol miscounts its prefix.
+  EXPECT_EQ(State().committed_prefix, L"있습니다");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryCompletionDeclinesWhenPrefixIsRefused) {
+  MarkLegacyTransitory();
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type("dl");
+  Key('T', 0, true, /*shift=*/true);
+  Type("tmqsl");
+  ASSERT_EQ(store_->text, L"있습");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  ASSERT_TRUE(State().suggestion_from_unwritten_preedit);
+
+  // A store that refuses the range replacement must not be edited by posted
+  // host Backspace keys: that erasure cannot be verified, cannot be cancelled,
+  // and may land in another caret or control. The completion is dropped, the
+  // held preedit commits normally, and Tab goes to the host. The already
+  // written prefix must remain untouched.
   store_->deny_set_text = true;
   Key(VK_TAB, 0, false);
-  EXPECT_EQ(State().pending_hanja_backspaces, 2);
-  ASSERT_FALSE(State().pending_hanja_replacement.empty());
-  store_->SetDocument(L"");
-  store_->PlaceCaret(0);
-  State().pending_hanja_backspaces = 0;
-  State().pending_hanja_write_ready = true;
-  store_->deny_set_text = false;
-  for (int attempt = 0;
-       attempt < 32 && !State().pending_hanja_replacement.empty(); ++attempt) {
-    service_.PumpKoreanWork();
-    if (store_->HasPending()) store_->GrantPending();
-    service_.Pump();
-  }
-  EXPECT_TRUE(State().pending_hanja_replacement.empty());
-  EXPECT_EQ(store_->text, L"있습니다");
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"있습니");
+  EXPECT_TRUE(store_->text.starts_with(L"있습"))
+      << "a declined completion must never erase the owned prefix";
+  EXPECT_FALSE(State().session.IsComposing());
+  EXPECT_EQ(service_.last_replay_key.wparam, VK_TAB);
 }
 
 TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
