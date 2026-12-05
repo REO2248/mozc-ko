@@ -7,6 +7,7 @@ Requires the GitHub CLI (`gh`) authenticated for REO2248/mozc-ko.
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 REMOTE = "github"
 REPO = "REO2248/mozc-ko"
-WORKFLOWS = {"linux": "Linux", "windows": "Windows"}
+WORKFLOWS = {"linux": "CI for Linux", "windows": "CI for Windows"}
 
 
 def git(*args, input_text=None):

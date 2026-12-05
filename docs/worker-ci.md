@@ -22,8 +22,8 @@ gh pr create --base master --fill   # if needed
 gh pr checks --watch
 
 # Manual dispatch
-gh workflow run Linux --ref "$(git branch --show-current)"
-gh workflow run Windows --ref "$(git branch --show-current)"
+gh workflow run "CI for Linux" --ref "$(git branch --show-current)"
+gh workflow run "CI for Windows" --ref "$(git branch --show-current)"
 
 # Re-run a completed run to measure warm cache time
 gh run rerun <run-id>

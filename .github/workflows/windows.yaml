@@ -95,7 +95,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk build //:package --config release_build `
+          bazelisk build //:package --config release_build --keep_going `
             --disk_cache="$env:GITHUB_WORKSPACE\.bazel-cache\disk" `
             --repository_cache="$env:GITHUB_WORKSPACE\.bazel-cache\repository"
 
@@ -112,7 +112,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ""
         run: |
-          bazelisk test --config release_build `
+          bazelisk test --config release_build --keep_going `
             --disk_cache="$env:GITHUB_WORKSPACE\.bazel-cache\disk" `
             --repository_cache="$env:GITHUB_WORKSPACE\.bazel-cache\repository" `
             --test_output=errors --build_event_json_file=bep.jsonl `
