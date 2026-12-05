@@ -515,6 +515,7 @@ class TextStore final
     if (start) *start = at;
     if (end) *end = flags & TS_IAS_QUERYONLY ? selection.acpEnd : at + size;
     if (flags & TS_IAS_QUERYONLY) return S_OK;
+    if (fail_insert) return E_FAIL;
     // The fake distinguishes a range replacement from the insertion used by
     // ordinary typing so a test can refuse only the former.
     const bool saved = deny_set_text;
@@ -723,6 +724,7 @@ class TextStore final
   bool no_hidden_text = true;
   bool fail_selection = false;
   bool fail_get_text = false;
+  bool fail_insert = false;
   bool deny_set_text = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
@@ -2065,6 +2067,114 @@ TEST_F(KoreanTsfTest, LegacyTransitoryQueuedTabCommitsThenReplaysOnce) {
   EXPECT_EQ(State().input_revision, service_.last_replay_key.input_revision);
 }
 
+TEST_F(KoreanTsfTest, LegacyTransitoryFailedBoundaryWriteKeepsHeldWord) {
+  MarkLegacyTransitory();
+  service_.replay_accepts = true;
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_EQ(State().session.Preedit(), "학교");
+
+  store_->fail_insert = true;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  const int replays = service_.replays;
+  Key(VK_TAB, 0, false);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  FinishQueuedKeys();
+  service_.Pump();
+
+  EXPECT_EQ(store_->text, L"");
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "학교");
+  EXPECT_EQ(service_.replays, replays)
+      << "a boundary that could not write must not pass ahead of the word";
+
+  store_->fail_insert = false;
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryCaretMoveDuringWriteRetryKeepsHeldWord) {
+  store_->SetDocument(L"abc");
+  store_->PlaceCaret(store_->End());
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+
+  store_->fail_insert = true;
+  store_->deny_sync = true;
+  store_->hold_async = true;
+  Key(VK_TAB, 0, false);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  // The first write failed before touching the store. Move the caret before
+  // the retry; the retry must be cancelled without dropping the unwritten word.
+  store_->hold_async = true;
+  store_->fail_insert = false;
+  store_->PlaceCaret(0);
+  ASSERT_TRUE(WaitForPendingLock());
+  store_->GrantPending();
+  FinishQueuedKeys();
+  service_.Pump();
+
+  EXPECT_EQ(store_->text, L"abc");
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "학교");
+
+  store_->PlaceCaret(store_->End());
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"abc학교");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryAsyncClickCommitsAtOriginalCaret) {
+  store_->SetDocument(L"ab");
+  store_->PlaceCaret(store_->End());
+  MarkLegacyTransitory();
+  Type("gk");
+  ASSERT_EQ(State().session.Preedit(), "하");
+
+  ++store_->refused;
+  store_->hold_async = true;
+  ASSERT_TRUE(TipEditSession::SubmitKorean(&service_, context_.get(), true));
+  ASSERT_TRUE(WaitForPendingLock());
+  // The click is delivered before the asynchronous close edit. Committing at
+  // the current caret would move the held syllable to the wrong position.
+  store_->PlaceCaret(0);
+  store_->GrantPending();
+  service_.Pump();
+
+  EXPECT_EQ(store_->text, L"ab하");
+  EXPECT_FALSE(State().session.IsComposing());
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryProtectedScopeHidesHeldWordWithoutDroppingIt) {
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_TRUE(State().session.IsComposing());
+  ASSERT_GT(service_.rendered, 0);
+
+  store_->SetScope(IS_PRIVATE);
+  TipEditSession::OnLayoutChangedAsync(&service_, context_.get());
+  service_.Pump();
+  const int rendered = service_.rendered;
+  const int writes = store_->writes;
+  Key(VK_HANJA);
+
+  EXPECT_EQ(service_.rendered, rendered)
+      << "the held word must not be shown in a private scope";
+  EXPECT_EQ(store_->writes, writes);
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_EQ(store_->text, L"");
+
+  store_->SetScope(IS_TEXT);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryClickCommitsBeforeReattach) {
   MarkLegacyTransitory();
   ReattachedWindow other(*store_);
@@ -2299,6 +2409,69 @@ TEST_F(KoreanTsfTest, TransitoryExtensionHanjaWritesHeldWordOnce) {
   EXPECT_FALSE(State().pending_parent_hanja_write);
   EXPECT_EQ(store_->text, L"學校");
   EXPECT_EQ(full_store->text, L"");
+}
+
+TEST_F(KoreanTsfTest, TransitoryExtensionParentHanjaVerificationFailureSuppressesWrite) {
+  wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
+  ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
+  wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
+  ASSERT_TRUE(full_store);
+  full_store->window = store_->window;
+  ITfContext* full_context_raw = nullptr;
+  TfEditCookie full_owner = TF_INVALID_COOKIE;
+  ASSERT_TRUE(SUCCEEDED(full_document->CreateContext(
+      owner_id_, 0, static_cast<ITextStoreACP*>(full_store.get()),
+      &full_context_raw, &full_owner)));
+  wil::com_ptr_nothrow<ITfContext> full_context = full_context_raw;
+  ASSERT_TRUE(SUCCEEDED(full_document->Push(full_context.get())));
+  const auto pop_context = wil::scope_exit([&] {
+    full_document->Pop(TF_POPF_ALL);
+    full_context.reset();
+  });
+  full_store->SetDocument(L"외부");
+  full_store->PlaceCaret(full_store->End());
+
+  store_->transitory = true;
+  const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+  ASSERT_TRUE(compartments);
+  wil::com_ptr_nothrow<ITfCompartment> parent;
+  ASSERT_TRUE(SUCCEEDED(compartments->GetCompartment(
+      GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &parent)));
+  full_document.get()->AddRef();
+  const auto release_parent =
+      wil::scope_exit([&] { full_document.get()->Release(); });
+  VARIANT value = {};
+  value.vt = VT_UNKNOWN;
+  value.punkVal = full_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+
+  auto& state = State();
+  state.pending_parent_hanja_replacement = L"學";
+  state.pending_parent_hanja_original = L"학";
+  full_context.copy_to(state.pending_parent_hanja_context.put());
+  state.pending_parent_hanja_units = 1;
+  state.pending_parent_hanja_focus_revision =
+      service_.GetThreadContext()->GetFocusRevision();
+  state.pending_parent_hanja_input_revision = state.input_revision;
+  state.pending_parent_hanja_selection_revision.reset();
+  state.pending_parent_hanja_write = true;
+  const int writes = full_store->writes;
+
+  TipEditSession::ContinueKoreanWork(&service_, context_.get());
+  for (int i = 0; i < 32 && state.pending_parent_hanja_write; ++i) {
+    service_.PumpKoreanWork();
+    if (full_store->HasPending()) {
+      full_store->GrantPending();
+    } else {
+      service_.DispatchPostedMessage();
+    }
+  }
+  service_.Pump();
+
+  EXPECT_FALSE(state.pending_parent_hanja_write);
+  EXPECT_EQ(full_store->writes, writes)
+      << "verification failure must suppress the parent write";
+  EXPECT_EQ(full_store->text, L"외부");
 }
 
 TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {

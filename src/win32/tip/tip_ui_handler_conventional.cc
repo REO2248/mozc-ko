@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/log/check.h"
 #include "base/const.h"
@@ -416,6 +417,18 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   if (korean->session.HasSuggestions() &&
       !text_service->CanShowKoreanSuggestion(context, read_cookie)) {
     korean->CancelSuggestions();
+    return;
+  }
+  wil::com_ptr_nothrow<ITfRange> selection;
+  std::vector<InputScope> scopes;
+  if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(context, read_cookie,
+                                                  &selection, nullptr)) &&
+      selection &&
+      SUCCEEDED(TipRangeUtil::GetInputScopes(selection.get(), read_cookie,
+                                             &scopes)) &&
+      !scopes.empty() &&
+      (!TipInputModeManager::AllowsKoreanInput(scopes) ||
+       std::ranges::find(scopes, IS_PRIVATE) != scopes.end())) {
     return;
   }
   const auto* rows = korean->session.candidates();

@@ -201,6 +201,22 @@ struct KoreanContextState {
     close = {};
   }
 
+  // A commit-only word exists only in |session| until its boundary. If the
+  // boundary write could not run, dropping that session would erase text the
+  // host never received. Keep the word and the owned prefix record; conversion
+  // is still protected by the normal caret and scope validation.
+  void AbandonFailedHeldEdit() {
+    ClearPendingParentHanja();
+    ClearPendingParentSpacing();
+    CancelHanja();
+    CancelSuggestions();
+    edit.reset();
+    preedit_start.reset();
+    deferred_no_space.reset();
+    pending_caret.reset();
+    close = {};
+  }
+
   KoreanSession session;
   // Window attached to the context when the commit-only path last held a
   // preedit inside the session. A transitory context is re-attached to another

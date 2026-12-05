@@ -123,6 +123,21 @@ bool MatchesKoreanFocus(TipTextService* service, ITfContext* context,
 bool RequestKoreanKeyAsync(TipTextService* service, ITfContext* context,
                            const std::shared_ptr<KoreanContextState>& state);
 
+bool PreserveFailedHeldEdit(ITfContext* context,
+                            const std::shared_ptr<KoreanContextState>& state) {
+  if (!TipEditSessionImpl::UsesCommitOnlyKoreanInput(context) ||
+      !state->session.HeldWordMode() || !state->session.IsComposing()) {
+    return false;
+  }
+  state->AbandonFailedHeldEdit();
+  if (!state->keys.empty()) {
+    // The boundary key cannot be replayed before text that was never written.
+    // Keep the held word and consume this key; the user can repeat it.
+    state->keys.front().consumed = true;
+  }
+  return true;
+}
+
 // Hands a key the TIP does not claim back to the host through the native
 // replay hook, if the key is still current.
 bool ReplayHostKey(TipTextService* service, ITfContext* context,
@@ -180,8 +195,10 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
         return S_OK;
       }
       const bool had_candidates = state_->session.candidates() != nullptr;
-      state_->AbandonEdit();
-      if (had_candidates) {
+      if (!PreserveFailedHeldEdit(context_.get(), state_)) {
+        state_->AbandonEdit();
+      }
+      if (had_candidates || state_->session.IsComposing()) {
         service_->PostUIUpdateMessage();
       }
     }
@@ -403,7 +420,9 @@ bool RequestKoreanKeyAsync(TipTextService* service, ITfContext* context,
       break;
     }
   }
-  state->AbandonEdit();
+  if (!PreserveFailedHeldEdit(context, state)) {
+    state->AbandonEdit();
+  }
   return false;
 }
 
