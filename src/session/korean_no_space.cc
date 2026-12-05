@@ -35,6 +35,37 @@ static_assert(KoreanSession::kMaxNoSpaceSyllables <=
 static_assert(kMaxCommitBytes + kPreviewBytes <
               KoreanSession::kMaxNoSpaceSyllables * kSyllableBytes);
 
+uint64_t BoundaryKey(std::string_view raw, size_t gap) {
+  constexpr uint64_t kOffset = 0xcbf29ce484222325ULL;
+  constexpr uint64_t kPrime = 0x100000001b3ULL;
+  uint64_t hash = kOffset;
+  const auto mix = [&hash](char byte) {
+    hash = (hash ^ static_cast<unsigned char>(byte)) * kPrime;
+  };
+  const size_t left = gap > 4 * kSyllableBytes ? gap - 4 * kSyllableBytes : 0;
+  // Use one right syllable with its coda removed. A longer or coda-sensitive
+  // right window would change as typing continues, so the preference could
+  // never suppress its own trigger.
+  const size_t right = std::min(raw.size(), gap + kSyllableBytes);
+  for (size_t i = left; i < gap; ++i) mix(raw[i]);
+  mix(static_cast<char>(0xff));
+  if (right - gap == kSyllableBytes) {
+    const auto b0 = static_cast<unsigned char>(raw[gap]);
+    const auto b1 = static_cast<unsigned char>(raw[gap + 1]);
+    const auto b2 = static_cast<unsigned char>(raw[gap + 2]);
+    const char32_t c = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    if (const auto syllable = hangul::DecomposeSyllable(c)) {
+      const char32_t without_coda = c - (c - 0xac00) % hangul::kTCount;
+      mix(static_cast<char>(0xe0 | (without_coda >> 12)));
+      mix(static_cast<char>(0x80 | ((without_coda >> 6) & 0x3f)));
+      mix(static_cast<char>(0x80 | (without_coda & 0x3f)));
+      return hash;
+    }
+  }
+  for (size_t i = gap; i < right; ++i) mix(raw[i]);
+  return hash;
+}
+
 size_t InitialHangulBytes(std::string_view text) {
   size_t bytes = 0;
   for (char32_t codepoint : Utf8AsChars32(text)) {
@@ -75,6 +106,9 @@ void KoreanSession::ClearNoSpacePreedit() {
   no_space_frozen_splits_.clear();
   no_space_focus_.reset();
   no_space_caret_.reset();
+  no_space_auto_gap_.reset();
+  no_space_auto_backspace_armed_ = false;
+  no_space_auto_backspace_cooldown_ = false;
 }
 
 std::string KoreanSession::RawNoSpacePreedit() const {
@@ -116,7 +150,21 @@ std::string KoreanSession::FocusedNoSpaceReading() const {
   return raw.substr(start, end - start);
 }
 
+std::optional<bool> KoreanSession::LearnedNoSpaceBoundary(
+    std::string_view raw, size_t gap) const {
+  if (!model_ || gap == 0 || gap >= raw.size()) return std::nullopt;
+  return model_->BoundaryPreference(BoundaryKey(raw, gap));
+}
+
+void KoreanSession::LearnNoSpaceBoundary(std::string_view raw, size_t gap,
+                                         bool space) const {
+  if (model_ && gap > 0 && gap < raw.size()) {
+    model_->LearnBoundary(BoundaryKey(raw, gap), space);
+  }
+}
+
 void KoreanSession::ProposeNoSpaceBoundaries(std::string_view raw) {
+  const std::vector<size_t> previous_gaps = no_space_gaps_;
   no_space_gaps_.clear();
   if (raw.size() <= kSyllableBytes) return;
 
@@ -126,19 +174,20 @@ void KoreanSession::ProposeNoSpaceBoundaries(std::string_view raw) {
   std::vector<size_t> spaces;
   std::vector<size_t> joins;
   size_t start = 0;
-  const size_t constrained_through = std::max(
-      no_space_frozen_through_,
-      no_space_pins_.empty() ? size_t{0} : no_space_pins_.rbegin()->first);
   for (size_t gap = kSyllableBytes;
-       gap < raw.size() && gap <= constrained_through &&
-       gap <= no_space_prefix_.size();
+       gap < raw.size() && gap <= no_space_prefix_.size();
        gap += kSyllableBytes) {
     const auto pin = no_space_pins_.find(gap);
-    if (pin == no_space_pins_.end() && gap > no_space_frozen_through_) continue;
-    const bool split =
-        pin == no_space_pins_.end()
-            ? std::ranges::binary_search(no_space_frozen_splits_, gap)
-            : pin->second;
+    std::optional<bool> decision;
+    if (pin != no_space_pins_.end()) {
+      decision = pin->second;
+    } else if (gap <= no_space_frozen_through_) {
+      decision = std::ranges::binary_search(no_space_frozen_splits_, gap);
+    } else {
+      decision = LearnedNoSpaceBoundary(raw, gap);
+    }
+    if (!decision) continue;
+    const bool split = *decision;
     if (split) {
       constrained.append(raw.substr(start, gap - start));
       spaces.push_back(constrained.size());
@@ -177,9 +226,28 @@ void KoreanSession::ProposeNoSpaceBoundaries(std::string_view raw) {
   no_space_gaps_.erase(
       std::unique(no_space_gaps_.begin(), no_space_gaps_.end()),
       no_space_gaps_.end());
+
+  std::optional<size_t> added;
+  for (size_t gap : no_space_gaps_) {
+    if (!no_space_pins_.contains(gap) &&
+        gap > no_space_frozen_through_ &&
+        !std::ranges::binary_search(previous_gaps, gap)) {
+      added = gap;
+    }
+  }
+  if (added && !no_space_auto_backspace_cooldown_) {
+    no_space_auto_gap_ = *added;
+    no_space_auto_backspace_armed_ = true;
+  } else if (no_space_auto_gap_ &&
+             (!std::ranges::binary_search(no_space_gaps_, *no_space_auto_gap_) ||
+              no_space_pins_.contains(*no_space_auto_gap_))) {
+    no_space_auto_gap_.reset();
+    no_space_auto_backspace_armed_ = false;
+  }
 }
 
-void KoreanSession::EditNoSpaceBoundaries(const Key& key, size_t size) {
+void KoreanSession::EditNoSpaceBoundaries(const Key& key, std::string_view raw) {
+  const size_t size = raw.size();
   const auto [start, end] = NoSpaceFocus(size);
   const auto after = std::ranges::upper_bound(no_space_gaps_, end);
   const size_t next_end = after == no_space_gaps_.end() ? size : *after;
@@ -238,6 +306,11 @@ void KoreanSession::EditNoSpaceBoundaries(const Key& key, size_t size) {
        gap += kSyllableBytes) {
     no_space_pins_[gap] = gap == split;
   }
+  if (key.spacing_edit == Edit::kSplit && split != 0) {
+    LearnNoSpaceBoundary(raw, split, true);
+  } else if (key.spacing_edit == Edit::kJoin && end < size) {
+    LearnNoSpaceBoundary(raw, end, false);
+  }
   no_space_focus_ = start;
   no_space_caret_.reset();
 }
@@ -292,6 +365,9 @@ KoreanSession::Output KoreanSession::ShowNoSpacePreedit(std::string commit,
     no_space_pins_ = std::move(remaining_pins);
     no_space_focus_.reset();
     no_space_caret_.reset();
+    no_space_auto_gap_.reset();
+    no_space_auto_backspace_armed_ = false;
+    no_space_auto_backspace_cooldown_ = false;
     ProposeNoSpaceBoundaries(raw);
   }
 
@@ -391,13 +467,29 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
     return {{.preedit = RawNoSpacePreedit()}};
   }
   if (key.horizontal_arrow || key.spacing_edit != Edit::kNone) {
+    no_space_auto_backspace_armed_ = false;
     no_space_unspaced_ = false;
-    EditNoSpaceBoundaries(key, RawNoSpacePreedit().size());
+    EditNoSpaceBoundaries(key, RawNoSpacePreedit());
     return ShowNoSpacePreedit();
   }
   if (key.kind == Kind::kPhysical || key.kind == Kind::kBackspace) {
     const bool was_unspaced = std::exchange(no_space_unspaced_, false);
     const bool backspace = key.kind == Kind::kBackspace;
+    const std::string raw_before = RawNoSpacePreedit();
+    if (backspace && no_space_auto_backspace_armed_ && no_space_auto_gap_ &&
+        *no_space_auto_gap_ < raw_before.size() &&
+        *no_space_auto_gap_ <= no_space_prefix_.size()) {
+      no_space_pins_[*no_space_auto_gap_] = false;
+      LearnNoSpaceBoundary(raw_before, *no_space_auto_gap_, false);
+      no_space_auto_gap_.reset();
+      no_space_auto_backspace_armed_ = false;
+      no_space_auto_backspace_cooldown_ = true;
+      return ShowNoSpacePreedit();
+    }
+    if (!backspace) {
+      no_space_auto_backspace_armed_ = false;
+      no_space_auto_backspace_cooldown_ = false;
+    }
     auto output = SendCompositionKey(key, true, nullptr);
     no_space_focus_.reset();
     no_space_caret_.reset();

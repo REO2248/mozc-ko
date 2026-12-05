@@ -2932,6 +2932,88 @@ TEST_F(KoreanTsfTest, NoSpaceCompositionCommitsStablePrefixes) {
             << latency_ms[(95 * latency_ms.size() - 1) / 100] << " ms\n";
 }
 
+
+TEST_F(KoreanTsfTest, NoSpaceBackspaceUndoAndBoundaryLearning) {
+  KoreanSuggestionModel::ClearHistory();
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_learning(true);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  service_.private_context.ApplyKoreanInputSettings();
+  State().session.SetNoSpaceMode(true);
+  constexpr std::string_view keys = "dhsmfskfTlrkwhgdkdy";
+  const auto type_until_space = [&]() {
+    size_t count = 0;
+    for (const char c : keys) {
+      const bool shift = c >= 'A' && c <= 'Z';
+      Key(static_cast<UINT>((c - (shift ? 'A' : 'a')) + 'A'), /*scan=*/0,
+          /*pump=*/false);
+      service_.Pump();
+      ++count;
+      if (State().session.Preedit().find(' ') != std::string::npos) break;
+    }
+    return count;
+  };
+
+  const size_t trigger_keys = type_until_space();
+  const std::string spaced = State().session.Preedit();
+  ASSERT_NE(spaced.find(' '), std::string::npos);
+  const std::string raw = State().session.RawNoSpacePreedit();
+  Key(VK_BACK);
+  EXPECT_EQ(State().session.RawNoSpacePreedit(), raw);
+  EXPECT_LT(std::count(State().session.Preedit().begin(),
+                       State().session.Preedit().end(), ' '),
+            std::count(spaced.begin(), spaced.end(), ' '));
+  Key(VK_BACK);
+  EXPECT_NE(State().session.RawNoSpacePreedit(), raw);
+  Key(VK_RETURN);
+
+  type_until_space();
+  Key(VK_BACK);
+  Key(VK_RETURN);
+
+  size_t typed = 0;
+  for (const char c : keys) {
+    if (typed++ == trigger_keys) break;
+    const bool shift = c >= 'A' && c <= 'Z';
+    Key(static_cast<UINT>((c - (shift ? 'A' : 'a')) + 'A'), /*scan=*/0,
+        /*pump=*/false);
+    service_.Pump();
+  }
+  const std::string learned = State().session.Preedit();
+  ASSERT_LT(6, learned.size());
+  EXPECT_NE(learned[6], ' ');
+  Key(VK_RETURN);
+  KoreanSuggestionModel::ClearHistory();
+}
+
+TEST_F(KoreanTsfTest, NoSpaceProtectedScopeDoesNotLearnBoundaries) {
+  KoreanSuggestionModel::ClearHistory();
+  auto settings = config::KoreanConfig::default_instance();
+  settings.set_learning(true);
+  ASSERT_TRUE(service_.private_context.RefreshKoreanConfig(settings));
+  service_.private_context.ApplyKoreanInputSettings();
+  State().session.SetNoSpaceMode(true);
+  store_->SetScope(IS_PASSWORD);
+  Type("dhsmfskfTlrkwhgdkdy");
+  EXPECT_FALSE(State().session.HasNoSpacePreedit());
+  Key(VK_BACK);
+  Key(VK_RETURN);
+
+  store_->SetScope(IS_DEFAULT);
+  State().session.SetNoSpaceMode(true);
+  for (const char c : std::string_view("dhsmfskfTlrkwhgdkdy")) {
+    const bool shift = c >= 'A' && c <= 'Z';
+    Key(static_cast<UINT>((c - (shift ? 'A' : 'a')) + 'A'), /*scan=*/0,
+        /*pump=*/false);
+    service_.Pump();
+    if (State().session.Preedit().find(' ') != std::string::npos) break;
+  }
+  EXPECT_TRUE(State().session.HasNoSpacePreedit());
+  EXPECT_NE(State().session.Preedit().find(' '), std::string::npos);
+  Key(VK_RETURN);
+  KoreanSuggestionModel::ClearHistory();
+}
+
 TEST_F(KoreanTsfTest, NoSpaceDisabledInPrivateAndStructuredScopes) {
   service_.private_context.ApplyKoreanInputSettings();
   State().session.SetNoSpaceMode(true);

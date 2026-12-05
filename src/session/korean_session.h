@@ -286,7 +286,10 @@ class KoreanSession {
   Output ShowNoSpacePreedit(std::string commit = {}, bool consumed = true);
   void ClearNoSpacePreedit();
   void ProposeNoSpaceBoundaries(std::string_view raw);
-  void EditNoSpaceBoundaries(const Key& key, size_t size);
+  void EditNoSpaceBoundaries(const Key& key, std::string_view raw);
+  std::optional<bool> LearnedNoSpaceBoundary(std::string_view raw,
+                                             size_t gap) const;
+  void LearnNoSpaceBoundary(std::string_view raw, size_t gap, bool space) const;
   std::pair<size_t, size_t> NoSpaceFocus(size_t size) const;
   std::string FormatNoSpace(std::string_view raw) const;
 
@@ -324,6 +327,9 @@ class KoreanSession {
   std::vector<size_t> no_space_frozen_splits_;
   std::optional<size_t> no_space_focus_;
   std::optional<size_t> no_space_caret_;
+  std::optional<size_t> no_space_auto_gap_;
+  bool no_space_auto_backspace_armed_ = false;
+  bool no_space_auto_backspace_cooldown_ = false;
 };
 
 }  // namespace mozc

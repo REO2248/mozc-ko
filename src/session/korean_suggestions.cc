@@ -353,6 +353,25 @@ void KoreanSuggestionModel::Learn(const Learning& learning) const {
   }
 }
 
+void KoreanSuggestionModel::LearnBoundary(uint64_t key, bool space) const {
+  if (!options_.learning) return;
+  auto& state = Prediction();
+  std::unique_lock lock(state.mutex, std::try_to_lock);
+  if (!lock || !state.predictor) return;
+  state.predictor->LearnBoundary(key, space, FieldMode::kPersonalized,
+                                 std::time(nullptr));
+}
+
+std::optional<bool> KoreanSuggestionModel::BoundaryPreference(
+    uint64_t key) const {
+  if (!options_.learning) return std::nullopt;
+  auto& state = Prediction();
+  std::unique_lock lock(state.mutex, std::try_to_lock);
+  if (!lock || !state.predictor) return std::nullopt;
+  return state.predictor->BoundaryPreference(key, FieldMode::kPersonalized,
+                                             std::time(nullptr));
+}
+
 bool KoreanSuggestionModel::ClearHistory() {
   auto& state = Prediction();
   std::unique_lock lock(state.mutex, std::try_to_lock);
