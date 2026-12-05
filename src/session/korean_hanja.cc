@@ -385,7 +385,7 @@ bool KoreanSession::StartHanja(const HanjaRequest& request) {
                                    ->Lookup(KoreanUserDictionary::Match::kExact,
                                             conversion.normalized, 1)
                                    .empty()))) {
-      std::erase(spans, whole);
+      std::erase_if(spans, [&](const HanjaSpan& span) { return span == whole; });
       spans.insert(spans.begin(), whole);
       if (ShowHanjaWord()) return true;
       spans.erase(spans.begin());
