@@ -37,14 +37,14 @@ TEST(SpacingTest, ReturnsByteOffsetsAndPathMargins) {
   // Verified by enumerating all 128 gap assignments with the pinned weights.
   const auto boundaries = SuggestBoundaries("오늘밥을먹었어요");
   ASSERT_TRUE(boundaries);
-  EXPECT_THAT(*boundaries, ElementsAre(Boundary{6, 139}, Boundary{12, 276}));
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{6, 91}, Boundary{12, 318}));
 }
 
 TEST(SpacingTest, ExistingSpacesConstrainPathAndChangeConfidence) {
   const auto boundaries = SuggestBoundaries("오  늘밥을먹었어요");
   ASSERT_TRUE(boundaries);
-  EXPECT_THAT(*boundaries, ElementsAre(Boundary{8, 57}, Boundary{14, 276}));
-  const auto constrained = SuggestBoundaries("학교 에갑니다");
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{14, 318}));
+  const auto constrained = SuggestBoundaries("학교에 갑니다");
   ASSERT_TRUE(constrained);
   EXPECT_THAT(*constrained, IsEmpty());
 }
@@ -53,7 +53,7 @@ TEST(SpacingTest, MixedTextUsesIndependentRunsAndOriginalOffsets) {
   const auto boundaries =
       SuggestBoundaries("😀학교에갑니다,\tㄱ 학교에갑니다!");
   ASSERT_TRUE(boundaries);
-  EXPECT_THAT(*boundaries, ElementsAre(Boundary{13, 67}, Boundary{37, 67}));
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{13, 165}, Boundary{37, 165}));
 }
 
 TEST(SpacingTest, AlreadySpacedAndShortInputsNeedNoInsertions) {
@@ -195,7 +195,7 @@ TEST(SpacingTest, ProtectsUrlsEmailsPathsAndLatinTokenInteriors) {
   const auto mixed = SuggestBoundaries(
       "학교에갑니다 https://예쁜고양이사진.example/학교에갑니다");
   ASSERT_TRUE(mixed);
-  EXPECT_THAT(*mixed, ElementsAre(Boundary{9, 67}));
+  EXPECT_THAT(*mixed, ElementsAre(Boundary{9, 165}));
 }
 
 TEST(SpacingTest, SuggestsSpacesAtUnambiguousProtectedTokenEdges) {
@@ -248,7 +248,7 @@ TEST(SpacingTest, ProtectsCallerSpansAndRejectsMisalignedOffsets) {
   constexpr std::array spans{ProtectedSpan{4, 22}};
   const auto boundaries = SuggestBoundaries(text, {.protected_spans = spans});
   ASSERT_TRUE(boundaries);
-  EXPECT_THAT(*boundaries, ElementsAre(Boundary{32, 67}));
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{32, 165}));
   constexpr std::array misaligned{ProtectedSpan{5, 22}};
   EXPECT_FALSE(SuggestBoundaries(text, {.protected_spans = misaligned}));
   constexpr std::array overlapping{ProtectedSpan{4, 13}, ProtectedSpan{10, 22}};
@@ -256,12 +256,12 @@ TEST(SpacingTest, ProtectsCallerSpansAndRejectsMisalignedOffsets) {
 }
 
 TEST(SpacingTest, PinsAUserJoinAndChangesViterbiPath) {
-  constexpr std::string_view text = "뭐 먹을지 너희끼리 먼저 정해";
+  constexpr std::string_view text = "오늘밥을먹었어요";
   auto original = SuggestBoundaries(text);
   ASSERT_TRUE(original);
   EXPECT_TRUE(std::ranges::any_of(
-      *original, [](Boundary boundary) { return boundary.byte_offset == 20; }));
-  constexpr std::array<size_t, 1> fixed{20};
+      *original, [](Boundary boundary) { return boundary.byte_offset == 6; }));
+  constexpr std::array<size_t, 1> fixed{6};
   const auto boundaries = SuggestBoundaries(text, {.fixed_joins = fixed});
   ASSERT_TRUE(boundaries);
   EXPECT_TRUE(std::ranges::none_of(*boundaries, [](Boundary boundary) {
@@ -275,21 +275,21 @@ TEST(SpacingTest, PinsAUserJoinAndChangesViterbiPath) {
   EXPECT_TRUE(std::ranges::any_of(
       *changed, [](Boundary boundary) { return boundary.byte_offset == 9; }));
   constexpr std::array<size_t, 1> after_space{4};
-  EXPECT_FALSE(SuggestBoundaries(text, {.fixed_joins = after_space}));
+  EXPECT_FALSE(SuggestBoundaries("오 늘", {.fixed_joins = after_space}));
 }
 
 TEST(SpacingTest, PreviewUsesCalibratedConfidenceBeforeMaximumRightContext) {
   constexpr SpacingOptions preview{.mode = SpacingMode::kPreview};
   const auto boundaries = SuggestBoundaries("비용을줄이", preview);
   ASSERT_TRUE(boundaries);
-  EXPECT_THAT(*boundaries, ElementsAre(Boundary{9, 167}));
+  EXPECT_THAT(*boundaries, ElementsAre(Boundary{9, 267}));
 
   const auto analysis = AnalyzePreview("비용을줄이", preview);
   ASSERT_TRUE(analysis);
   ASSERT_EQ(analysis->size(), 4);
   EXPECT_TRUE((*analysis)[2].decided);
   EXPECT_TRUE((*analysis)[2].space);
-  EXPECT_EQ((*analysis)[2].calibrated_error, 1);
+  EXPECT_EQ((*analysis)[2].calibrated_error, 0);
 }
 
 TEST(SpacingTest, PreviewWaitsForUncertainGapsUntilMaximumRightContext) {

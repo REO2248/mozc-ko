@@ -45,9 +45,9 @@ class SpacingModel:
   def emission(self, row):
     return self.bias + sum(self.weight(index - 1) for index in row[1:])
 
-  def infer(self, text):
+  def infer(self, text, dictionary=None):
     """Return Viterbi space-minus-join margins for every gap in unspaced text."""
-    rows = list(features(text))
+    rows = list(features(text, dictionary))
     count = len(rows)
     if count == 0:
       return []
@@ -130,11 +130,11 @@ def isotonic_decreasing(values, weights):
   return result
 
 
-def fit_calibration_table(model, cases):
+def fit_calibration_table(model, cases, dictionary=None):
   """Fit error probability against absolute margin on binary gold gaps."""
   rows = []
   for text, gold in cases:
-    inference = model.infer(text)
+    inference = model.infer(text, dictionary)
     if len(inference) != len(gold):
       raise ValueError('Inference length mismatch')
     rows.extend((abs(item.margin), item.space != bool(label))
