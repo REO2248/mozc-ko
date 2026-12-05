@@ -1585,6 +1585,33 @@ TEST_F(KoreanHanjaTest, LayoutPendingEnterAndSpaceCommitOriginalHangul) {
   }
 }
 
+TEST_F(KoreanHanjaTest, AwaitingPresentationKeepsARequestedList) {
+  // The window was requested but the renderer has not acknowledged it yet.
+  TypeHak();
+  Open("학");
+  ASSERT_NE(session.candidates(), nullptr);
+  const std::string expected = session.candidates()->front().text;
+  ASSERT_FALSE(session.DiscardStaleHanja(/*awaiting_presentation=*/true));
+  const auto result = session.SendKey({Kind::kEnter}, true);
+  ASSERT_TRUE(result.hanja_commit);
+  EXPECT_EQ(result.commit, expected);
+}
+
+TEST_F(KoreanHanjaTest, AwaitingPresentationDoesNotReviveAClearedHistory) {
+  // A requested but unacknowledged list still belongs to the history it was
+  // personalized from; Clear must discard it even before the receipt arrives.
+  auto snapshot = hanja::History::Load();
+  ASSERT_TRUE(snapshot.Save({{"학", "學"}}));
+  request.history = std::make_shared<hanja::History>(hanja::History::Load());
+  TypeHak();
+  Open("학");
+  ASSERT_NE(session.candidates(), nullptr);
+  ASSERT_TRUE(hanja::History::Clear());
+  EXPECT_TRUE(session.DiscardStaleHanja(/*awaiting_presentation=*/true));
+  EXPECT_FALSE(session.HasHanja());
+  EXPECT_FALSE(session.SendKey({Kind::kEnter}, true).hanja_commit);
+}
+
 TEST_F(KoreanHanjaTest, LayoutReappearingEnablesCandidatesAfterNewRequest) {
   TypeHak();
   Open("학");
