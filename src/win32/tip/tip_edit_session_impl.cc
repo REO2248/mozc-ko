@@ -2433,6 +2433,62 @@ HRESULT TipEditSessionImpl::ApplyParentSpacingReconversion(
   return result;
 }
 
+HRESULT TipEditSessionImpl::ApplyParentHanjaReplacement(
+    TipTextService* service, ITfContext* child_context,
+    ITfContext* parent_context, TfEditCookie cookie,
+    const std::shared_ptr<KoreanContextState>& state) {
+  if (!service || !child_context || !parent_context || !state ||
+      GetKoreanState(service, child_context) != state ||
+      !state->pending_parent_hanja_write ||
+      state->pending_parent_hanja_replacement.empty() ||
+      state->pending_parent_hanja_units <= 0 ||
+      service->GetThreadContext()->GetFocusRevision() !=
+          state->pending_parent_hanja_focus_revision ||
+      state->input_revision != state->pending_parent_hanja_input_revision ||
+      (state->pending_parent_hanja_selection_revision &&
+       state->selection_revision !=
+           *state->pending_parent_hanja_selection_revision) ||
+      !TipEditSession::IsFocusedContext(service, child_context)) {
+    return S_FALSE;
+  }
+  const auto attached_parent =
+      TipTransitoryExtension::AsFullContext(child_context);
+  if (!state->pending_parent_hanja_context ||
+      state->pending_parent_hanja_context.get() != parent_context ||
+      !attached_parent || attached_parent.get() != parent_context) {
+    return S_FALSE;
+  }
+  TF_STATUS status = {};
+  if (FAILED(parent_context->GetStatus(&status)) ||
+      (status.dwDynamicFlags & TF_SD_READONLY) ||
+      !HasNoComposition(parent_context, cookie)) {
+    return S_FALSE;
+  }
+  wil::com_ptr_nothrow<ITfRange> selection;
+  TfActiveSelEnd active_end = TF_AE_NONE;
+  wil::com_ptr_nothrow<ITfRange> target;
+  LONG shifted = 0;
+  std::wstring original;
+  if (FAILED(TipRangeUtil::GetDefaultSelection(parent_context, cookie,
+                                               &selection, &active_end)) ||
+      !selection || FAILED(selection->Clone(&target)) ||
+      FAILED(target->ShiftStart(
+          cookie, -state->pending_parent_hanja_units, &shifted, nullptr)) ||
+      shifted != -state->pending_parent_hanja_units ||
+      !AllowsHanjaAt(target.get(), cookie) ||
+      !ReadHanjaRange(target.get(), cookie, &original) ||
+      original != state->pending_parent_hanja_original) {
+    return S_FALSE;
+  }
+  const std::wstring& replacement = state->pending_parent_hanja_replacement;
+  HRESULT result = target->SetText(cookie, TF_ST_CORRECTION, replacement.data(),
+                                   replacement.size());
+  if (SUCCEEDED(result)) {
+    state->ClearPendingParentHanja();
+  }
+  return result;
+}
+
 #endif
 
 HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
@@ -3086,6 +3142,28 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               return Result::kInvalidated;
             }
             const LONG units = static_cast<LONG>(state->hanja_committed_units);
+            const auto parent = TipTransitoryExtension::AsFullContext(context);
+            if (units && parent && parent.get() != context &&
+                static_cast<size_t>(units) <= state->hanja_original.size()) {
+              state->pending_parent_hanja_replacement = replacement;
+              state->pending_parent_hanja_original =
+                  state->hanja_original.substr(0, units);
+              state->pending_parent_hanja_context =
+                  ComQuery<ITfContext>(parent.get());
+              state->pending_parent_hanja_units = units;
+              state->pending_parent_hanja_focus_revision = work.focus_revision;
+              state->pending_parent_hanja_input_revision = work.input_revision;
+              state->pending_parent_hanja_selection_revision =
+                  work.selection_revision;
+              state->pending_parent_hanja_write = true;
+              service->PostKoreanWork();
+              *eaten = TRUE;
+              if (!is_current()) {
+                return Result::kInvalidated;
+              }
+              state->ClearRecentHangul();
+              return Result::kApplied;
+            }
             if (!units) {
               const auto insert = ComQuery<ITfInsertAtSelection>(context);
               wil::com_ptr_nothrow<ITfRange> inserted;

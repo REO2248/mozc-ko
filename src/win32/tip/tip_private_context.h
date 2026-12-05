@@ -161,6 +161,13 @@ struct KoreanContextState {
   bool CancelRendererCandidates(HWND receiver, WPARAM token, HWND window,
                                 int32_t focus_revision);
 
+  void ClearPendingParentHanja() {
+    pending_parent_hanja_replacement.clear();
+    pending_parent_hanja_original.clear();
+    pending_parent_hanja_context.reset();
+    pending_parent_hanja_write = false;
+  }
+
   void ClearPendingParentSpacing() {
     pending_parent_spacing_replacement.clear();
     pending_parent_spacing_original.clear();
@@ -172,6 +179,7 @@ struct KoreanContextState {
   }
 
   void AbandonEdit() {
+    ClearPendingParentHanja();
     ClearPendingParentSpacing();
     CancelHanja();
     CancelSuggestions();
@@ -228,6 +236,18 @@ struct KoreanContextState {
   wil::com_ptr_nothrow<ITfContext> pending_parent_spacing_context;
   int32_t pending_parent_spacing_focus_revision = 0;
   bool pending_parent_spacing_write = false;
+  // A commit-only Hanja choice whose already-written prefix must be replaced
+  // through the verified transitory-extension parent. The logical target also
+  // includes held preedit, but the parent store physically contains only the
+  // first |pending_parent_hanja_units| UTF-16 units of the logical original.
+  std::wstring pending_parent_hanja_replacement;
+  std::wstring pending_parent_hanja_original;
+  wil::com_ptr_nothrow<ITfContext> pending_parent_hanja_context;
+  LONG pending_parent_hanja_units = 0;
+  int32_t pending_parent_hanja_focus_revision = 0;
+  uint64_t pending_parent_hanja_input_revision = 0;
+  std::optional<uint64_t> pending_parent_hanja_selection_revision;
+  bool pending_parent_hanja_write = false;
   bool parent_spacing_probe_pending = false;
   int32_t parent_spacing_focus_revision = 0;
   uint64_t parent_spacing_input_revision = 0;

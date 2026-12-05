@@ -2193,6 +2193,53 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingWritesParent) {
   EXPECT_EQ(full_store->text, L"학교에 갑니다");
 }
 
+TEST_F(KoreanTsfTest, TransitoryExtensionParentHanjaWritesVerifiedParent) {
+  wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
+  ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
+  wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
+  ASSERT_TRUE(full_store);
+  full_store->window = store_->window;
+  ITfContext* full_context_raw = nullptr;
+  TfEditCookie full_owner = TF_INVALID_COOKIE;
+  ASSERT_TRUE(SUCCEEDED(full_document->CreateContext(
+      owner_id_, 0, static_cast<ITextStoreACP*>(full_store.get()),
+      &full_context_raw, &full_owner)));
+  wil::com_ptr_nothrow<ITfContext> full_context = full_context_raw;
+  ASSERT_TRUE(SUCCEEDED(full_document->Push(full_context.get())));
+  const auto pop_context = wil::scope_exit([&] {
+    full_document->Pop(TF_POPF_ALL);
+    full_context.reset();
+  });
+
+  store_->transitory = true;
+  const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+  ASSERT_TRUE(compartments);
+  wil::com_ptr_nothrow<ITfCompartment> parent;
+  ASSERT_TRUE(SUCCEEDED(compartments->GetCompartment(
+      GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &parent)));
+  full_document.get()->AddRef();
+  const auto release_parent =
+      wil::scope_exit([&] { full_document.get()->Release(); });
+  VARIANT value = {};
+  value.vt = VT_UNKNOWN;
+  value.punkVal = full_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"학");
+  // In the real transitory extension the parent exposes the same document. The
+  // fixture uses separate store objects, so mirror the committed syllable here.
+  full_store->SetDocument(L"학");
+  full_store->PlaceCaret(full_store->End());
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_FALSE(State().pending_parent_hanja_write);
+  EXPECT_EQ(full_store->text, L"學校");
+}
+
 TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
   // The probe validates one full parent. Re-attaching the child to a second
   // full document before the choice is applied must suppress the write to

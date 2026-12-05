@@ -1984,7 +1984,8 @@ class TipTextServiceImpl
       if (state &&
           (!state->keys.empty() || state->close.pending || state->retired ||
            state->parent_spacing_probe_pending ||
-           state->pending_parent_spacing_write)) {
+           state->pending_parent_spacing_write ||
+           state->pending_parent_hanja_write)) {
         contexts.push_back(context);
       }
     }

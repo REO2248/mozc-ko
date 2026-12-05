@@ -144,6 +144,12 @@ class TipEditSessionImpl {
       TipTextService* service, ITfContext* child_context,
       ITfContext* parent_context, TfEditCookie cookie,
       const std::shared_ptr<KoreanContextState>& state);
+  // Validates and applies a commit-only Hanja choice in the parent context.
+  // |cookie| belongs to |parent_context|.
+  static HRESULT ApplyParentHanjaReplacement(
+      TipTextService* service, ITfContext* child_context,
+      ITfContext* parent_context, TfEditCookie cookie,
+      const std::shared_ptr<KoreanContextState>& state);
 #endif
   static bool CanShowKoreanSuggestion(TipTextService* service,
                                       ITfContext* context, TfEditCookie cookie);

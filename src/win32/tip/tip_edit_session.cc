@@ -309,6 +309,54 @@ class ParentSpacingEditSession final : public TipComImplements<ITfEditSession> {
   bool write_ = false;
 };
 
+class ParentHanjaEditSession final : public TipComImplements<ITfEditSession> {
+ public:
+  ParentHanjaEditSession(TipTextService* service, ITfContext* child_context,
+                         ITfContext* parent_context,
+                         std::shared_ptr<KoreanContextState> state)
+      : service_(service),
+        child_context_(child_context),
+        parent_context_(parent_context),
+        state_(std::move(state)) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    if (GetKoreanState(service_.get(), child_context_.get()) != state_) {
+      return S_OK;
+    }
+    const HRESULT result = TipEditSessionImpl::ApplyParentHanjaReplacement(
+        service_.get(), child_context_.get(), parent_context_.get(), cookie,
+        state_);
+    if (result != S_OK) {
+      state_->ClearPendingParentHanja();
+    }
+    return S_OK;
+  }
+
+ private:
+  wil::com_ptr_nothrow<TipTextService> service_;
+  wil::com_ptr_nothrow<ITfContext> child_context_;
+  wil::com_ptr_nothrow<ITfContext> parent_context_;
+  std::shared_ptr<KoreanContextState> state_;
+};
+
+bool RequestParentHanja(TipTextService* service, ITfContext* context,
+                        const std::shared_ptr<KoreanContextState>& state) {
+  const auto parent = TipTransitoryExtension::AsFullContext(context);
+  if (!parent || parent.get() == context ||
+      state->pending_parent_hanja_context.get() != parent.get()) {
+    return false;
+  }
+  auto edit = MakeComPtr<ParentHanjaEditSession>(service, context, parent.get(),
+                                                 state);
+  if (!edit) return false;
+  HRESULT edit_result = E_FAIL;
+  const HRESULT request = parent->RequestEditSession(
+      service->GetClientID(), edit.get(), TF_ES_ASYNC | TF_ES_READWRITE,
+      &edit_result);
+  return SUCCEEDED(request) &&
+         (SUCCEEDED(edit_result) || edit_result == E_PENDING);
+}
+
 bool RequestParentSpacing(TipTextService* service, ITfContext* context,
                           const std::shared_ptr<KoreanContextState>& state,
                           bool write) {
@@ -1122,6 +1170,12 @@ void TipEditSession::ContinueKoreanWork(TipTextService* service,
   const bool parent_work_idle =
       state->keys.empty() && !state->edit && !state->editing &&
       !state->close.pending && !state->key_requested;
+  if (parent_work_idle && state->pending_parent_hanja_write) {
+    if (!RequestParentHanja(service, context, state)) {
+      state->ClearPendingParentHanja();
+    }
+    return;
+  }
   if (parent_work_idle && state->parent_spacing_probe_pending) {
     if (!RequestParentSpacing(service, context, state, /*write=*/false)) {
       state->ClearPendingParentSpacing();
