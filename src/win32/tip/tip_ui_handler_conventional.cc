@@ -233,6 +233,13 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   // only expose geometry at the caret or inside the active composition.
   auto range = korean->session.HasHanja() ? korean->hanja_range
                                           : korean->suggestion_caret;
+  const bool indirect_hanja =
+      korean->session.HasHanja() &&
+      (korean->hanja_from_unwritten_preedit ||
+       korean->hanja_spacing_from_parent);
+  if ((!range || korean->hanja_spacing_from_parent) && indirect_hanja) {
+    range = GetSelectionRange(context, read_cookie);
+  }
 #else
   wil::com_ptr_nothrow<ITfRange> range =
       has_composition ? GetCompositionRange(context, read_cookie)
@@ -265,7 +272,7 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   }
   if (
 #ifndef GOOGLE_JAPANESE_INPUT_BUILD
-      korean->session.HasHanja() &&
+      korean->session.HasHanja() && !indirect_hanja &&
 #endif
       FAILED(target_range->ShiftEnd(read_cookie, target_pos + 1, &shifted,
                                     nullptr))) {

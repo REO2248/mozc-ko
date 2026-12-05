@@ -91,6 +91,9 @@ struct KoreanContextState {
     hanja_visibility_token = 0;
     hanja_from_host = false;
     hanja_from_composition = false;
+    hanja_from_unwritten_preedit = false;
+    hanja_committed_units = 0;
+    hanja_spacing_from_parent = false;
   }
 
   bool InvalidateHanjaHistory(bool allowed, const hanja::History* current) {
@@ -107,6 +110,7 @@ struct KoreanContextState {
   void ClearCommittedPrefix() {
     committed_prefix_range.reset();
     committed_prefix.clear();
+    committed_prefix_owned = false;
   }
 
   void CancelSuggestions() {
@@ -157,7 +161,15 @@ struct KoreanContextState {
   bool CancelRendererCandidates(HWND receiver, WPARAM token, HWND window,
                                 int32_t focus_revision);
 
+  void ClearPendingHanjaReplacement() {
+    pending_hanja_replacement.clear();
+    pending_hanja_window = nullptr;
+    pending_hanja_backspaces = 0;
+    pending_hanja_write_ready = false;
+  }
+
   void AbandonEdit() {
+    ClearPendingHanjaReplacement();
     CancelHanja();
     CancelSuggestions();
     ClearRecentHangul();
@@ -194,11 +206,42 @@ struct KoreanContextState {
   int32_t hanja_focus_revision = 0;
   bool hanja_from_host = false;
   bool hanja_from_composition = false;
+  // The conversion target exists only inside |session| and the TIP-owned
+  // committed prefix. It has not been written to a legacy transitory store.
+  bool hanja_from_unwritten_preedit = false;
+  // UTF-16 units of |hanja_original| already written to a commit-only store.
+  size_t hanja_committed_units = 0;
+  // A commit-only replacement whose visible prefix is being erased through
+  // posted host Backspace keys. The write is armed only after the last key
+  // is retrieved, so the replacement cannot overtake the deletions.
+  std::wstring pending_hanja_replacement;
+  HWND pending_hanja_window = nullptr;
+  int32_t pending_hanja_focus_revision = 0;
+  int pending_hanja_backspaces = 0;
+  bool pending_hanja_write_ready = false;
+  // A spacing target owned by the transitory-extension parent context. The
+  // child cookie must never be used with these ranges; a separate parent edit
+  // session validates and writes them.
+  bool hanja_spacing_from_parent = false;
+  std::wstring pending_parent_spacing_replacement;
+  std::wstring pending_parent_spacing_original;
+  wil::com_ptr_nothrow<ITfRange> pending_parent_spacing_range;
+  wil::com_ptr_nothrow<ITfRange> pending_parent_spacing_selection;
+  int32_t pending_parent_spacing_focus_revision = 0;
+  bool pending_parent_spacing_write = false;
+  bool parent_spacing_probe_pending = false;
+  int32_t parent_spacing_focus_revision = 0;
+  uint64_t parent_spacing_input_revision = 0;
+  std::optional<uint64_t> parent_spacing_selection_revision;
   std::vector<std::weak_ptr<KoreanReconversionTarget>> reconversion_targets;
   wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
   std::wstring recent_hangul;
   wil::com_ptr_nothrow<ITfRange> committed_prefix_range;
   std::wstring committed_prefix;
+  // True when the text is TIP-owned history rather than read-verified store
+  // contents. Legacy self-write notifications can arrive after the write lock,
+  // so they must not revoke this provenance as if they were external edits.
+  bool committed_prefix_owned = false;
   wil::com_ptr_nothrow<ITfComposition> composition;
   wil::com_ptr_nothrow<ITfComposition> ended_during_start;
   wil::com_ptr_nothrow<ITfRange> preedit_start;

@@ -717,10 +717,29 @@ bool ExtendHanjaWordRight(ITfRange* range, TfEditCookie cookie,
 // Record the exact range when the store accepts a commit. An external edit
 // can then revoke its provenance even while this key awaits caret or end work.
 void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
-                          TfEditCookie cookie, std::wstring_view text) {
+                          TfEditCookie cookie, std::wstring_view text,
+                          bool trust_write = false) {
   const auto prefix = state.committed_prefix_range;
   auto expected = std::move(state.committed_prefix);
   state.ClearCommittedPrefix();
+  expected += text;
+  if (trust_write) {
+    // A legacy transitory store cannot be read back, but every character here
+    // was written by this TIP at the caret. Keep only the recent tail: it is
+    // enough for the current eojeol and prevents unbounded growth.
+    constexpr size_t kOwnedCommitLimit = 128;
+    if (expected.size() > kOwnedCommitLimit) {
+      expected.erase(0, expected.size() - kOwnedCommitLimit);
+    }
+    state.committed_prefix = expected;
+    state.committed_prefix_owned = true;
+    if (committed &&
+        SUCCEEDED(committed->Clone(&state.committed_prefix_range))) {
+      state.committed_prefix_range->SetGravity(cookie, TF_GRAVITY_FORWARD,
+                                               TF_GRAVITY_BACKWARD);
+    }
+    return;
+  }
   wil::com_ptr_nothrow<ITfRange> range;
   if (FAILED(committed->Clone(&range))) {
     return;
@@ -731,7 +750,6 @@ void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
       return;
     }
   }
-  expected += text;
   std::wstring actual;
   // Stores such as WordPad expose no scopes at all, so tracking must still
   // work there. An explicit password/private range is rejected before its text
@@ -744,6 +762,7 @@ void TrackCommittedPrefix(KoreanContextState& state, ITfRange* committed,
   }
   state.committed_prefix = std::move(expected);
   state.committed_prefix_range = std::move(range);
+  state.committed_prefix_owned = false;
 }
 
 bool CaptureRecentHangul(KoreanContextState& state, ITfRange* committed_range,
@@ -774,33 +793,19 @@ bool CaptureRecentHangul(KoreanContextState& state, ITfRange* committed_range,
   return true;
 }
 
-// The commit-only path never writes the preedit. Hand it to the store before
-// an operation that has to read the text at the caret (Hanja), so that the
-// operation targets the word being typed instead of its committed neighbour.
-HRESULT CommitKoreanPreedit(ITfContext* context, TfEditCookie cookie,
-                            KoreanContextState& state) {
-  const std::string pending = state.session.HasNoSpacePreedit()
-                                  ? state.session.RawNoSpacePreedit()
-                                  : state.session.Preedit();
-  if (pending.empty()) return S_OK;
-  const auto insert = ComQuery<ITfInsertAtSelection>(context);
-  if (!insert) return E_FAIL;
-  const std::wstring text = Utf8ToWide(pending);
-  wil::com_ptr_nothrow<ITfRange> inserted;
-  const HRESULT written = insert->InsertTextAtSelection(
-      cookie, 0, text.data(), text.size(), &inserted);
-  if (FAILED(written)) return written;
-  state.session.Reset();
-  state.CancelSuggestions();
-  if (!inserted) return S_OK;
-  wil::com_ptr_nothrow<ITfRange> caret;
-  if (SUCCEEDED(inserted->Clone(&caret)) &&
-      SUCCEEDED(caret->Collapse(cookie, TF_ANCHOR_END))) {
-    state.last_caret = std::move(caret);
+size_t OwnedCommitOnlyHanjaPrefixUnits(const KoreanContextState& state) {
+  const std::wstring& prefix = state.committed_prefix;
+  size_t begin = prefix.size();
+  while (begin > 0 && IsHangulReadingUnit(prefix[begin - 1])) {
+    --begin;
   }
-  TrackCommittedPrefix(state, inserted.get(), cookie, text);
-  CaptureRecentHangul(state, inserted.get(), cookie, text);
-  return S_OK;
+  return prefix.size() - begin;
+}
+
+std::wstring OwnedCommitOnlyHanjaOriginal(const KoreanContextState& state) {
+  const size_t units = OwnedCommitOnlyHanjaPrefixUnits(state);
+  return state.committed_prefix.substr(state.committed_prefix.size() - units) +
+         Utf8ToWide(state.session.Preedit());
 }
 
 bool FindHanjaRange(KoreanContextState& state, ITfRange* selection,
@@ -875,6 +880,11 @@ bool IsHanjaTargetCurrent(const KoreanContextState& state, ITfRange* selection,
     return SameRange(selection, previous_selection.get(), cookie) &&
            AllowsSpacingReconversionAt(selection, cookie) &&
            ReadSpacingTarget(range.get(), cookie, &text) && text == expected;
+  }
+  if (state.hanja_from_unwritten_preedit) {
+    // The original was never written to the store. The caret snapshot is the
+    // only meaningful check; the conversion itself owns the original text.
+    return SameRange(selection, previous_selection.get(), cookie);
   }
   if (state.session.HasNoSpacePreedit()) {
     if (!SameRange(selection, previous_selection.get(), cookie)) return false;
@@ -1503,8 +1513,9 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
       current->suggestion_previous_word.reset();
     }
     if (const auto prefix = current->committed_prefix_range;
-        prefix && TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
-                                                 prefix.get())) {
+        prefix && !current->committed_prefix_owned &&
+        TipRangeUtil::EditTouchesRange(edit_record, write_cookie,
+                                       prefix.get())) {
       current->ClearCommittedPrefix();
       current->CancelSuggestions();
       *update_ui = true;
@@ -2270,6 +2281,121 @@ HRESULT TipEditSessionImpl::FinalizeKoreanReconversion(
              : target->SetText(cookie, 0, replacement.data(),
                                replacement.size());
 }
+
+HRESULT TipEditSessionImpl::StartParentSpacingReconversion(
+    TipTextService* service, ITfContext* child_context,
+    ITfContext* parent_context, TfEditCookie cookie,
+    const std::shared_ptr<KoreanContextState>& state) {
+  if (!service || !child_context || !parent_context || !state ||
+      GetKoreanState(service, child_context) != state ||
+      !state->parent_spacing_probe_pending || !state->keys.empty() ||
+      state->editing || state->edit || state->close.pending ||
+      state->composition || state->session.IsComposing() ||
+      state->input_revision != state->parent_spacing_input_revision ||
+      (state->parent_spacing_selection_revision &&
+       state->selection_revision !=
+           *state->parent_spacing_selection_revision) ||
+      service->GetThreadContext()->GetFocusRevision() !=
+          state->parent_spacing_focus_revision ||
+      !TipEditSession::IsFocusedContext(service, child_context)) {
+    return S_FALSE;
+  }
+  TF_STATUS status = {};
+  if (FAILED(parent_context->GetStatus(&status)) ||
+      (status.dwDynamicFlags & TF_SD_READONLY) ||
+      !HasNoComposition(parent_context, cookie)) {
+    return S_FALSE;
+  }
+  wil::com_ptr_nothrow<ITfRange> selection;
+  TfActiveSelEnd active_end = TF_AE_NONE;
+  if (FAILED(TipRangeUtil::GetDefaultSelection(parent_context, cookie,
+                                               &selection, &active_end)) ||
+      !selection) {
+    return S_FALSE;
+  }
+  BOOL empty = FALSE;
+  wil::com_ptr_nothrow<ITfRange> target;
+  std::wstring original;
+  size_t spacing_units = 0;
+  if (FAILED(selection->IsEmpty(cookie, &empty)) ||
+      FAILED(selection->Clone(&target)) ||
+      (empty &&
+       (!AllowsSpacingReconversionAt(target.get(), cookie) ||
+        !ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_START, 0,
+                         AllowsSpacingReconversionAt, /*spacing=*/true,
+                         &spacing_units) ||
+        !ExtendHanjaWord(target.get(), cookie, TF_ANCHOR_END, spacing_units,
+                         AllowsSpacingReconversionAt, /*spacing=*/true))) ||
+      !ReadSpacingTarget(target.get(), cookie, &original)) {
+    return S_FALSE;
+  }
+  KoreanSession next = state->session;
+  if (!next.StartSpacingReconversion(WideToUtf8(original)) ||
+      !next.HasHanja()) {
+    return S_FALSE;
+  }
+  state->CancelSuggestions();
+  state->session = std::move(next);
+  state->hanja_range = std::move(target);
+  state->hanja_selection = std::move(selection);
+  state->hanja_original = std::move(original);
+  state->hanja_focus_revision =
+      service->GetThreadContext()->GetFocusRevision();
+  state->hanja_from_host = true;
+  state->hanja_spacing_from_parent = true;
+  service->PostUIUpdateMessage();
+  return S_OK;
+}
+
+HRESULT TipEditSessionImpl::ApplyParentSpacingReconversion(
+    TipTextService* service, ITfContext* child_context,
+    ITfContext* parent_context, TfEditCookie cookie,
+    const std::shared_ptr<KoreanContextState>& state) {
+  if (!service || !child_context || !parent_context || !state ||
+      GetKoreanState(service, child_context) != state ||
+      !state->pending_parent_spacing_write ||
+      state->pending_parent_spacing_replacement.empty() ||
+      !state->pending_parent_spacing_range ||
+      service->GetThreadContext()->GetFocusRevision() !=
+          state->pending_parent_spacing_focus_revision ||
+      !TipEditSession::IsFocusedContext(service, child_context)) {
+    return S_FALSE;
+  }
+  TF_STATUS status = {};
+  std::wstring original;
+  wil::com_ptr_nothrow<ITfRange> selection;
+  const HRESULT status_hr = parent_context->GetStatus(&status);
+  const bool nocomp = HasNoComposition(parent_context, cookie);
+  const HRESULT sel_hr = TipRangeUtil::GetDefaultSelection(
+      parent_context, cookie, &selection, nullptr);
+  const bool same_sel =
+      !state->pending_parent_spacing_selection ||
+      SameRange(selection.get(),
+                state->pending_parent_spacing_selection.get(), cookie);
+  const bool read_target = ReadSpacingTarget(
+      state->pending_parent_spacing_range.get(), cookie, &original);
+  if (FAILED(status_hr) || (status.dwDynamicFlags & TF_SD_READONLY) ||
+      !nocomp || FAILED(sel_hr) || !same_sel || !read_target ||
+      original != state->pending_parent_spacing_original) {
+    return S_FALSE;
+  }
+  const std::wstring& replacement = state->pending_parent_spacing_replacement;
+  HRESULT result = S_OK;
+  if (replacement != original) {
+    result = ReplaceSpacingDifferences(
+        state->pending_parent_spacing_range.get(), cookie, original,
+        replacement, /*whole_range=*/false);
+  }
+  if (SUCCEEDED(result)) {
+    state->pending_parent_spacing_replacement.clear();
+    state->pending_parent_spacing_original.clear();
+    state->pending_parent_spacing_range.reset();
+    state->pending_parent_spacing_selection.reset();
+    state->pending_parent_spacing_write = false;
+  }
+  return result;
+}
+
 #endif
 
 HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
@@ -2395,6 +2521,19 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       };
       if (!active || !still_focused() || key.repeat) return S_OK;
       if (key.kind == Kind::kRespace) {
+        if (TipTransitoryExtension::Classify(context) ==
+            TipTransitoryExtension::Kind::kTransitoryExtension) {
+          const auto parent = TipTransitoryExtension::AsFullContext(context);
+          if (parent && parent.get() != context) {
+            state->parent_spacing_probe_pending = true;
+            state->parent_spacing_focus_revision = work.focus_revision;
+            state->parent_spacing_input_revision = work.input_revision;
+            state->parent_spacing_selection_revision = work.selection_revision;
+            service->PostKoreanWork();
+            *eaten = TRUE;
+            return S_OK;
+          }
+        }
         *eaten = ReconvertKorean(service, context, cookie, selection.get(),
                                  nullptr, /*spacing_key=*/true) == S_OK;
       } else if (CanReconvertKorean(service, context, cookie, *state,
@@ -2424,14 +2563,20 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     if (key.kind == Kind::kToggleNoSpace && (!active || !allow_no_space)) {
       return S_OK;
     }
+    const bool parent_spacing_target =
+        state->session.HasSpacingCandidates() &&
+        state->hanja_spacing_from_parent;
     const bool valid_hanja_target =
         !state->session.HasHanja() ||
         (active && can_edit_hanja() &&
          (state->session.HasSpacingCandidates()
-              ? AllowsSpacingReconversionAt(selection.get(), cookie)
-              : state->hanja_from_composition ||
+              ? parent_spacing_target ||
+                    AllowsSpacingReconversionAt(selection.get(), cookie)
+              : state->hanja_from_unwritten_preedit ||
+                    state->hanja_from_composition ||
                     AllowsHanjaAt(selection.get(), cookie)) &&
-         IsHanjaTargetCurrent(*state, selection.get(), cookie));
+         (parent_spacing_target ||
+          IsHanjaTargetCurrent(*state, selection.get(), cookie)));
     if (!is_current()) {
       return S_OK;
     }
@@ -2492,28 +2637,26 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
         !state->session.HasHanja() &&
         (!state->session.HasNoSpacePreedit() || allow_no_space) &&
         TipEditSession::IsFocusedContext(service, context)) {
-      if (UsesCommitOnlyKoreanInput(context) && !state->composition &&
-          state->session.IsComposing()) {
-        // Hanja reads the text at the caret. A commit-only store still holds
-        // the rest of the word in the session, so make it visible first.
-        const HRESULT committed = CommitKoreanPreedit(context, cookie, *state);
-        if (FAILED(committed)) {
-          return committed;
-        }
-        if (!is_current()) {
-          return S_OK;
-        }
-        if (FAILED(TipRangeUtil::GetDefaultSelection(
-                context, cookie, &selection, &active_end))) {
-          return S_OK;
-        }
-      }
+      const bool unwritten_preedit_hanja = UsesCommitOnlyKoreanInput(context) &&
+                                           !state->composition &&
+                                           state->session.IsComposing();
       wil::com_ptr_nothrow<ITfRange> range;
       wil::com_ptr_nothrow<ITfRange> source_selection;
       std::wstring original;
-      if (FindHanjaRange(*state, selection.get(), cookie, &range, &original) &&
-          SUCCEEDED(selection->Clone(&source_selection)) && is_current()) {
+      if (unwritten_preedit_hanja) {
+        original = OwnedCommitOnlyHanjaOriginal(*state);
+      }
+      const bool found = unwritten_preedit_hanja
+                             ? !original.empty()
+                             : FindHanjaRange(*state, selection.get(), cookie,
+                                              &range, &original);
+      if (found && SUCCEEDED(selection->Clone(&source_selection)) &&
+          is_current()) {
         state->hanja_range = range;
+        state->hanja_from_unwritten_preedit = unwritten_preedit_hanja;
+        state->hanja_committed_units =
+            unwritten_preedit_hanja ? OwnedCommitOnlyHanjaPrefixUnits(*state)
+                                    : 0;
         state->hanja_selection = std::move(source_selection);
         state->hanja_original = std::move(original);
         state->hanja_focus_revision = work.focus_revision;
@@ -2776,6 +2919,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
           TfActiveSelEnd active_end = TF_AE_NONE;
           auto range = state->hanja_range;
           const auto& commit = *output.hanja_commit;
+          const bool parent_spacing =
+              commit.spacing && state->hanja_spacing_from_parent;
           const auto policy_current = [&] {
             return !commit.personalized ||
                    (HanjaHistoryLevel(service) != config::Config::NO_HISTORY &&
@@ -2792,10 +2937,13 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               FAILED(TipRangeUtil::GetDefaultSelection(
                   context, cookie, &selection, &active_end)) ||
               !(commit.spacing
-                    ? AllowsSpacingReconversionAt(selection.get(), cookie)
-                    : state->hanja_from_composition ||
+                    ? parent_spacing ||
+                          AllowsSpacingReconversionAt(selection.get(), cookie)
+                    : state->hanja_from_unwritten_preedit ||
+                          state->hanja_from_composition ||
                           AllowsHanjaAt(selection.get(), cookie)) ||
-              !IsHanjaTargetCurrent(*state, selection.get(), cookie) ||
+              (!parent_spacing &&
+               !IsHanjaTargetCurrent(*state, selection.get(), cookie)) ||
               state->hanja_original !=
                   Utf8ToWide(output.hanja_commit->original) ||
               !can_edit_hanja() || !is_current()) {
@@ -2811,11 +2959,116 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               FAILED(TipRangeUtil::GetDefaultSelection(
                   context, cookie, &selection, &active_end)) ||
               !(commit.spacing
-                    ? AllowsSpacingReconversionAt(selection.get(), cookie)
-                    : state->hanja_from_composition ||
+                    ? parent_spacing ||
+                          AllowsSpacingReconversionAt(selection.get(), cookie)
+                    : state->hanja_from_unwritten_preedit ||
+                          state->hanja_from_composition ||
                           AllowsHanjaAt(selection.get(), cookie)) ||
-              !IsHanjaTargetCurrent(*state, selection.get(), cookie)) {
+              (!parent_spacing &&
+               !IsHanjaTargetCurrent(*state, selection.get(), cookie))) {
             return Result::kInvalidated;
+          }
+          if (parent_spacing) {
+            if (commit.span && (commit.span->begin != 0 ||
+                                commit.span->end != commit.original.size())) {
+              return Result::kInvalidated;
+            }
+            const std::wstring replacement = Utf8ToWide(output.commit);
+            if (replacement.empty()) {
+              return Result::kInvalidated;
+            }
+            state->pending_parent_spacing_replacement = replacement;
+            state->pending_parent_spacing_original = state->hanja_original;
+            state->pending_parent_spacing_range.reset();
+            state->pending_parent_spacing_selection.reset();
+            state->pending_parent_spacing_write =
+                replacement != state->hanja_original &&
+                state->hanja_range &&
+                SUCCEEDED(state->hanja_range->Clone(
+                    &state->pending_parent_spacing_range)) &&
+                (!state->hanja_selection ||
+                 SUCCEEDED(state->hanja_selection->Clone(
+                     &state->pending_parent_spacing_selection)));
+            state->pending_parent_spacing_focus_revision =
+                state->hanja_focus_revision;
+            if (replacement == state->hanja_original) {
+              state->pending_parent_spacing_write = false;
+            } else if (!state->pending_parent_spacing_write) {
+              return Result::kRetry;
+            }
+            service->PostKoreanWork();
+            *eaten = TRUE;
+            if (!is_current()) {
+              return Result::kInvalidated;
+            }
+            state->ClearRecentHangul();
+            return Result::kApplied;
+          }
+          if (state->hanja_from_unwritten_preedit) {
+            if (commit.span && (commit.span->begin != 0 ||
+                                commit.span->end != commit.original.size())) {
+              return Result::kInvalidated;
+            }
+            const std::wstring replacement = Utf8ToWide(output.commit);
+            if (replacement.empty()) {
+              return Result::kInvalidated;
+            }
+            const LONG units = static_cast<LONG>(state->hanja_committed_units);
+            if (!units) {
+              const auto insert = ComQuery<ITfInsertAtSelection>(context);
+              wil::com_ptr_nothrow<ITfRange> inserted;
+              if (!insert || FAILED(insert->InsertTextAtSelection(
+                                 cookie, 0, replacement.data(),
+                                 replacement.size(), &inserted))) {
+                return Result::kRetry;
+              }
+              state->pending_caret = std::move(inserted);
+            } else {
+              bool written = false;
+              wil::com_ptr_nothrow<ITfRange> target;
+              LONG shifted = 0;
+              if (SUCCEEDED(selection->Clone(&target)) &&
+                  SUCCEEDED(
+                      target->ShiftStart(cookie, -units, &shifted, nullptr)) &&
+                  shifted == -units) {
+                const HRESULT written_hr = target->SetText(
+                    cookie, 0, replacement.data(), replacement.size());
+                if (FAILED(written_hr)) {
+                  return Result::kRetry;
+                }
+                state->pending_caret = std::move(target);
+                written = true;
+              }
+              if (!written) {
+                HWND host = work.window;
+                if (!host || !::IsWindow(host)) host = ::GetFocus();
+                if (!host || !::IsWindow(host)) {
+                  return Result::kInvalidated;
+                }
+                constexpr LPARAM scan_code = LPARAM{0x0e} << 16;
+                const LPARAM down =
+                    LPARAM{1} | scan_code | TipEditSession::kKoreanReplay;
+                const LPARAM up = down | (LPARAM{3} << 30);
+                for (LONG i = 0; i < units; ++i) {
+                  if (!::PostMessageW(host, WM_KEYDOWN, VK_BACK, down) ||
+                      !::PostMessageW(host, WM_KEYUP, VK_BACK, up)) {
+                    return Result::kInvalidated;
+                  }
+                }
+                state->pending_hanja_replacement = replacement;
+                state->pending_hanja_window = host;
+                state->pending_hanja_focus_revision = work.focus_revision;
+                state->pending_hanja_backspaces = units;
+                state->pending_hanja_write_ready = false;
+                service->PostKoreanWork();
+              }
+            }
+            *eaten = TRUE;
+            if (!is_current()) {
+              return Result::kInvalidated;
+            }
+            state->ClearRecentHangul();
+            return Result::kApplied;
           }
           auto target = range;
           std::wstring text = Utf8ToWide(output.commit);
@@ -2878,17 +3131,15 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
                                &inserted))) {
               return Result::kRetry;
             }
-            if (inserted) {
-              TrackCommittedPrefix(*state, inserted.get(), cookie, committed);
-            }
+            TrackCommittedPrefix(*state, inserted.get(), cookie, committed,
+                                 /*trust_write=*/true);
             state->pending_caret = std::move(inserted);
           }
           // Remember which control the held preedit belongs to. The session
           // in |state| is still the pre-key copy, while |edit->next| is the
           // session this key leaves behind.
-          state->held_window = edit->next.IsComposing()
-                                   ? GetAttachedWindow(context)
-                                   : nullptr;
+          state->held_window =
+              edit->next.IsComposing() ? GetAttachedWindow(context) : nullptr;
           *eaten = output.consumed;
           return Result::kApplied;
         }
@@ -3123,12 +3374,19 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     state->ClearCommittedPrefix();
     UpdateUI(service, context, cookie);
   } else if (!state->session.IsComposing()) {
-    auto committed_range = std::move(state->committed_prefix_range);
-    const auto committed = std::move(state->committed_prefix);
-    state->ClearCommittedPrefix();
-    if (output.consumed && !output.toggle && !output.commit.empty() &&
-        committed_range) {
-      CaptureRecentHangul(*state, committed_range.get(), cookie, committed);
+    const std::wstring committed_text = Utf8ToWide(output.commit);
+    const bool retain_owned_prefix =
+        UsesCommitOnlyKoreanInput(context) && key.kind == Kind::kPhysical &&
+        !committed_text.empty() &&
+        std::ranges::all_of(committed_text, IsHangulReadingUnit);
+    if (!retain_owned_prefix) {
+      auto committed_range = std::move(state->committed_prefix_range);
+      const auto committed = std::move(state->committed_prefix);
+      state->ClearCommittedPrefix();
+      if (output.consumed && !output.toggle && !output.commit.empty() &&
+          committed_range) {
+        CaptureRecentHangul(*state, committed_range.get(), cookie, committed);
+      }
     }
   }
   if (output.toggle) {

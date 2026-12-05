@@ -464,6 +464,7 @@ class TextStore final
   STDMETHODIMP GetText(LONG start, LONG end, WCHAR* buffer, ULONG capacity,
                        ULONG* chars, TS_RUNINFO* runs, ULONG run_capacity,
                        ULONG* n_runs, LONG* next) override {
+    if (fail_get_text) return E_FAIL;
     if (end == -1) end = End();
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
     const ULONG count =
@@ -712,6 +713,7 @@ class TextStore final
   bool transitory = false;
   bool no_hidden_text = true;
   bool fail_selection = false;
+  bool fail_get_text = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
   bool expose_scope = true;
@@ -2109,6 +2111,10 @@ TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
     full_document->Pop(TF_POPF_ALL);
     full_context.reset();
   });
+  service_.Pump();
+  full_store->SetDocument(L"ab학교에갑니다cd");
+  full_store->Select(2, 8);
+  service_.Pump();
 
   store_->transitory = true;
   const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
@@ -2132,6 +2138,53 @@ TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
   EXPECT_EQ(store_->text, L"학교");
 }
 
+TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingWritesParent) {
+  wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
+  ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
+  wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
+  ASSERT_TRUE(full_store);
+  full_store->window = store_->window;
+  ITfContext* full_context_raw = nullptr;
+  TfEditCookie full_owner = TF_INVALID_COOKIE;
+  ASSERT_TRUE(SUCCEEDED(full_document->CreateContext(
+      owner_id_, 0, static_cast<ITextStoreACP*>(full_store.get()),
+      &full_context_raw, &full_owner)));
+  wil::com_ptr_nothrow<ITfContext> full_context = full_context_raw;
+  ASSERT_TRUE(SUCCEEDED(full_document->Push(full_context.get())));
+  const auto pop_context = wil::scope_exit([&] {
+    full_document->Pop(TF_POPF_ALL);
+    full_context.reset();
+  });
+  full_store->SetDocument(L"학교에갑니다");
+  full_store->PlaceCaret(full_store->End());
+
+  store_->transitory = true;
+  const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+  ASSERT_TRUE(compartments);
+  wil::com_ptr_nothrow<ITfCompartment> parent;
+  ASSERT_TRUE(SUCCEEDED(compartments->GetCompartment(
+      GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &parent)));
+  full_document.get()->AddRef();
+  const auto release_parent =
+      wil::scope_exit([&] { full_document.get()->Release(); });
+  VARIANT value = {};
+  value.vt = VT_UNKNOWN;
+  value.punkVal = full_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::make_pair(true, true));
+  service_.Pump();
+  EXPECT_FALSE(State().parent_spacing_probe_pending);
+  EXPECT_EQ(State().hanja_spacing_from_parent, true);
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  EXPECT_EQ(State().session.candidate_reading(), "학교에갑니다");
+  Key('1');
+  FinishQueuedKeys();
+  service_.Pump();
+  EXPECT_EQ(full_store->text, L"학교에 갑니다");
+}
+
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
   MarkLegacyTransitory();
   store_->SetDocument(L"안녕 ");
@@ -2140,6 +2193,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
   // The stable syllable is committed; the rest of the word is in the session.
   ASSERT_EQ(store_->text, L"안녕 학");
   ASSERT_TRUE(State().session.IsComposing());
+  store_->fail_get_text = true;
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   EXPECT_EQ(State().session.candidate_reading(), "학교");
@@ -2150,6 +2204,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaEnterSelectsCandidateWithoutReplay) {
   service_.replay_accepts = true;
   TypePhysical("gkrry");
   ASSERT_TRUE(State().session.IsComposing());
+  store_->fail_get_text = true;
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   const int replays = service_.replays;

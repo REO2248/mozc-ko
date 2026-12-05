@@ -1401,6 +1401,22 @@ class TipTextServiceImpl
     ObserveKoreanRightAlt(msg);
     const bool carrier =
         msg.hwnd == task_window_handle_ && msg.message == kKoreanWorkMessage;
+    if (msg.message == WM_KEYDOWN && LOWORD(msg.wParam) == VK_BACK &&
+        (msg.lParam & TipEditSession::kKoreanReplay)) {
+      for (const auto& [context, wrapper] : private_context_map_) {
+        const auto state = wrapper->get()->korean_state();
+        if (!state || state->pending_hanja_window != msg.hwnd ||
+            state->pending_hanja_backspaces <= 0) {
+          continue;
+        }
+        --state->pending_hanja_backspaces;
+        if (!state->pending_hanja_backspaces) {
+          state->pending_hanja_write_ready = true;
+          PostKoreanWork();
+        }
+        break;
+      }
+    }
     if (carrier && korean_replay_) {
       auto& replay = *korean_replay_;
       const auto* context = GetPrivateContext(replay.context.get());
@@ -1982,7 +1998,11 @@ class TipTextServiceImpl
     for (const auto& [context, wrapper] : private_context_map_) {
       const auto state = wrapper->get()->korean_state();
       if (state &&
-          (!state->keys.empty() || state->close.pending || state->retired)) {
+          (!state->keys.empty() || state->close.pending || state->retired ||
+           state->parent_spacing_probe_pending ||
+           state->pending_parent_spacing_write ||
+           (state->pending_hanja_write_ready &&
+            !state->pending_hanja_replacement.empty()))) {
         contexts.push_back(context);
       }
     }

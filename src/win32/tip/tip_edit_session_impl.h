@@ -132,6 +132,18 @@ class TipEditSessionImpl {
                                             TfEditCookie cookie,
                                             const KoreanReconversion& result,
                                             size_t index);
+  // Starts spacing candidates from the verified full parent of a transitory
+  // extension. |cookie| belongs to |parent_context|, never to the child.
+  static HRESULT StartParentSpacingReconversion(
+      TipTextService* service, ITfContext* child_context,
+      ITfContext* parent_context, TfEditCookie cookie,
+      const std::shared_ptr<KoreanContextState>& state);
+  // Validates and applies a spacing choice in the parent context. |cookie|
+  // belongs to |parent_context|.
+  static HRESULT ApplyParentSpacingReconversion(
+      TipTextService* service, ITfContext* child_context,
+      ITfContext* parent_context, TfEditCookie cookie,
+      const std::shared_ptr<KoreanContextState>& state);
 #endif
   static bool CanShowKoreanSuggestion(TipTextService* service,
                                       ITfContext* context, TfEditCookie cookie);
