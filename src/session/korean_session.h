@@ -183,7 +183,7 @@ class KoreanSession {
   // In per-character mode this is the current syllable.
   HanjaSpan HanjaCandidateSpan() const;
   void MarkHanjaPresented();
-  bool DiscardStaleHanja();
+  bool DiscardStaleHanja(bool awaiting_presentation = false);
   bool HanjaHistoryIsCurrent(bool allowed,
                              const hanja::History* current = nullptr) const;
   void CancelHanja() { conversion_.reset(); }

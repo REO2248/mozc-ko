@@ -5119,6 +5119,22 @@ TEST_F(KoreanTsfTest, EscapeRestoresWholeEojeolAndLiveComposition) {
 }
 
 
+TEST_F(KoreanTsfTest, EnterBeforeRendererReceiptSelectsRequestedHanjaList) {
+  Type("gkrry");
+  ASSERT_EQ(store_->text, L"학교");
+  State().ClearCommittedPrefix();
+  // The window was requested but the renderer has not presented it yet, so no
+  // receipt exists when Enter arrives.
+  service_.defer_render = true;
+  Key(VK_HANJA);
+  ASSERT_EQ(State().session.candidate_reading(), "학교");
+  ASSERT_FALSE(State().session.SuggestionPresented());
+  ASSERT_NE(State().hanja_visibility_token, 0u);
+  Key(VK_RETURN);
+  FinishQueuedKeys();
+  EXPECT_EQ(store_->text, L"學校");
+}
+
 TEST_F(KoreanTsfTest, HanjaReconversionCanShowCandidatesWithoutTextLayout) {
   store_->SetDocument(L"학교");
   store_->Select(0, 2);

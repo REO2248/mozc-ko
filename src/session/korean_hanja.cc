@@ -187,11 +187,13 @@ KoreanSession::HanjaSpan KoreanSession::HanjaCandidateSpan() const {
   return HanjaNounSpan().value_or(HanjaSpan{0, conversion.original.size()});
 }
 
-bool KoreanSession::DiscardStaleHanja() {
+bool KoreanSession::DiscardStaleHanja(bool awaiting_presentation) {
   // Once the conversion is presented, the session owns candidate keys
   // through page and syllable changes. The renderer can update asynchronously.
+  // A list whose window was requested but not yet acknowledged keeps its keys
+  // too, so a key typed right after the window opens acts on that list.
   if (!conversion_ ||
-      (conversion_->presented &&
+      ((conversion_->presented || awaiting_presentation) &&
        (conversion_->managed_history || HanjaHistoryIsCurrent(true)))) {
     return false;
   }
