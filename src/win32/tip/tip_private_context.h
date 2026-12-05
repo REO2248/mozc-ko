@@ -120,6 +120,8 @@ struct KoreanContextState {
     suggestion_range.reset();
     suggestion_caret.reset();
     suggestion_previous_word.reset();
+    suggestion_from_unwritten_preedit = false;
+    suggestion_owned_original.clear();
     if (!session.HasHanja()) {
       hanja_visibility_token = 0;
     }
@@ -132,6 +134,7 @@ struct KoreanContextState {
     std::string word;
     uint64_t input_revision;
     int32_t focus_revision;
+    wil::com_ptr_nothrow<ITfRange> caret;
   };
   std::optional<PendingSuggestion> pending_suggestion;
 
@@ -161,6 +164,13 @@ struct KoreanContextState {
   bool CancelRendererCandidates(HWND receiver, WPARAM token, HWND window,
                                 int32_t focus_revision);
 
+  void ClearPendingHanjaReplacement() {
+    pending_hanja_replacement.clear();
+    pending_hanja_window = nullptr;
+    pending_hanja_backspaces = 0;
+    pending_hanja_write_ready = false;
+  }
+
   void ClearPendingParentHanja() {
     pending_parent_hanja_replacement.clear();
     pending_parent_hanja_original.clear();
@@ -179,6 +189,7 @@ struct KoreanContextState {
   }
 
   void AbandonEdit() {
+    ClearPendingHanjaReplacement();
     ClearPendingParentHanja();
     ClearPendingParentSpacing();
     CancelHanja();
@@ -206,6 +217,8 @@ struct KoreanContextState {
   HWND held_window = nullptr;
   wil::com_ptr_nothrow<ITfRange> suggestion_range;
   wil::com_ptr_nothrow<ITfRange> suggestion_caret;
+  bool suggestion_from_unwritten_preedit = false;
+  std::string suggestion_owned_original;
   wil::com_ptr_nothrow<ITfRange> suggestion_previous_word;
   HWND suggestion_window = nullptr;
   uint64_t suggestion_generation = 0;
@@ -222,6 +235,14 @@ struct KoreanContextState {
   bool hanja_from_unwritten_preedit = false;
   // UTF-16 units of |hanja_original| already written to a commit-only store.
   size_t hanja_committed_units = 0;
+  // A commit-only replacement whose visible prefix is being erased through
+  // posted host Backspace keys. The write is armed only after the last key is
+  // retrieved, so the replacement cannot overtake the deletions.
+  std::wstring pending_hanja_replacement;
+  HWND pending_hanja_window = nullptr;
+  int32_t pending_hanja_focus_revision = 0;
+  int pending_hanja_backspaces = 0;
+  bool pending_hanja_write_ready = false;
   // A spacing target owned by the transitory-extension parent context. The
   // child cookie must never be used with these ranges; a separate parent edit
   // session validates and writes them. The probe stores the target here rather
