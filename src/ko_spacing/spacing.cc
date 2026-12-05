@@ -25,9 +25,12 @@ namespace {
 constexpr uint32_t kTableSize = 1 << 18;
 constexpr uint32_t kCharBase = 11200;  // Larger than any Hangul syllable ID.
 constexpr size_t kTableOffset = 10;    // Bias and four little-endian int16s.
-static_assert(kSpacingModel.size == kTableOffset + kTableSize);
+constexpr size_t kModelBaseSize = kTableOffset + kTableSize;
+constexpr size_t kCalibrationBins = 128;
+constexpr size_t kCalibrationBinWidth = 4;
+constexpr size_t kCalibrationTrailerSize = 4 + 1 + 2 + kCalibrationBins;
+static_assert(kSpacingModel.size == kModelBaseSize + kCalibrationTrailerSize);
 constexpr int kImpossible = -1'000'000'000;
-constexpr size_t kFeatureRightSyllables = 3;
 using Scores = std::array<int, 2>;
 using Transitions = std::array<Scores, 2>;
 
@@ -39,6 +42,18 @@ int SignedByte(std::string_view model, size_t index) {
 int ReadInt16(std::string_view model, size_t index) {
   return static_cast<uint8_t>(model[index]) +
          256 * SignedByte(model, index + 1);
+}
+
+int CalibratedError(std::string_view model, int margin) {
+  const size_t trailer = kModelBaseSize;
+  if (model.substr(trailer, 4) != "KSC1" ||
+      static_cast<uint8_t>(model[trailer + 4]) != kCalibrationBins ||
+      ReadInt16(model, trailer + 5) != kCalibrationBinWidth) {
+    return 255;
+  }
+  const size_t bin = std::min<size_t>(
+      std::abs(margin) / kCalibrationBinWidth, kCalibrationBins - 1);
+  return static_cast<uint8_t>(model[trailer + 7 + bin]);
 }
 
 uint32_t FeatureId(uint32_t slot, uint32_t value) {
@@ -162,7 +177,8 @@ Scores ScoreSuffix(Scores emission, Scores suffix,
 
 void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
                std::vector<Boundary>& result,
-               std::vector<RankedSpacing>* ranked) {
+               std::vector<RankedSpacing>* ranked,
+               std::vector<PreviewDecision>* preview_analysis) {
   if (run.size() < 2) {
     return;
   }
@@ -192,23 +208,48 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
   }
 
   if (mode == SpacingMode::kPreview) {
-    int previous = 0;
-    for (size_t i = 0; i + kPreviewRightSyllables < run.size(); ++i) {
-      // End the path where the last emission still sees only the fixed
-      // lookahead. Reuse the decisions to the left when advancing one gap.
-      const size_t horizon =
-          i + kPreviewRightSyllables - kFeatureRightSyllables;
-      Scores suffix{0, 0};
-      for (size_t j = horizon; j > i; --j) {
-        suffix = ScoreSuffix(emission[j], suffix, transitions);
+    std::array<Scores, kMaxCompositionSyllables - 1> forward;
+    std::array<Scores, kMaxCompositionSyllables - 1> backward{};
+    forward[0] = emission[0];
+    for (size_t i = 1; i < gap_count; ++i) {
+      for (int label = 0; label < 2; ++label) {
+        forward[i][label] =
+            emission[i][label] == kImpossible
+                ? kImpossible
+                : std::max(forward[i - 1][0] + transitions[0][label],
+                           forward[i - 1][1] + transitions[1][label]) +
+                      emission[i][label];
       }
-      const Scores prefix = i == 0 ? Scores{0, 0} : transitions[previous];
-      const int margin = (prefix[1] + emission[i][1] + suffix[1]) -
-                         (prefix[0] + emission[i][0] + suffix[0]);
-      previous = margin > 0;
-      if (run[i + 1].gap_before == Gap::kInsert) {
+    }
+    for (size_t i = gap_count - 1; i-- > 0;) {
+      for (int label = 0; label < 2; ++label) {
+        backward[i][label] = std::max(
+            transitions[label][0] + emission[i + 1][0] + backward[i + 1][0],
+            transitions[label][1] + emission[i + 1][1] + backward[i + 1][1]);
+      }
+    }
+    for (size_t i = 0; i < gap_count; ++i) {
+      const Gap gap = run[i + 1].gap_before;
+      const int margin =
+          (forward[i][1] + backward[i][1]) - (forward[i][0] + backward[i][0]);
+      bool space = margin > 0;
+      bool decided = true;
+      int calibrated_error = 0;
+      if (gap == Gap::kFree) {
+        const size_t right = run.size() - i - 2;
+        calibrated_error = CalibratedError(model, margin);
+        decided = right >= kPreviewMaxRightSyllables ||
+                  calibrated_error <= kPreviewMaxErrorScaled;
+      } else {
+        space = gap == Gap::kSpace || gap == Gap::kInsert;
+      }
+      if (preview_analysis) {
+        preview_analysis->push_back({run[i + 1].byte_offset, space, decided,
+                                     std::abs(margin), calibrated_error});
+      }
+      if (gap == Gap::kInsert) {
         result.push_back({run[i + 1].byte_offset, 0});
-      } else if (previous && run[i + 1].gap_before == Gap::kFree) {
+      } else if (decided && space && gap == Gap::kFree) {
         result.push_back({run[i + 1].byte_offset, margin});
       }
     }
@@ -286,7 +327,8 @@ bool ValidOptions(std::string_view text, const SpacingOptions& options) {
 
 std::optional<std::vector<Boundary>> ScoreBoundaries(
     std::string_view text, const SpacingOptions& options,
-    std::vector<RankedSpacing>* ranked) {
+    std::vector<RankedSpacing>* ranked,
+    std::vector<PreviewDecision>* preview_analysis = nullptr) {
   if (text.size() > kMaxInputBytes ||
       options.max_syllables > kMaxCompositionSyllables ||
       !ValidOptions(text, options)) {
@@ -345,7 +387,8 @@ std::optional<std::vector<Boundary>> ScoreBoundaries(
     const bool inner_gap = i > 0 && previous_hangul && is_hangul &&
                            !is_protected && !protected_chars.test(i - 1);
     if (is_protected) {
-      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
+      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked,
+            preview_analysis);
       run_size = 0;
       space_before = false;
     } else if (is_hangul) {
@@ -360,7 +403,8 @@ std::optional<std::vector<Boundary>> ScoreBoundaries(
     } else if (c == U' ') {
       space_before = true;
     } else {
-      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
+      DecodeRun(std::span(run).first(run_size), options.mode, result, ranked,
+            preview_analysis);
       run_size = 0;
       space_before = false;
     }
@@ -371,7 +415,8 @@ std::optional<std::vector<Boundary>> ScoreBoundaries(
     previous_hangul = is_hangul;
     offset += Utf8Length(c);
   }
-  DecodeRun(std::span(run).first(run_size), options.mode, result, ranked);
+  DecodeRun(std::span(run).first(run_size), options.mode, result, ranked,
+            preview_analysis);
   return result;
 }
 
@@ -380,6 +425,15 @@ std::optional<std::vector<Boundary>> ScoreBoundaries(
 std::optional<std::vector<Boundary>> SuggestBoundaries(
     std::string_view text, const SpacingOptions& options) {
   return ScoreBoundaries(text, options, nullptr);
+}
+
+std::optional<std::vector<PreviewDecision>> AnalyzePreview(
+    std::string_view text, SpacingOptions options) {
+  options.mode = SpacingMode::kPreview;
+  std::vector<PreviewDecision> analysis;
+  const auto boundaries = ScoreBoundaries(text, options, nullptr, &analysis);
+  if (!boundaries) return std::nullopt;
+  return analysis;
 }
 
 std::vector<std::string> Respace(std::string_view text) {

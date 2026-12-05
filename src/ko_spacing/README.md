@@ -38,15 +38,22 @@ and four transition weights as little-endian signed 16-bit values. A
 two-state Viterbi pass selects joins and spaces, with ties favoring
 joins. Each suggested boundary carries the score difference between the
 best path that spaces that gap and the best path that joins it, subject
-to the fixed gaps. This score has no probability calibration. Rule-based
-insertions carry a zero score.
+to the fixed gaps. Rule-based insertions carry a zero score.
 
-Complete mode scores the full run. Preview mode holds back any gap with
-fewer than five syllables to its right. Its path score for each visible
-gap uses earlier preview decisions and fixed right context. Appending
-Hangul leaves its decision and margin stable while the existing
-constraints and automatic protection stay the same. Complete mode
-scores the remaining gaps and enables mixed-script edge suggestions.
+A 128-entry calibration trailer maps the absolute Viterbi margin, in bins
+of four model units, to an error probability scaled to 0..255. The table
+is fitted on the held-out domains with weighted isotonic regression by
+`calibrate.py`; it adds 135 bytes to the weight file.
+
+Complete mode scores the full run. Preview mode decides a free gap when
+its calibrated error is at most 1/255 (about 0.4%), or once three
+syllables are available to its right. The threshold and maximum wait were
+chosen from the right-context curve and replay measurements below: F1 is
+flat after k=3, while the calibrated rule reduces decision latency with
+only a small amount of flicker. Appending Hangul can revise a preview
+decision, so callers that commit text must freeze decisions they have
+already written. Complete mode scores the remaining gaps and enables
+mixed-script edge suggestions.
 
 ## Correct committed text on Windows
 
@@ -123,8 +130,16 @@ corpus paths and UTF-8 text with normalized line endings.
 python src/ko_spacing/train.py --output src/ko_spacing/model.bin
 ```
 
-The expected size is 262,154 bytes (about 256 KiB) and the model SHA-256
-is `68ccef3a190c6802f2cb1f4cf10efd9eaad3d05490d6f972cf1073fa1cbdcb2f`.
+Training writes the 262,154-byte (about 256 KiB) weight table with SHA-256
+`68ccef3a190c6802f2cb1f4cf10efd9eaad3d05490d6f972cf1073fa1cbdcb2f`.
+Regenerate the calibration trailer after training or replacing the model:
+
+```sh
+python src/ko_spacing/calibrate.py --model src/ko_spacing/model.bin
+```
+
+The calibrated model is 262,289 bytes and its SHA-256 is
+`d8a9ea01cb32101d165e3cc5dec8092a6ac9dd8c1d34daeaf53d84837118bb8e`.
 The C++ library checks a pinned 64-bit FNV-1a checksum on the actual
 embedded bytes once, before returning its first result. See
 [NOTICE](NOTICE) for the source license, data and weight dedication.
@@ -146,18 +161,24 @@ python ko_spacing/evaluate.py bazel-bin/ko_spacing/spacing_benchmark.exe
 
 The training set has 3,254 lines in 27 domains. Held-out domains are
 05 transit, 10 drawing, 15 calendar, 20 customer service, 25 packaging,
-30 photo and 34 chat. All 1,067 rows in `spacing.tsv` and
+30 photo and 34 chat. All 1,087 rows in `spacing.tsv` and
 `spacing.d/*.tsv` form a separate test set. Neither test set shares an
 exact unspaced scoring run with training.
 
 The evaluator removes spaces in each Hangul run and micro-averages
 boundary precision, recall and F1 over gaps between Hangul syllables.
-The baseline inserts a space after each third syllable within a run.
+Gold gaps are SPACE_REQUIRED or JOIN_REQUIRED for the standard score,
+BOTH_ALLOWED where the annotated rule explicitly permits either form
+(auxiliary verbs under article 47, proper nouns under article 49 and
+technical terms under article 50), or STYLE_DEPENDENT for presentation
+choices such as Arabic numerals before unit nouns under article 43. Only
+strict gaps enter the standard F1; flexible gaps are reported separately.
 The annotated-expression row scores only gaps inside the expression
-while retaining the surrounding context for decoding. Fifteen hard
-cases have no scorable Hangul-to-Hangul gap in their expression, mostly
-because the expression contains digits. Scores use the reference
-spelling in the TSVs, including where another spacing is permissible.
+while retaining the surrounding context for decoding. Rule 49 and 50
+rows are in `spacing.d/g9.tsv`; their sentences are original CC0 text.
+Arabic-numeral unit gaps cross a digit/Hangul boundary, so the evaluator
+reports them in their own style-dependent row rather than as Hangul-only
+boundaries.
 
 To measure reconversion, replay the same held-out no-space input and
 press Enter in the session benchmark. Among runs whose committed
@@ -176,16 +197,42 @@ error after Enter. The first candidate matched all reference boundaries
 in 159 runs (40.77%). The second candidate matched in 63 runs (16.15%).
 At least one candidate matched in 222 runs (56.92%).
 
-| Evaluation set | Runs | Gaps | Model P / R / F1 | Baseline P / R / F1 |
+| Evaluation set | Runs | Strict gaps | Model P / R / F1 | Baseline P / R / F1 |
 | --- | ---: | ---: | --- | --- |
 | Held-out domains (836 lines) | 985 | 28,132 | 0.9682 / 0.9670 / 0.9676 | 0.3520 / 0.3315 / 0.3415 |
-| Hard-case sentences | 1,097 | 27,611 | 0.9419 / 0.9274 / 0.9346 | 0.3579 / 0.3313 / 0.3441 |
-| Hard-case annotated expressions | 1,054 | 4,222 | 0.7357 / 0.6981 / 0.7164 | 0.2813 / 0.3231 / 0.3008 |
+| Hard-case sentences (1,087 rows) | 1,117 | 26,968 | 0.9390 / 0.9292 / 0.9341 | 0.3507 / 0.3317 / 0.3410 |
+| Hard-case annotated expressions | 1,074 | 4,053 | 0.6598 / 0.6520 / 0.6559 | 0.2324 / 0.3223 / 0.2701 |
+
+The current model's additional fixed measurements are: held-out eojeol
+F1 0.9253, sentence exact match 467/836 (0.5586), false-space insertion
+rate 0.0165; hard-sentence eojeol F1 0.8526, exact match 384/1,087
+(0.3533), false-space rate 0.0310. The 271 both-allowed gaps receive a
+space in 85.24% of model outputs. Eight Arabic-numeral unit boundaries
+are style-dependent; the compact model inserts no space at them.
+
+| Right syllables k | P | R | F1 | False-space rate |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.9875 | 0.7717 | 0.8663 | 0.0051 |
+| 1 | 0.9507 | 0.9714 | 0.9609 | 0.0261 |
+| 2 | 0.9694 | 0.9650 | 0.9672 | 0.0158 |
+| 3 | 0.9680 | 0.9670 | 0.9675 | 0.0166 |
+| 5 | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
+| 8 | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
+| inf | 0.9682 | 0.9668 | 0.9675 | 0.0165 |
+
+The no-space streaming replay measures a gap from the key completing its
+right syllable. Flicker counts changes between decided labels;
+wrong-stable uses the first or final decided label.
+
+| Policy | Decision latency | Flicker / boundary | Wrong first | Wrong final | Decided |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed k=5 | 12.54 keys | 0.0000 | 0.0233 | 0.0233 | 0.8260 |
+| Calibrated, max k=3 | 1.62 keys | 0.0040 | 0.0239 | 0.0216 | 0.9903 |
 
 On Windows 11 x64 with an Intel Core Ultra 7 265KF, Bazel 9.0.2 and
 clang-cl 23.1.6 in `release_build`, 20,000 calls after 1,000 warmups
-measured p50 **2.00 µs**, p95 **2.50 µs** and p99 **3.80 µs** in complete
-mode and p50 **1.90 µs**, p95 **2.40 µs** and p99 **3.80 µs** in preview.
+measured p50 **3.00 µs**, p95 **3.20 µs** and p99 **3.50 µs** in complete
+mode and p50 **3.10 µs**, p95 **3.40 µs** and p99 **3.70 µs** in preview.
 The benchmark rotates four 64-syllable unspaced strings and includes
 UTF-8 decoding, inference and result construction.
 
@@ -209,7 +256,9 @@ setting defaults to off. You can assign **Ctrl+Alt+Shift+F6** or
 **Ctrl+Alt+Shift+Insert** as a per-field toggle. The toggle is unassigned by
 default. Proposed spaces appear between Mozc preedit
 segments, with the focused segment highlighted. Older gaps use preview-mode
-inference once five finalized syllables follow them. Recent gaps are provisional.
+inference once their calibrated confidence is high enough, or once three
+finalized syllables follow them. Recent gaps are provisional and may still
+change until the session freezes or commits them.
 Use left Alt and left Ctrl for the shortcuts. The editing chords default
 to **Home / End / Page Up / Page Down** and can be switched to **F7 / F8 /
 F10 / F12** or disabled with the same modifiers.
