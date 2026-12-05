@@ -11,7 +11,7 @@ bool HasExpectedModelChecksum(std::string_view model) {
   for (unsigned char byte : model) {
     hash = (hash ^ byte) * 0x100000001b3ULL;
   }
-  return hash == 0x19609596e9fd7817ULL;
+  return hash == 0xc285102f8c9aadf3ULL;
 }
 
 }  // namespace mozc::ko_spacing::internal

@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 CORPUS = HERE.parent / 'ko_predict/corpus/cc0/authored'
 # Split whole domains at a fixed interval across the numbered corpus.
 HELD_OUT = frozenset({5, 10, 15, 20, 25, 30, 34})
-CORPUS_SHA256 = '3f8b0d81ced88e35bfb1f30c90187fdd504b4f0154ccabf4ab1268bd7d3d050f'
+CORPUS_SHA256 = 'b4f2eab43b2cd32790b69a513d2d74e182f33bfd3d41784342b9efe2eb033557'
 MAX_SYLLABLES = 64
 TABLE_SIZE = 1 << 18
 SCALE = 8

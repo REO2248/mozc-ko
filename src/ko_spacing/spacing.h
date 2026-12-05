@@ -13,18 +13,30 @@ namespace mozc::ko_spacing {
 inline constexpr size_t kMaxSyllables = 64;
 inline constexpr size_t kMaxCompositionSyllables = 128;
 inline constexpr size_t kMaxInputBytes = 1024;
-inline constexpr size_t kPreviewRightSyllables = 5;
+inline constexpr size_t kPreviewMaxRightSyllables = 3;
+inline constexpr size_t kPreviewRightSyllables = kPreviewMaxRightSyllables;
+// Calibrated error probabilities are stored as 0..255 scaled values. A preview
+// decision is shown before the maximum right-context wait when its calibrated
+// error probability is at most this value (about 0.4%).
+inline constexpr int kPreviewMaxErrorScaled = 1;
 
 struct Boundary {
   size_t byte_offset;  // Insert one ASCII space before this UTF-8 byte.
   // Best path score with a space here minus best score with a join here.
-  // In preview mode the score uses the earlier preview decisions and
-  // bounded right context.
+  // In preview mode this is the current bounded-context Viterbi margin.
   // Nonnegative quantized model units. Larger values indicate more confidence.
   // Rule-based insertions report zero, as do model ties.
   int confidence;
 
   bool operator==(const Boundary&) const = default;
+};
+
+struct PreviewDecision {
+  size_t byte_offset;
+  bool space;
+  bool decided;
+  int confidence;         // Absolute Viterbi margin in model units.
+  int calibrated_error;   // 0..255 scaled error probability.
 };
 
 struct ProtectedSpan {
@@ -46,9 +58,10 @@ struct SpacingOptions {
   // points, at least one of which is a precomposed Hangul syllable.
   // The corresponding joins are forced during inference.
   std::span<const size_t> fixed_joins = {};
-  // Preview uses bounded right context, holding back gaps with fewer than five
-  // right syllables. Appending Hangul to an ordinary run leaves previously
-  // scored gaps unchanged when their constraints and protection stay the same.
+  // Preview shows a free gap when its calibrated error is low enough, or when
+  // kPreviewMaxRightSyllables syllables are available to its right. Appending
+  // Hangul can still revise a shown gap; callers that commit text must freeze
+  // the decisions they have already written.
   SpacingMode mode = SpacingMode::kComplete;
   // Live no-space compositions can opt into a longer window, up to
   // kMaxCompositionSyllables. Other callers keep the default limit.
@@ -63,6 +76,12 @@ struct SpacingOptions {
 // invalid embedded model.
 std::optional<std::vector<Boundary>> SuggestBoundaries(
     std::string_view text, const SpacingOptions& options = {});
+
+// Reports every model-scored gap in preview mode, including confident joins
+// and gaps still waiting for right context. This is used by the no-space
+// session benchmark and by the repeatable spacing evaluator.
+std::optional<std::vector<PreviewDecision>> AnalyzePreview(
+    std::string_view text, SpacingOptions options = {});
 
 // Scores a committed Hangul phrase again and returns up to two distinct
 // replacements in model order. Only single ASCII spaces between Hangul
