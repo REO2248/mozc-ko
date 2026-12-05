@@ -625,10 +625,12 @@ class TextStore final
     return S_OK;
   }
   STDMETHODIMP GetScreenExt(TsViewCookie, RECT* rect) override {
-    *rect = {16, 16, 600, 450};
+    if (fail_screen_ext) return E_FAIL;
+    *rect = screen_ext;
     return S_OK;
   }
   STDMETHODIMP GetWnd(TsViewCookie, HWND* result) override {
+    if (fail_wnd) return E_FAIL;
     *result = window;
     return S_OK;
   }
@@ -717,6 +719,9 @@ class TextStore final
   bool hold_async = false;
   bool hold_host_reconversion = false;
   bool no_layout = false;
+  bool fail_screen_ext = false;
+  bool fail_wnd = false;
+  RECT screen_ext{16, 16, 600, 450};
   bool layout_from_caret = false;
   LONG layout_preedit_length = 0;
   bool read_only = false;
@@ -3887,6 +3892,71 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
             State().suggestion_window);
   Key(VK_TAB);
   EXPECT_EQ(store_->text, L"있습니다");
+}
+
+TEST_F(KoreanTsfTest, CompletionPrefersCaretRectOverViewRect) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_TRUE(service_.pending_render);
+  const auto& position =
+      service_.pending_render->application_info().composition_target();
+  EXPECT_EQ(position.top_left().y(), 50);
+  EXPECT_NE(position.top_left().x(), position.document_area().left());
+}
+
+TEST_F(KoreanTsfTest, CompletionFallsBackToFocusWindowWhenViewGeometryIsMissing) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->no_layout = true;
+  store_->fail_screen_ext = true;
+  store_->fail_wnd = true;
+  ASSERT_TRUE(::SetWindowPos(store_->window, nullptr, 220, 130, 320, 160,
+                             SWP_NOZORDER | SWP_SHOWWINDOW));
+  ASSERT_TRUE(::SetFocus(store_->window) != nullptr ||
+              ::GetFocus() == store_->window);
+  ASSERT_EQ(::GetFocus(), store_->window);
+  const auto restore_window = wil::scope_exit([&] {
+    ::ShowWindow(store_->window, SW_HIDE);
+  });
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_TRUE(service_.pending_render);
+  ASSERT_TRUE(service_.pending_render->visible());
+  const auto& app_info = service_.pending_render->application_info();
+  const auto& position = app_info.composition_target();
+  EXPECT_NE(app_info.target_window_handle(), 0);
+  EXPECT_EQ(position.top_left().x(), 220);
+  EXPECT_EQ(position.top_left().y(), 130);
+  EXPECT_EQ(position.document_area().left(), 220);
+  EXPECT_EQ(position.document_area().top(), 130);
+}
+
+TEST_F(KoreanTsfTest, CompletionClampsFallbackAnchorToMonitorWorkArea) {
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  store_->no_layout = true;
+  store_->screen_ext = {-5000, -5000, -4900, -4800};
+  service_.defer_render = true;
+  Type("dl");
+  ShiftKey('T', 0);
+  Type("tmqsl");
+
+  ASSERT_TRUE(service_.pending_render);
+  const auto& position =
+      service_.pending_render->application_info().composition_target();
+  POINT requested{-5000, -5000};
+  const HMONITOR monitor = ::MonitorFromPoint(requested, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{sizeof(info)};
+  ASSERT_TRUE(::GetMonitorInfoW(monitor, &info));
+  EXPECT_GE(position.top_left().x(), info.rcWork.left);
+  EXPECT_GE(position.top_left().y(), info.rcWork.top);
+  EXPECT_LT(position.top_left().x(), info.rcWork.right);
+  EXPECT_LT(position.top_left().y(), info.rcWork.bottom);
 }
 
 TEST_F(KoreanTsfTest, CompletionReachesRendererWhenOnlyViewIsLaidOut) {

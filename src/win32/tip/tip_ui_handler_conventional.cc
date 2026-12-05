@@ -166,13 +166,17 @@ bool FillVisibility(ITfUIElementMgr* ui_element_manager,
 }
 
 bool FillWindowHandle(ITfContext* context, ApplicationInfo* app_info) {
-  wil::com_ptr_nothrow<ITfContextView> context_view;
-  if (FAILED(context->GetActiveView(&context_view)) || !context_view) {
-    return false;
-  }
-
   HWND window_handle = nullptr;
-  if (FAILED(context_view->GetWnd(&window_handle))) {
+  wil::com_ptr_nothrow<ITfContextView> context_view;
+  if (SUCCEEDED(context->GetActiveView(&context_view)) && context_view) {
+    context_view->GetWnd(&window_handle);
+  }
+  if (!window_handle) {
+    // CUAS hosts and console-style stores can expose a view without a window.
+    // The keyboard focus window is still the best coordinate conversion root.
+    window_handle = ::GetFocus();
+  }
+  if (!window_handle) {
     return false;
   }
   app_info->set_target_window_handle(
@@ -204,6 +208,36 @@ wil::com_ptr_nothrow<ITfRange> GetSelectionRange(ITfContext* context,
     return nullptr;
   }
   return selection_range;
+}
+
+bool HasArea(const RECT& rect) {
+  return rect.right > rect.left && rect.bottom > rect.top;
+}
+
+RECT MakeFallbackAnchor(const RECT& area) {
+  constexpr LONG kFallbackLineHeight = 16;
+  const LONG height =
+      std::min<LONG>(kFallbackLineHeight, area.bottom - area.top);
+  return {area.left, area.top, area.left + 1,
+          area.top + std::max<LONG>(1, height)};
+}
+
+void ClampAnchorToWorkArea(RECT* rect) {
+  POINT point{rect->left, rect->top};
+  const HMONITOR monitor = ::MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{sizeof(info)};
+  if (!monitor || !::GetMonitorInfoW(monitor, &info)) {
+    return;
+  }
+  const LONG width = std::max<LONG>(1, rect->right - rect->left);
+  const LONG height = std::max<LONG>(1, rect->bottom - rect->top);
+  const RECT& work = info.rcWork;
+  const LONG max_x = std::max(work.left, work.right - width);
+  const LONG max_y = std::max(work.top, work.bottom - height);
+  rect->left = std::clamp(rect->left, work.left, max_x);
+  rect->top = std::clamp(rect->top, work.top, max_y);
+  rect->right = rect->left + width;
+  rect->bottom = rect->top + height;
 }
 
 // This function updates RendererCommand::CharacterPosition to emulate
@@ -285,66 +319,69 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   }
 
   wil::com_ptr_nothrow<ITfContextView> context_view;
-  if (FAILED(context->GetActiveView(&context_view)) || !context_view) {
-    return false;
-  }
+  const bool have_view = SUCCEEDED(context->GetActiveView(&context_view)) &&
+                         context_view;
 
   RECT document_rect = {};
-  if (FAILED(context_view->GetScreenExt(&document_rect))) {
-    return false;
+  bool have_document_area = false;
+  if (have_view && SUCCEEDED(context_view->GetScreenExt(&document_rect)) &&
+      HasArea(document_rect)) {
+    have_document_area = true;
   }
 
   RECT text_rect = {};
   bool clipped = false;
-  HRESULT hr =
-      TipRangeUtil::GetTextExt(context_view.get(), read_cookie,
-                               target_range.get(), &text_rect, &clipped);
-  bool use_view_anchor = false;
-#ifndef GOOGLE_JAPANESE_INPUT_BUILD
-  const bool has_hanja = korean->session.HasHanja();
-  if (has_hanja && (FAILED(hr) || ::IsRectEmpty(&text_rect))) {
-    // Chromium can reject geometry before its composition start even though
-    // that part of the text store is readable and writable. Ask for geometry
-    // at the selection end first, then use the visible view if needed.
+  HRESULT hr = E_FAIL;
+  if (have_view) {
+    hr = TipRangeUtil::GetTextExt(context_view.get(), read_cookie,
+                                  target_range.get(), &text_rect, &clipped);
+  }
+  bool use_fallback_anchor = false;
+  const auto usable_text_rect = [](const RECT& rect) {
+    // A caret can legitimately have zero width, but it must have a line height.
+    return rect.right >= rect.left && rect.bottom > rect.top;
+  };
+  if (have_view && (FAILED(hr) || !usable_text_rect(text_rect))) {
+    // Geometry for a replacement range can be unavailable even when the caret
+    // itself is laid out. Caret geometry is always preferable to a view-level
+    // approximation.
     auto caret = GetSelectionRange(context, read_cookie);
     if (caret && SUCCEEDED(caret->Collapse(read_cookie, TF_ANCHOR_END))) {
       hr = TipRangeUtil::GetTextExt(context_view.get(), read_cookie,
                                     caret.get(), &text_rect, &clipped);
     }
   }
-  // Chromium can update the composition in TSF before the new character
-  // bounds arrive from the page. Use the visible edit view while the caret
-  // has no geometry. A later layout notification restores the caret anchor.
-  // A zero-width caret with a valid height still provides a usable anchor.
-  const bool missing_bounds =
-      SUCCEEDED(hr) && text_rect.left == text_rect.right &&
-      text_rect.top == text_rect.bottom;
-  const bool missing_hanja_bounds =
-      has_hanja && (FAILED(hr) || ::IsRectEmpty(&text_rect));
-  use_view_anchor = !::IsRectEmpty(&document_rect) &&
-                    (hr == TF_E_NOLAYOUT || missing_bounds ||
-                     missing_hanja_bounds);
-  if (use_view_anchor) {
-    text_rect = {document_rect.left, document_rect.top, document_rect.left + 1,
-                 document_rect.top + 1};
+
+  if (!SUCCEEDED(hr) || !usable_text_rect(text_rect)) {
+    RECT focus_rect = {};
+    const HWND focus = ::GetFocus();
+    const bool have_focus_area =
+        focus && ::GetWindowRect(focus, &focus_rect) && HasArea(focus_rect);
+    if (have_document_area) {
+      text_rect = MakeFallbackAnchor(document_rect);
+      use_fallback_anchor = true;
+    } else if (have_focus_area) {
+      document_rect = focus_rect;
+      have_document_area = true;
+      text_rect = MakeFallbackAnchor(focus_rect);
+      use_fallback_anchor = true;
+    } else if (hr == TF_E_NOLAYOUT) {
+      // This is not a critical error but the layout information is not
+      // available.
+      *no_layout = true;
+      return true;
+    } else {
+      return false;
+    }
   }
-#endif
-  if (!use_view_anchor && hr == TF_E_NOLAYOUT) {
-    // This is not a critical error but the layout information is not available.
-    *no_layout = true;
-    return true;
-  }
-  if (!use_view_anchor && FAILED(hr)) {
-    // Any other errors are unexpected.
-    return false;
-  }
+  ClampAnchorToWorkArea(&text_rect);
 
   RendererCommand::CharacterPosition* composition_target =
       app_info->mutable_composition_target();
   composition_target->set_position(0);
 
   bool vertical_writing = false;
-  if (!use_view_anchor &&
+  if (!use_fallback_anchor &&
       SUCCEEDED(TipRangeUtil::IsVerticalWriting(target_range.get(), read_cookie,
                                                 &vertical_writing))) {
     composition_target->set_vertical_writing(vertical_writing);
