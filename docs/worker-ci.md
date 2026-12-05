@@ -10,7 +10,6 @@ Workflows live under `.github/workflows/`:
 | --- | --- | --- |
 | Linux | `ubuntu-26.04` | Fcitx5 addon + server, Korean Bazel tests, `.deb`, headless install check |
 | Windows | `windows-2025` | Native `//:package` MSI, Korean Windows tests including `korean_tsf_test` |
-| Lint | `ubuntu-26.04` | Buildifier (only when Starlark/BUILD files change) |
 
 Triggers: `push` to `master`, `pull_request`, and `workflow_dispatch`. Path filters skip docs-only changes for Linux/Windows. Concurrent runs for the same ref cancel in progress.
 
