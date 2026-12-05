@@ -11,6 +11,13 @@ mozc_embed_file(
     var_name = "kSpacingModel",
 )
 
+mozc_embed_file(
+    name = "embedded_dictionary",
+    srcs = ["dict.bin"],
+    out = "embedded_dictionary.inc",
+    var_name = "kSpacingDictionary",
+)
+
 cc_library(
     name = "model_checksum",
     srcs = ["model_checksum.cc"],
@@ -24,6 +31,7 @@ cc_library(
         "mixed_spacing.h",
         "spacing.cc",
         ":embedded_model",
+        ":embedded_dictionary",
     ],
     hdrs = ["spacing.h"],
     visibility = ["//visibility:public"],
@@ -56,6 +64,7 @@ py_test(
     srcs = [
         "evaluate.py",
         "evaluate_test.py",
+        "spacing_dictionary.py",
         "spacing_eval_model.py",
         "train.py",
     ],

@@ -20,6 +20,7 @@
 namespace mozc::ko_spacing {
 namespace {
 
+#include "ko_spacing/embedded_dictionary.inc"
 #include "ko_spacing/embedded_model.inc"
 
 constexpr uint32_t kTableSize = 1 << 18;
@@ -62,7 +63,77 @@ uint32_t FeatureId(uint32_t slot, uint32_t value) {
   return (key ^ (key >> 13)) & (kTableSize - 1);
 }
 
-int SpaceScore(std::string_view model, const uint32_t* right_char, int bias) {
+
+constexpr size_t kDictionaryEntrySize = 10;
+constexpr int kDictNoun = 1;
+constexpr int kDictStem = 2;
+constexpr int kDictParticle = 4;
+constexpr int kDictEnding = 8;
+constexpr int kDictDependent = 16;
+constexpr int kDictCounter = 32;
+constexpr int kDictAffix = 64;
+
+
+struct DictionaryTable {
+  static constexpr size_t kSlots = 1 << 17;
+  std::vector<uint64_t> keys = std::vector<uint64_t>(kSlots);
+  std::vector<uint8_t> masks = std::vector<uint8_t>(kSlots);
+  std::vector<uint8_t> lengths = std::vector<uint8_t>(kSlots);
+
+  explicit DictionaryTable(std::string_view dictionary) {
+    if (dictionary.size() < 8 || dictionary.substr(0, 4) != "KSD1") return;
+    const uint32_t count = static_cast<uint8_t>(dictionary[4]) |
+                           static_cast<uint8_t>(dictionary[5]) << 8 |
+                           static_cast<uint8_t>(dictionary[6]) << 16 |
+                           static_cast<uint8_t>(dictionary[7]) << 24;
+    if (dictionary.size() != 8 + count * kDictionaryEntrySize) return;
+    for (uint32_t entry = 0; entry < count; ++entry) {
+      const size_t offset = 8 + entry * kDictionaryEntrySize;
+      uint64_t key = 0;
+      for (int i = 0; i < 8; ++i) {
+        key |= static_cast<uint64_t>(static_cast<uint8_t>(dictionary[offset + i]))
+               << (8 * i);
+      }
+      size_t slot = key & (kSlots - 1);
+      while (lengths[slot] != 0) slot = (slot + 1) & (kSlots - 1);
+      keys[slot] = key;
+      masks[slot] = static_cast<uint8_t>(dictionary[offset + 8]);
+      lengths[slot] = static_cast<uint8_t>(dictionary[offset + 9]);
+    }
+  }
+
+  std::pair<int, int> Find(uint64_t key) const {
+    size_t slot = key & (kSlots - 1);
+    while (lengths[slot] != 0) {
+      if (keys[slot] == key) return {masks[slot], lengths[slot]};
+      slot = (slot + 1) & (kSlots - 1);
+    }
+    return {0, 0};
+  }
+};
+
+const DictionaryTable& GetDictionaryTable(std::string_view dictionary) {
+  static const DictionaryTable table(dictionary);
+  return table;
+}
+
+
+int LexicalClass(int mask) {
+  if (mask & (kDictParticle | kDictEnding)) return 1;
+  if (mask & kDictDependent) return 2;
+  if (mask & kDictCounter) return 3;
+  if (mask & kDictAffix) return 4;
+  if (mask & kDictStem) return 5;
+  if (mask & kDictNoun) return 6;
+  return 0;
+}
+
+int FunctionClass(int mask) {
+  return ((mask & kDictParticle) != 0) * 2 + ((mask & kDictEnding) != 0);
+}
+
+int SpaceScore(std::string_view model, const uint32_t* right_char, int bias,
+               std::pair<int, int> left_match, std::pair<int, int> right_match) {
   // Zero is the padding character. Hangul IDs start at one.
   const uint32_t a = right_char[-3], b = right_char[-2], c = right_char[-1];
   const uint32_t d = right_char[0], e = right_char[1], f = right_char[2];
@@ -94,6 +165,15 @@ int SpaceScore(std::string_view model, const uint32_t* right_char, int bias) {
   for (uint32_t i = 0; i < features.size(); ++i) {
     score += SignedByte(model, kTableOffset + FeatureId(i + 1, features[i]));
   }
+  const std::array dictionary_features{
+      static_cast<uint32_t>(LexicalClass(left_match.first) * 16 + left_match.second),
+      static_cast<uint32_t>(LexicalClass(right_match.first) * 16 + right_match.second),
+      static_cast<uint32_t>(FunctionClass(left_match.first)),
+      static_cast<uint32_t>(FunctionClass(right_match.first)),
+  };
+  for (uint32_t i = 0; i < dictionary_features.size(); ++i) {
+    score += SignedByte(model, kTableOffset + FeatureId(i + 18, dictionary_features[i]));
+  }
   return score;
 }
 
@@ -108,6 +188,30 @@ struct Syllable {
   size_t byte_offset;
   Gap gap_before;
 };
+
+std::pair<int, int> LookupDictionary(std::string_view dictionary,
+                                     std::span<const Syllable> run,
+                                     size_t offset, bool left_side) {
+  const size_t available = left_side ? offset : run.size() - offset;
+  for (size_t length = std::min<size_t>(8, available); length > 0; --length) {
+    const size_t begin = left_side ? offset - length : offset;
+    uint64_t key = 0xcbf29ce484222325ULL;
+    for (size_t i = begin; i < begin + length; ++i) {
+      const uint32_t c = 0xac00 + run[i].id - 1;
+      for (const uint8_t byte : {
+               static_cast<uint8_t>(0xe0 | (c >> 12)),
+               static_cast<uint8_t>(0x80 | ((c >> 6) & 0x3f)),
+               static_cast<uint8_t>(0x80 | (c & 0x3f)),
+           }) {
+        key = (key ^ byte) * 0x100000001b3ULL;
+      }
+    }
+    const auto [mask, entry_length] = GetDictionaryTable(dictionary).Find(key);
+    if (entry_length == length) return {mask, static_cast<int>(length)};
+  }
+  return {0, 0};
+}
+
 
 struct RankedSpacing {
   int score = 0;
@@ -183,6 +287,7 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
     return;
   }
   const std::string_view model = LoadEmbeddedFile(kSpacingModel);
+  const std::string_view dictionary = LoadEmbeddedFile(kSpacingDictionary);
   const int bias = ReadInt16(model, 0);
   const Transitions transitions{{
       {ReadInt16(model, 2), ReadInt16(model, 4)},
@@ -196,10 +301,14 @@ void DecodeRun(std::span<const Syllable> run, SpacingMode mode,
   const size_t gap_count = run.size() - 1;
   for (size_t i = 0; i < gap_count; ++i) {
     const Gap gap = run[i + 1].gap_before;
+    const auto left_match = LookupDictionary(dictionary, run, i + 1, true);
+    const auto right_match = LookupDictionary(dictionary, run, i + 1, false);
     emission[i] = {
         (gap == Gap::kSpace || gap == Gap::kInsert) ? kImpossible : 0,
-        gap == Gap::kJoin ? kImpossible
-                          : SpaceScore(model, chars.data() + i + 4, bias)};
+        gap == Gap::kJoin
+            ? kImpossible
+            : SpaceScore(model, chars.data() + i + 4, bias, left_match,
+                         right_match)};
   }
 
   if (ranked) {
