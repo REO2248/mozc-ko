@@ -8,6 +8,8 @@ import sys
 
 
 def cap_cache(path, limit_gib):
+    if not path.is_dir():
+        return f"{path.name}: missing"
     files = []
     for entry in path.rglob("*"):
         if entry.is_file() and not entry.is_symlink():

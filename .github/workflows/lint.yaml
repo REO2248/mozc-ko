@@ -1,25 +1,39 @@
-name: CI for Lint checks
-# https://github.com/google/mozc/blob/master/docs/build_mozc_in_docker.md
+name: Lint
+# Cheap Buildifier check kept from upstream; runs only on Bazel/Starlark changes.
 
-# Run on push.
-on: push
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**/*.bzl'
+      - 'src/**/BUILD'
+      - 'src/**/BUILD.bazel'
+      - 'src/**/WORKSPACE*'
+      - 'src/MODULE.bazel*'
+      - '.github/workflows/lint.yaml'
+  pull_request:
+    paths:
+      - 'src/**/*.bzl'
+      - 'src/**/BUILD'
+      - 'src/**/BUILD.bazel'
+      - 'src/**/WORKSPACE*'
+      - 'src/MODULE.bazel*'
+      - '.github/workflows/lint.yaml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# Prevent previous workflows from running.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   buildifier:
-    # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
     runs-on: ubuntu-26.04
     timeout-minutes: 20
 
     steps:
-      # Checkout without submodules to exclude third_party code from lint check
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -31,8 +45,8 @@ jobs:
         with:
           go-version: 'stable'
 
-      - name: Run
+      - name: Run buildifier
         working-directory: ./src
         run: |
           go install github.com/bazelbuild/buildtools/buildifier@latest
-          $(go env GOPATH)/bin/buildifier --mode=diff -r .
+          "$(go env GOPATH)/bin/buildifier" --mode=diff -r .

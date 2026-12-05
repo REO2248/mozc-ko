@@ -43,9 +43,9 @@ try {
 }
 ```
 
-MSI는 `src/bazel-bin/win32/installer/mozc-ko.msi`에 생성됩니다. 설치된 `mozc-ko\documents\unicode_notice.txt`에는 Unicode 17.0과 CLDR 48 데이터의 저작권·허가 전문이 들어 있습니다. 패키지 변경을 확인할 때는 [MSI 고지 검사](../tools/ko/test_msi_notice.ps1)에 `-MsiPath`, WiX 5 실행 파일의 `-WixPath`, D:의 작업 경로를 `-OutputRoot`로 전달합니다. 설치를 실행하지 않고 MSI에서 고지 파일을 추출해 `src/ko_rewriter/data/LICENSE.unicode`의 SHA-256과 비교합니다. 테스트만 필요하면 `build` 줄과 해당 오류 검사를 생략합니다. 문서 내 다른 Windows Bazel 예제에도 같은 `--bazelrc`와 `--jobs=4`를 적용합니다. 공용 Windows 빌드 머신에 `D:/bz/with-slot.ps1`이 있는 경우 각 Bazel 명령(종료 포함)을 `pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk ...` 형태로 실행합니다. 프로젝트 브랜치를 origin에 푸시하고 리뷰를 요청합니다. master 병합은 리뷰 후 담당자가 진행합니다.
+MSI는 `src/bazel-bin/win32/installer/mozc-ko.msi`에 생성됩니다. 설치된 `mozc-ko\documents\unicode_notice.txt`에는 Unicode 17.0과 CLDR 48 데이터의 저작권·허가 전문이 들어 있습니다. 패키지 변경을 확인할 때는 [MSI 고지 검사](../tools/ko/test_msi_notice.ps1)에 `-MsiPath`, WiX 5 실행 파일의 `-WixPath`, D:의 작업 경로를 `-OutputRoot`로 전달합니다. 설치를 실행하지 않고 MSI에서 고지 파일을 추출해 `src/ko_rewriter/data/LICENSE.unicode`의 SHA-256과 비교합니다. 테스트만 필요하면 `build` 줄과 해당 오류 검사를 생략합니다. 문서 내 다른 Windows Bazel 예제에도 같은 `--bazelrc`와 `--jobs=4`를 적용합니다. 공용 Windows 빌드 머신에 `D:/bz/with-slot.ps1`이 있는 경우 각 Bazel 명령(종료 포함)을 `pwsh -NoProfile -File D:/bz/with-slot.ps1 bazelisk ...` 형태로 실행합니다. 프로젝트 브랜치를 github 리모트에 푸시하고 리뷰를 요청합니다. master 병합은 리뷰 후 담당자가 진행합니다.
 
-MSI의 `ProductVersion`과 패키지에 들어가는 PE 파일의 `FileVersion`은 `src/version.bzl`의 `BUILD_OSS`에 git 커밋 수를 더한 값입니다. `tools/ko/mozc_build_number.py`가 이 값을 계산해 `MOZC_VERSION` 환경 변수로 넘기고, `setup_worktree.ps1`과 Gitea `linux-xwin` 워크플로가 이를 설정합니다. 그래야 더 새로운 커밋으로 만든 MSI가 같은 upstream 릴리스의 이전 설치에서도 `mozc_tip64.dll`을 실제로 교체합니다. 계산에는 전체 git 기록이 필요하므로 얕은 복제에서는 먼저 `git fetch --unshallow`를 실행합니다. 별도 셸에서 직접 빌드할 때는 `$env:MOZC_VERSION = python tools/ko/mozc_build_number.py`로 같은 값을 지정합니다.
+MSI의 `ProductVersion`과 패키지에 들어가는 PE 파일의 `FileVersion`은 `src/version.bzl`의 `BUILD_OSS`에 git 커밋 수를 더한 값입니다. `tools/ko/mozc_build_number.py`가 이 값을 계산해 `MOZC_VERSION` 환경 변수로 넘기고, `setup_worktree.ps1`과 GitHub Actions Windows 워크플로가 이를 설정합니다. 그래야 더 새로운 커밋으로 만든 MSI가 같은 upstream 릴리스의 이전 설치에서도 `mozc_tip64.dll`을 실제로 교체합니다. 계산에는 전체 git 기록이 필요하므로 얕은 복제에서는 먼저 `git fetch --unshallow`를 실행합니다. 별도 셸에서 직접 빌드할 때는 `$env:MOZC_VERSION = python tools/ko/mozc_build_number.py`로 같은 값을 지정합니다.
 
 
 ## Linux Fcitx5
