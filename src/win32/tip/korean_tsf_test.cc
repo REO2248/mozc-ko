@@ -3851,6 +3851,59 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
   EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 기존 ").size());
 }
 
+TEST_F(KoreanTsfTest, LegacyTransitoryCompletionUsesOwnedPreedit) {
+  MarkLegacyTransitory();
+  EnableFixtureSuggestions();
+  Type("gkr");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.HasSuggestions());
+  EXPECT_TRUE(State().suggestion_from_unwritten_preedit);
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"학교");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryCompletionReplacesOwnedPrefix) {
+  MarkLegacyTransitory();
+  State().session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type("dl");
+  Key('T', 0, true, /*shift=*/true);
+  Type("tmqsl");
+  ASSERT_EQ(store_->text, L"있습");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  ASSERT_TRUE(State().suggestion_from_unwritten_preedit);
+
+  // Real CUAS stores can refuse the direct range replacement. The fallback
+  // erases only the TIP-owned visible prefix, then inserts the completion in a
+  // later edit session.
+  store_->deny_set_text = true;
+  Key(VK_TAB, 0, false);
+  EXPECT_EQ(State().pending_hanja_backspaces, 2);
+  ASSERT_FALSE(State().pending_hanja_replacement.empty());
+  store_->SetDocument(L"");
+  store_->PlaceCaret(0);
+  State().pending_hanja_backspaces = 0;
+  State().pending_hanja_write_ready = true;
+  store_->deny_set_text = false;
+  for (int attempt = 0;
+       attempt < 32 && !State().pending_hanja_replacement.empty(); ++attempt) {
+    service_.PumpKoreanWork();
+    if (store_->HasPending()) store_->GrantPending();
+    service_.Pump();
+  }
+  EXPECT_TRUE(State().pending_hanja_replacement.empty());
+  EXPECT_EQ(store_->text, L"있습니다");
+}
+
 TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
   store_->expose_scope = false;
   store_->expose_attr_transitions = false;
