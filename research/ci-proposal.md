@@ -1,5 +1,7 @@
 # Gitea Actions CI 構成案（Linux Docker / Windows ランナー・共有キャッシュ）
 
+> Note (2026-12): CI moved to GitHub Actions (`.github/workflows/`). This proposal remains historical background for remote-cache ideas.
+
 `mozc-ko` の Gitea Actions において、Linux ランナー（Docker）と Windows ランナーを併用し、
 同一の Bazel リモートキャッシュを安全かつ高効率に共有するための提案である。
 （`REO2248/gitea-ci` ブランチの `.gitea/workflows/`・`.gitea/ci/` および `tools/ko/` の実装を前提とする。）

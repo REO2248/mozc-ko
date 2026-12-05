@@ -1,10 +1,25 @@
 name: CI for Linux
+# Fcitx5 build, Korean Bazel tests, Debian package, and a headless install check.
+# Based on google/mozc's linux.yaml and mozc-ko's former linux-native workflow.
 # https://github.com/google/mozc/blob/master/docs/build_mozc_for_linux.md
 
-# Run on push and pull request.
 on:
-  - push
-  - pull_request
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - 'research/**'
+      - '**.md'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'research/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      headless_repeat:
+        description: 'Headless production-timing runs (1 relaxes the timing budgets)'
+        default: '1'
 
 permissions:
   contents: read
@@ -16,12 +31,13 @@ concurrency:
 
 env:
   CC: clang
+  ANDROID_NDK_HOME: ''
 
 jobs:
-  build:
+  fcitx5:
     # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -33,64 +49,107 @@ jobs:
       - name: Setup
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libibus-1.0-dev qt6-base-dev
-          #
-          # Unset the Android NDK setting to skip the unnecessary configuration.
-          echo "ANDROID_NDK_HOME=" >> $GITHUB_ENV
+          sudo apt-get install -y --no-install-recommends build-essential clang curl dpkg-dev \
+            fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev \
+            dbus-daemon systemd libibus-1.0-dev qt6-base-dev pkgconf python3 unzip zip zstd
 
-      - name: bazel build
-        working-directory: ./src
+      # Restore and save are separate so a failed build still keeps its outputs.
+      - name: Try to restore Bazel cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/mozc-bazel/disk
+            ~/.cache/mozc-bazel/repository
+          key: bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-
+
+      - name: Build Fcitx5 and run Korean tests
+        working-directory: src
         run: |
-          bazelisk build package --config release_build
+          set -o pipefail
+          logs="$GITHUB_WORKSPACE/dist/test-logs"
+          mkdir -p "$logs"
+          bazelisk --host_jvm_args=-Xmx3g test -c opt --jobs=4 \
+            --disk_cache="$HOME/.cache/mozc-bazel/disk" \
+            --repository_cache="$HOME/.cache/mozc-bazel/repository" \
+            --test_output=errors --build_event_json_file="$logs/bep.jsonl" \
+            //unix/fcitx5:fcitx5-mozc-ko.so //unix/fcitx5:mozc-ko-server \
+            //unix/fcitx5:runtime_licenses //unix/fcitx5:key_event_test \
+            //session:korean_session_test //session:korean_suggestions_test \
+            //hangul:all //hanja:all //ko_morph:all //ko_predict:all \
+            //ko_rewriter:tests //ko_spacing:all //ko_typo:all \
+            2>&1 | tee "$logs/bazel.log"
 
-      - name: Upload Artifacts
-        if: github.event_name == 'push'
+      - name: Package and exercise the extracted Debian install
+        env:
+          HEADLESS_REPEAT: ${{ github.event.inputs.headless_repeat || '1' }}
+        run: |
+          set -o pipefail
+          version=$(awk '/^(MAJOR|MINOR|BUILD_OSS) = / {print $3}' src/version.bzl | paste -sd.)
+          version="$version+ci${GITHUB_RUN_NUMBER}"
+          bash packaging/linux/build-deb.sh src/bazel-bin "$version" "$PWD/dist"
+          stage=$(mktemp -d)
+          home=$(mktemp -d)
+          trap 'rm -rf -- "$stage" "$home"' EXIT
+          dpkg-deb -x "dist/fcitx5-mozc-ko_${version}_$(dpkg --print-architecture).deb" "$stage"
+          repeat=${HEADLESS_REPEAT:-1}
+          if [[ ! "$repeat" =~ ^[0-9]+$ ]] || ((repeat < 1)); then
+            repeat=1
+          fi
+          # A single run keeps the relaxed functional budgets. Repetitions
+          # measure the production key and candidate budgets on the runner.
+          timing=1
+          if ((repeat > 1)); then
+            timing=0
+          fi
+          failures=0
+          mkdir -p dist/test-logs
+          : > dist/test-logs/headless.log
+          for ((run = 1; run <= repeat; ++run)); do
+            if env HOME="$home" MOZC_KO_TEST_RELAXED_TIMING="$timing" \
+                timeout 120 bash src/unix/fcitx5/headless_test.sh "$stage" \
+                >> dist/test-logs/headless.log 2>&1; then
+              echo "headless run $run/$repeat: PASS"
+            else
+              failures=$((failures + 1))
+              echo "headless run $run/$repeat: FAIL" >&2
+            fi
+          done
+          if ((failures > 0)); then
+            tail -n 200 dist/test-logs/headless.log >&2
+          elif ((repeat == 1)); then
+            grep -E '^(PASS |Warm key-to-Fcitx)' dist/test-logs/headless.log || true
+          fi
+          printf 'headless production-timing runs: %d, failures: %d\n' \
+            "$repeat" "$failures" | tee -a dist/test-logs/headless.log
+          ((failures == 0))
+
+      - name: Save Bazel cache
+        if: always() && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/mozc-bazel/disk
+            ~/.cache/mozc-bazel/repository
+          key: bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Summarize tests
+        if: always()
+        run: |
+          python3 .github/ci/report.py dist/test-logs "$HOME/.cache/mozc-bazel"
+
+      - name: Upload test logs
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          name: mozc.zip
-          path: src/bazel-bin/unix/mozc.zip
-          if-no-files-found: warn
-
-  test:
-    # https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Setup
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang libibus-1.0-dev qt6-base-dev \
-            fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev libicu-dev pkgconf
-          #
-          # Unset the Android NDK setting to skip the unnecessary configuration.
-          echo "ANDROID_NDK_HOME=" >> $GITHUB_ENV
-
-      - name: bazel test
-        working-directory: ./src
-        run: |
-          bazelisk test ... -c dbg --build_tests_only --test_output=errors --build_event_json_file=bep.jsonl
-
-      - name: Build and test Fcitx5
-        working-directory: ./src
-        run: bash unix/fcitx5/test_linux.sh
-
-      - name: Collect failing test logs
-        if: failure() && github.event_name == 'push'
-        working-directory: ./src
-        run: |
-          python3 build_tools/collect_test_logs.py --bep bep.jsonl --out "${GITHUB_WORKSPACE}/test_logs"
-
-      - name: Upload failing test logs
-        if: failure() && github.event_name == 'push'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: test-logs-${{ runner.os }}
-          path: test_logs
+          name: linux-test-logs
+          path: dist/test-logs
           if-no-files-found: ignore
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: fcitx5-mozc-ko-deb
+          path: dist/*.deb
+          if-no-files-found: error
