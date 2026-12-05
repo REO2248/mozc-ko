@@ -1723,6 +1723,19 @@ HRESULT OnEndEditImpl(TipTextService* text_service, ITfContext* context,
         // The host moved the caret while a retry was pending. Retain the
         // text already visible in the original range and discard stale work.
         if (state->edit) {
+          if (TipEditSessionImpl::UsesCommitOnlyKoreanInput(context) &&
+              state->session.HeldWordMode() && state->session.IsComposing() &&
+              !state->edit->applied_text()) {
+            // The write never reached the store. Keep the unwritten word, but
+            // cancel the boundary key instead of applying it again at the new
+            // caret or replaying it ahead of the word.
+            state->AbandonFailedHeldEdit();
+            if (!state->keys.empty()) {
+              state->keys.pop_front();
+            }
+            if (!state->keys.empty()) text_service->PostKoreanWork();
+            return S_OK;
+          }
           state->edit.reset();
           state->preedit_start.reset();
           state->session.Reset();
@@ -2661,6 +2674,18 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
     const bool allowed = !disabled_context && !empty_context &&
                          SUCCEEDED(selection_hr) &&
                          TipInputModeManager::AllowsKoreanInput(scopes);
+    const bool protected_scope =
+        !scopes.empty() &&
+        (!TipInputModeManager::AllowsKoreanInput(scopes) ||
+         std::ranges::find(scopes, IS_PRIVATE) != scopes.end());
+    if (protected_scope && state->session.HeldWordMode() &&
+        state->session.IsComposing()) {
+      // A control can become password/private after typing started. Keep the
+      // unexposed word inside the session, but do not materialize it or any
+      // candidate there; the key belongs to the host.
+      service->PostUIUpdateMessage();
+      return S_OK;
+    }
     const bool active = allowed && open;
     bool allow_no_space =
         allowed &&
@@ -3554,11 +3579,20 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       } else if (output.hanja_commit && !edit->applied_text()) {
         *eaten = TRUE;
         state->CancelHanja();
+      } else if (!edit->applied_text() &&
+                 UsesCommitOnlyKoreanInput(context) &&
+                 state->session.HeldWordMode() &&
+                 state->session.IsComposing()) {
+        // No part of the held boundary write reached the store. Keep the
+        // unwritten word and consume the boundary key rather than replaying it
+        // ahead of text the host never received.
+        *eaten = TRUE;
+        state->AbandonFailedHeldEdit();
       } else {
         state->ClearCommittedPrefix();
         state->session.Reset();
       }
-      if (had_candidates) {
+      if (had_candidates || state->session.IsComposing()) {
         UpdateUI(service, context, cookie);
       }
     }
@@ -3736,12 +3770,28 @@ HRESULT TipEditSessionImpl::EndKoreanComposition(
                                       ? state->session.RawNoSpacePreedit()
                                       : state->session.Preedit();
       if (!pending.empty()) {
-        auto insert = ComQuery<ITfInsertAtSelection>(context);
-        if (!insert) return E_FAIL;
         const std::wstring text = Utf8ToWide(pending);
-        wil::com_ptr_nothrow<ITfRange> inserted;
-        const HRESULT written = insert->InsertTextAtSelection(
-            cookie, 0, text.data(), text.size(), &inserted);
+        HRESULT written = E_FAIL;
+        wil::com_ptr_nothrow<ITfRange> target;
+        // A click can move the caret before this asynchronous close runs. The
+        // held word still belongs at the caret captured while it was typed.
+        if (state->last_caret &&
+            SUCCEEDED(state->last_caret->Clone(&target)) &&
+            SUCCEEDED(target->Collapse(cookie, TF_ANCHOR_END)) &&
+            AllowsUnscopedKoreanTextAt(target.get(), cookie)) {
+          written = target->SetText(cookie, 0, text.data(), text.size());
+        }
+        if (FAILED(written)) {
+          const bool selection_is_held_caret =
+              !state->last_caret ||
+              SameRange(selection.get(), state->last_caret.get(), cookie);
+          if (!selection_is_held_caret) return E_FAIL;
+          auto insert = ComQuery<ITfInsertAtSelection>(context);
+          if (!insert) return E_FAIL;
+          wil::com_ptr_nothrow<ITfRange> inserted;
+          written = insert->InsertTextAtSelection(
+              cookie, 0, text.data(), text.size(), &inserted);
+        }
         if (FAILED(written) && written != TF_E_DISCONNECTED) return written;
       }
     }
