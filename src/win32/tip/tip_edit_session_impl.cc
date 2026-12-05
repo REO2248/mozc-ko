@@ -2827,15 +2827,17 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       bool owned_word_scope_allows = true;
       if (unwritten_preedit_hanja) {
         const size_t prefix_units = OwnedCommitOnlyHanjaPrefixUnits(*state);
-        if (prefix_units > 0) {
-          // The committed prefix is assumed to end exactly at the caret. If
-          // the host moved the caret since the TIP's last commit-only write
-          // (a click, an external paste, autocorrect), the trailing units are
-          // no longer known to belong to this word, so do not convert them.
-          if (!state->last_caret ||
-              !SameRange(selection.get(), state->last_caret.get(), cookie)) {
+        if (!state->last_caret ||
+            !SameRange(selection.get(), state->last_caret.get(), cookie)) {
+          // Held text has no document range. Refuse conversion once the caret
+          // has moved away from the position captured while it was typed.
+          owned_word_scope_allows = false;
+        }
+        if (prefix_units == 0) {
+          if (!AllowsHanjaAt(selection.get(), cookie)) {
             owned_word_scope_allows = false;
           }
+        } else {
           wil::com_ptr_nothrow<ITfRange> word;
           std::vector<InputScope> word_scopes;
           LONG shifted = 0;
@@ -2945,6 +2947,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       return S_OK;
     }
     const bool still_has_hanja = state->session.HasHanja();
+    state->session.SetHeldWordMode(UsesCommitOnlyKoreanInput(context) &&
+                                   !state->composition);
     KoreanSession next = state->session;
     if (state->deferred_no_space) {
       // Enter or a host boundary can commit the retained text without a
@@ -3377,6 +3381,13 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             TrackCommittedPrefix(*state, inserted.get(), cookie, committed,
                                  /*trust_write=*/true);
             state->pending_caret = std::move(inserted);
+          } else if (step == Step::kReplace) {
+            wil::com_ptr_nothrow<ITfRange> current_selection;
+            TfActiveSelEnd active_end = TF_AE_NONE;
+            if (SUCCEEDED(TipRangeUtil::GetDefaultSelection(
+                    context, cookie, &current_selection, &active_end))) {
+              current_selection->Clone(&state->pending_caret);
+            }
           }
           // Remember which control the held preedit belongs to. The session
           // in |state| is still the pre-key copy, while |edit->next| is the

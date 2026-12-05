@@ -165,12 +165,22 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
       .consumed;
 }
 
-KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
-                                             const HanjaRequest* request,
-                                             bool allow_suggestions,
-                                             std::string_view repair_word,
-                                             bool defer_suggestions,
-                                             bool allow_no_space) {
+KoreanSession::Output KoreanSession::SendKey(
+    const Key& key, bool active, const HanjaRequest* request,
+    bool allow_suggestions, std::string_view repair_word,
+    bool defer_suggestions, bool allow_no_space) {
+  auto output = SendKeyImpl(key, active, request, allow_suggestions,
+                            repair_word, defer_suggestions, allow_no_space);
+  ApplyHeldWord(key, &output);
+  return output;
+}
+
+KoreanSession::Output KoreanSession::SendKeyImpl(const Key& key, bool active,
+                                                 const HanjaRequest* request,
+                                                 bool allow_suggestions,
+                                                 std::string_view repair_word,
+                                                 bool defer_suggestions,
+                                                 bool allow_no_space) {
   using Kind = Key::Kind;
   if (key.kind == Kind::kHostShortcut ||
       (key.kind == Kind::kToggleNoSpace &&
@@ -228,6 +238,62 @@ KoreanSession::Output KoreanSession::SendKey(const Key& key, bool active,
     ResetSuggestionContext();
   }
   return output;
+}
+
+void KoreanSession::RebuildHeldWord() {
+  engine_.Reset();
+  held_word_prefix_.clear();
+  for (const auto& stroke : held_word_strokes_) {
+    const auto result = engine_.ProcessKey(
+        {stroke.code, stroke.modifiers, stroke.repeat});
+    held_word_prefix_ += result.commit;
+  }
+  word_prefix_ = held_word_prefix_;
+}
+
+void KoreanSession::ApplyHeldWord(const Key& key, Output* output) {
+  if (!held_word_mode_) return;
+  using Kind = Key::Kind;
+  // Candidate commits already replace the complete logical word and reset the
+  // held state. UI-only keys must not turn into document text.
+  if (output->hanja_commit || output->suggestion_original) return;
+  if (output->hanja_ui_only || output->suggestion_ui_only ||
+      key.kind == Kind::kModifier || key.kind == Kind::kKeyUp ||
+      key.kind == Kind::kHanja || key.kind == Kind::kRepair) {
+    output->preedit = Preedit();
+    return;
+  }
+  if (key.kind == Kind::kPhysical && output->consumed) {
+    held_word_strokes_.push_back(
+        {std::string(key.PhysicalCode()),
+         static_cast<uint8_t>(key.shift ? hangul::kShift : 0), key.repeat});
+    if (!output->commit.empty()) {
+      held_word_prefix_ += output->commit;
+      output->commit.clear();
+    }
+    output->preedit = Preedit();
+    return;
+  }
+  if (key.kind == Kind::kBackspace) {
+    if (!held_word_strokes_.empty()) held_word_strokes_.pop_back();
+    if (output->consumed) {
+      output->preedit = Preedit();
+      return;
+    }
+    if (!held_word_prefix_.empty() && !held_word_strokes_.empty()) {
+      RebuildHeldWord();
+      output->commit.clear();
+      output->preedit = Preedit();
+      output->consumed = true;
+      return;
+    }
+  }
+  if (!held_word_prefix_.empty()) {
+    output->commit.insert(0, held_word_prefix_);
+    output->preedit.clear();
+    held_word_prefix_.clear();
+    held_word_strokes_.clear();
+  }
 }
 
 KoreanSession::Output KoreanSession::SendCompositionKey(

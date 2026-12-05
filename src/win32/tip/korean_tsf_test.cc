@@ -1713,7 +1713,7 @@ TEST_F(KoreanTsfTest, UnknownTransitoryHostUsesCommitOnlyInput) {
   store_->no_hidden_text = false;
   EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
   TypePhysical("gkrry");
-  EXPECT_EQ(store_->text, L"학");
+  EXPECT_EQ(store_->text, L"");
   EXPECT_FALSE(State().composition);
   Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"학교");
@@ -1732,8 +1732,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryBackspaceEditsOnlyInternalPreedit) {
 TEST_F(KoreanTsfTest, LegacyTransitoryEnterCommitsOnce) {
   MarkLegacyTransitory();
   Type("gkrry");
-  // The engine already committed the stable syllable; only the tail is held.
-  ASSERT_EQ(store_->text, L"학");
+  ASSERT_EQ(store_->text, L"");
   Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"학교");
   Key(VK_RETURN);
@@ -2140,7 +2139,7 @@ TEST_F(KoreanTsfTest, TransitoryExtensionStoreUsesCommitOnlyInput) {
 
   EXPECT_TRUE(TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get()));
   TypePhysical("gkrry");
-  EXPECT_EQ(store_->text, L"학");
+  EXPECT_EQ(store_->text, L"");
   EXPECT_FALSE(State().composition);
   Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"학교");
@@ -2193,7 +2192,7 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingWritesParent) {
   EXPECT_EQ(full_store->text, L"학교에 갑니다");
 }
 
-TEST_F(KoreanTsfTest, TransitoryExtensionParentHanjaWritesVerifiedParent) {
+TEST_F(KoreanTsfTest, TransitoryExtensionHanjaWritesHeldWordOnce) {
   wil::com_ptr_nothrow<ITfDocumentMgr> full_document;
   ASSERT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&full_document)));
   wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
@@ -2226,18 +2225,15 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentHanjaWritesVerifiedParent) {
   ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
 
   TypePhysical("gkrry");
-  ASSERT_EQ(store_->text, L"학");
-  // In the real transitory extension the parent exposes the same document. The
-  // fixture uses separate store objects, so mirror the committed syllable here.
-  full_store->SetDocument(L"학");
-  full_store->PlaceCaret(full_store->End());
+  ASSERT_EQ(store_->text, L"");
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   Key(VK_RETURN);
   FinishQueuedKeys();
   service_.Pump();
   EXPECT_FALSE(State().pending_parent_hanja_write);
-  EXPECT_EQ(full_store->text, L"學校");
+  EXPECT_EQ(store_->text, L"學校");
+  EXPECT_EQ(full_store->text, L"");
 }
 
 TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
@@ -2310,58 +2306,44 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
   EXPECT_EQ(store_->text, L"");
 }
 
-TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesWhenThePrefixCannotBeReplaced) {
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaIgnoresRangeReplacementRefusal) {
   MarkLegacyTransitory();
   TypePhysical("gkrry");
-  // The stable syllable is already in the store; only 교 is held.
-  ASSERT_EQ(store_->text, L"학");
+  ASSERT_EQ(store_->text, L"");
   ASSERT_TRUE(State().session.IsComposing());
-  const int replays = service_.replays;
   Key(VK_HANJA);
   ASSERT_TRUE(State().session.HasHanja());
   EXPECT_EQ(State().session.candidate_reading(), "학교");
 
-  // The store refuses the range replacement of the committed syllable. The
-  // TIP must not synthesize host Backspace keys or otherwise erase text it
-  // cannot verify; the choice is dropped and the held preedit survives.
+  // No stable syllable has been written, so conversion is one insertion. A
+  // host that rejects range replacement cannot strand or erase a prefix.
   store_->deny_set_text = true;
-  const int writes = store_->writes;
   Key('1');
   service_.Pump();
-  EXPECT_EQ(store_->writes, writes);
-  EXPECT_EQ(store_->text, L"학");
+  EXPECT_EQ(store_->text, L"學校");
   EXPECT_FALSE(State().session.HasHanja());
-  EXPECT_TRUE(State().session.IsComposing());
-  EXPECT_EQ(State().session.Preedit(), "교");
-  EXPECT_EQ(service_.replays, replays)
-      << "a declined conversion must not replay the selection key";
-
-  // Ordinary commit still delivers the untouched syllable once.
-  store_->deny_set_text = false;
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"학교");
+  EXPECT_FALSE(State().session.IsComposing());
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesAfterExternalCaretMove) {
   MarkLegacyTransitory();
   TypePhysical("gkrry");
-  ASSERT_EQ(store_->text, L"학");
+  ASSERT_EQ(store_->text, L"");
   ASSERT_TRUE(State().session.IsComposing());
-  // A host edit at the caret after the TIP's last write (paste, autocorrect,
-  // another input source) leaves the owned prefix somewhere other than the
-  // caret. Converting the trailing units would replace the wrong text.
+  // A host edit at the caret after typing starts must not be treated as part
+  // of the held word.
   store_->TypeNative(L'a');
-  ASSERT_EQ(store_->text, L"학a");
+  ASSERT_EQ(store_->text, L"a");
   Key(VK_HANJA);
   EXPECT_FALSE(State().session.HasHanja());
   EXPECT_TRUE(State().session.IsComposing());
-  EXPECT_EQ(store_->text, L"학a");
+  EXPECT_EQ(store_->text, L"a");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesInProtectedScope) {
   MarkLegacyTransitory();
   TypePhysical("gkrry");
-  ASSERT_EQ(store_->text, L"학");
+  ASSERT_EQ(store_->text, L"");
   ASSERT_TRUE(State().session.IsComposing());
   for (const InputScope scope : {IS_PASSWORD, IS_PRIVATE}) {
     SCOPED_TRACE(scope);
@@ -2382,8 +2364,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
   store_->SetDocument(L"안녕 ");
   store_->PlaceCaret(store_->End());
   TypePhysical("gkrry");
-  // The stable syllable is committed; the rest of the word is in the session.
-  ASSERT_EQ(store_->text, L"안녕 학");
+  ASSERT_EQ(store_->text, L"안녕 ");
   ASSERT_TRUE(State().session.IsComposing());
   store_->fail_get_text = true;
   Key(VK_HANJA);
@@ -3867,13 +3848,13 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionUsesOwnedPreedit) {
   EXPECT_EQ(store_->text, L"학교");
 }
 
-TEST_F(KoreanTsfTest, LegacyTransitoryCompletionReplacesOwnedPrefix) {
+TEST_F(KoreanTsfTest, LegacyTransitoryCompletionWritesHeldWordOnce) {
   MarkLegacyTransitory();
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("dl");
   Key('T', 0, true, /*shift=*/true);
   Type("tmqsl");
-  ASSERT_EQ(store_->text, L"있습");
+  ASSERT_EQ(store_->text, L"");
   for (int attempt = 0;
        attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
     service_.Pump();
@@ -3897,13 +3878,13 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionReplacesOwnedPrefix) {
   EXPECT_EQ(State().committed_prefix, L"있습니다");
 }
 
-TEST_F(KoreanTsfTest, LegacyTransitoryCompletionDeclinesWhenPrefixIsRefused) {
+TEST_F(KoreanTsfTest, LegacyTransitoryCompletionIgnoresRangeReplacementRefusal) {
   MarkLegacyTransitory();
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("dl");
   Key('T', 0, true, /*shift=*/true);
   Type("tmqsl");
-  ASSERT_EQ(store_->text, L"있습");
+  ASSERT_EQ(store_->text, L"");
   for (int attempt = 0;
        attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
     service_.Pump();
@@ -3912,19 +3893,14 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionDeclinesWhenPrefixIsRefused) {
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_TRUE(State().suggestion_from_unwritten_preedit);
 
-  // A store that refuses the range replacement must not be edited by posted
-  // host Backspace keys: that erasure cannot be verified, cannot be cancelled,
-  // and may land in another caret or control. The completion is dropped, the
-  // held preedit commits normally, and Tab goes to the host. The already
-  // written prefix must remain untouched.
+  // No range replacement is needed: the completion is inserted once even when
+  // the fake store refuses replacements. Tab is consumed as the selection key.
   store_->deny_set_text = true;
   Key(VK_TAB, 0, false);
   service_.Pump();
-  EXPECT_EQ(store_->text, L"있습니");
-  EXPECT_TRUE(store_->text.starts_with(L"있습"))
-      << "a declined completion must never erase the owned prefix";
+  EXPECT_EQ(store_->text, L"있습니다");
   EXPECT_FALSE(State().session.IsComposing());
-  EXPECT_EQ(service_.last_replay_key.wparam, VK_TAB);
+  EXPECT_NE(service_.last_replay_key.wparam, VK_TAB);
 }
 
 TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {

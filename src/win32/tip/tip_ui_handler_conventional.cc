@@ -233,6 +233,10 @@ bool FillCharPosition(TipPrivateContext* private_context, ITfContext* context,
   // only expose geometry at the caret or inside the active composition.
   auto range = korean->session.HasHanja() ? korean->hanja_range
                                           : korean->suggestion_caret;
+  if (!range && korean->session.HeldWordMode() &&
+      korean->session.IsComposing()) {
+    range = GetSelectionRange(context, read_cookie);
+  }
   const bool indirect_hanja =
       korean->session.HasHanja() &&
       (korean->hanja_from_unwritten_preedit ||
@@ -415,7 +419,13 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
     return;
   }
   const auto* rows = korean->session.candidates();
-  if (!rows || korean->retired || korean->close.pending) {
+  const std::string held_preedit =
+      korean->session.HeldWordMode() && korean->session.IsComposing()
+          ? korean->session.Preedit()
+          : std::string();
+  const bool show_held_preedit = !rows && !held_preedit.empty();
+  if ((!rows && !show_held_preedit) || korean->retired ||
+      korean->close.pending) {
     return;
   }
   wil::com_ptr_nothrow<ITfDocumentMgr> manager;
@@ -433,30 +443,43 @@ void UpdateCommand(TipTextService* text_service, ITfContext* context,
   window->set_category(!suggestion ? commands::CONVERSION
                        : armed     ? commands::PREDICTION
                                    : commands::SUGGESTION);
-  window->set_size(rows->size());
-  window->set_position(0);
-  window->set_page_size(KoreanSession::kHanjaPageSize);
-  const size_t focus = korean->session.candidate_index();
-  if (!suggestion || armed) {
-    window->set_focused_index(focus);
-  }
-  auto* footer = window->mutable_footer();
-  footer->set_index_visible(!suggestion || armed);
-  footer->set_label(std::string(korean->session.candidate_reading()));
-  const size_t start =
-      focus / KoreanSession::kHanjaPageSize * KoreanSession::kHanjaPageSize;
-  const size_t end =
-      std::min(rows->size(), start + KoreanSession::kHanjaPageSize);
-  for (size_t i = start; i < end; ++i) {
+  if (show_held_preedit) {
+    window->set_size(1);
+    window->set_position(0);
+    window->set_page_size(1);
+    auto* footer = window->mutable_footer();
+    footer->set_index_visible(false);
+    footer->set_label(held_preedit);
     auto* candidate = window->add_candidate();
-    candidate->set_index(i);
-    candidate->set_id(i);
-    candidate->set_value((*rows)[i].text);
-    auto* annotation = candidate->mutable_annotation();
+    candidate->set_index(0);
+    candidate->set_id(0);
+    candidate->set_value(held_preedit);
+  } else {
+    window->set_size(rows->size());
+    window->set_position(0);
+    window->set_page_size(KoreanSession::kHanjaPageSize);
+    const size_t focus = korean->session.candidate_index();
     if (!suggestion || armed) {
-      annotation->set_shortcut(std::to_string(i - start + 1));
+      window->set_focused_index(focus);
     }
-    annotation->set_description((*rows)[i].annotation);
+    auto* footer = window->mutable_footer();
+    footer->set_index_visible(!suggestion || armed);
+    footer->set_label(std::string(korean->session.candidate_reading()));
+    const size_t start =
+        focus / KoreanSession::kHanjaPageSize * KoreanSession::kHanjaPageSize;
+    const size_t end =
+        std::min(rows->size(), start + KoreanSession::kHanjaPageSize);
+    for (size_t i = start; i < end; ++i) {
+      auto* candidate = window->add_candidate();
+      candidate->set_index(i);
+      candidate->set_id(i);
+      candidate->set_value((*rows)[i].text);
+      auto* annotation = candidate->mutable_annotation();
+      if (!suggestion || armed) {
+        annotation->set_shortcut(std::to_string(i - start + 1));
+      }
+      annotation->set_description((*rows)[i].annotation);
+    }
   }
   command->set_visible(true);
 #else

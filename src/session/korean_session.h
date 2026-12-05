@@ -146,6 +146,10 @@ class KoreanSession {
   static void PrepareLayouts();
   void EnableSuggestions(KoreanSuggestionOptions options);
   void SetNoSpaceMode(bool enabled) { no_space_enabled_ = enabled; }
+  // Commit-only hosts cannot retain a composition range. In this mode stable
+  // syllables stay inside the session until a word boundary.
+  void SetHeldWordMode(bool enabled) { held_word_mode_ = enabled; }
+  bool HeldWordMode() const { return held_word_mode_; }
   void SetNoSpaceToggleEnabled(bool enabled) {
     no_space_toggle_enabled_ = enabled;
   }
@@ -206,15 +210,20 @@ class KoreanSession {
   const KoreanSuggestionModel* suggestion_model() const { return model_.get(); }
   std::string Preedit() const;
   // Commit form of the current engine syllable, for plain composition.
-  std::string CommitPreedit() const { return engine_.CommitPreedit(); }
+  std::string CommitPreedit() const {
+    return held_word_prefix_ + engine_.CommitPreedit();
+  }
   bool IsComposing() const {
-    return engine_.IsComposing() || !no_space_prefix_.empty();
+    return engine_.IsComposing() || !no_space_prefix_.empty() ||
+           !held_word_prefix_.empty();
   }
   void Reset() {
     engine_.Reset();
     ClearNoSpacePreedit();
     CancelHanja();
     ResetSuggestionContext();
+    held_word_prefix_.clear();
+    held_word_strokes_.clear();
   }
 
  private:
@@ -261,8 +270,14 @@ class KoreanSession {
     bool host = false;
     bool repair = false;
   };
+  Output SendKeyImpl(const Key& key, bool active,
+                     const HanjaRequest* request, bool allow_suggestions,
+                     std::string_view repair_word, bool defer_suggestions,
+                     bool allow_no_space);
   Output SendCompositionKey(const Key& key, bool active,
                             const HanjaRequest* request);
+  void ApplyHeldWord(const Key& key, Output* output);
+  void RebuildHeldWord();
   std::optional<Output> HandleSuggestionKey(const Key& key);
   bool ShowSuggestions(KoreanSuggestionModel::Query query,
                        std::string_view word, bool from_host = false);
@@ -287,6 +302,14 @@ class KoreanSession {
   bool accepted_user_word_ = false;
   bool previous_user_word_ = false;
   std::vector<hangul::KeyStroke> strokes_;
+  struct HeldStroke {
+    std::string code;
+    uint8_t modifiers = 0;
+    bool repeat = false;
+  };
+  bool held_word_mode_ = false;
+  std::string held_word_prefix_;
+  std::vector<HeldStroke> held_word_strokes_;
   bool truncated_word_ = false;
   bool truncated_strokes_ = false;
   bool no_space_enabled_ = false;
