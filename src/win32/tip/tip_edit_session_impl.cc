@@ -2288,7 +2288,8 @@ HRESULT TipEditSessionImpl::StartParentSpacingReconversion(
     const std::shared_ptr<KoreanContextState>& state) {
   if (!service || !child_context || !parent_context || !state ||
       GetKoreanState(service, child_context) != state ||
-      !state->parent_spacing_probe_pending || !state->keys.empty() ||
+      !state->parent_spacing_probe_pending ||
+      state->pending_parent_spacing_write || !state->keys.empty() ||
       state->editing || state->edit || state->close.pending ||
       state->composition || state->session.IsComposing() ||
       state->input_revision != state->parent_spacing_input_revision ||
@@ -2298,6 +2299,14 @@ HRESULT TipEditSessionImpl::StartParentSpacingReconversion(
       service->GetThreadContext()->GetFocusRevision() !=
           state->parent_spacing_focus_revision ||
       !TipEditSession::IsFocusedContext(service, child_context)) {
+    return S_FALSE;
+  }
+  // A transitory context can be re-attached to another control without a focus
+  // event. Re-derive the parent now: a compartment value that changed after
+  // the key arrived must make this probe fail rather than target stale text.
+  const auto attached_parent =
+      TipTransitoryExtension::AsFullContext(child_context);
+  if (!attached_parent || attached_parent.get() != parent_context) {
     return S_FALSE;
   }
   TF_STATUS status = {};
@@ -2334,11 +2343,26 @@ HRESULT TipEditSessionImpl::StartParentSpacingReconversion(
       !next.HasHanja()) {
     return S_FALSE;
   }
+  const auto parent_ref = ComQuery<ITfContext>(parent_context);
+  if (!parent_ref || !target || !selection) {
+    return S_FALSE;
+  }
+  state->CancelHanja();
+  state->ClearPendingParentSpacing();
   state->CancelSuggestions();
   state->session = std::move(next);
-  state->hanja_range = std::move(target);
-  state->hanja_selection = std::move(selection);
+  // The candidate list is anchored to the active child. The parent range is an
+  // edit destination only, so it is kept out of |hanja_range| where the
+  // child-cookie paths could reach it.
+  state->hanja_range.reset();
+  state->hanja_selection.reset();
+  state->pending_parent_spacing_range = std::move(target);
+  state->pending_parent_spacing_selection = std::move(selection);
+  state->pending_parent_spacing_context = std::move(parent_ref);
   state->hanja_original = std::move(original);
+  state->hanja_committed_units = 0;
+  state->hanja_from_unwritten_preedit = false;
+  state->hanja_from_composition = false;
   state->hanja_focus_revision =
       service->GetThreadContext()->GetFocusRevision();
   state->hanja_from_host = true;
@@ -2359,6 +2383,19 @@ HRESULT TipEditSessionImpl::ApplyParentSpacingReconversion(
       service->GetThreadContext()->GetFocusRevision() !=
           state->pending_parent_spacing_focus_revision ||
       !TipEditSession::IsFocusedContext(service, child_context)) {
+    return S_FALSE;
+  }
+  // The write is allowed only while the child still resolves to the exact
+  // parent that owns the pending range. Nothing from the probe session is
+  // carried over except the range objects, which are re-read and re-verified
+  // with the fresh |cookie| below.
+  if (!state->pending_parent_spacing_context ||
+      state->pending_parent_spacing_context.get() != parent_context) {
+    return S_FALSE;
+  }
+  const auto attached_parent =
+      TipTransitoryExtension::AsFullContext(child_context);
+  if (!attached_parent || attached_parent.get() != parent_context) {
     return S_FALSE;
   }
   TF_STATUS status = {};
@@ -2525,6 +2562,13 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             TipTransitoryExtension::Kind::kTransitoryExtension) {
           const auto parent = TipTransitoryExtension::AsFullContext(context);
           if (parent && parent.get() != context) {
+            if (state->parent_spacing_probe_pending ||
+                state->pending_parent_spacing_write) {
+              // A probe or its accepted write is already in flight. Do not
+              // let a second request replace its validated target.
+              *eaten = TRUE;
+              return S_OK;
+            }
             state->parent_spacing_probe_pending = true;
             state->parent_spacing_focus_revision = work.focus_revision;
             state->parent_spacing_input_revision = work.input_revision;
@@ -2640,16 +2684,52 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
       const bool unwritten_preedit_hanja = UsesCommitOnlyKoreanInput(context) &&
                                            !state->composition &&
                                            state->session.IsComposing();
+      // The caret may be an empty range at the end of the store, where TSF
+      // reports no input scope. The committed part of this word is real store
+      // text, so check its scope too before exposing a candidate list in a
+      // protected field. Only an explicitly protected scope suppresses; an
+      // unscoped store keeps the existing unrestricted policy.
+      bool owned_word_scope_allows = true;
+      if (unwritten_preedit_hanja) {
+        const size_t prefix_units = OwnedCommitOnlyHanjaPrefixUnits(*state);
+        if (prefix_units > 0) {
+          // The committed prefix is assumed to end exactly at the caret. If
+          // the host moved the caret since the TIP's last commit-only write
+          // (a click, an external paste, autocorrect), the trailing units are
+          // no longer known to belong to this word, so do not convert them.
+          if (!state->last_caret ||
+              !SameRange(selection.get(), state->last_caret.get(), cookie)) {
+            owned_word_scope_allows = false;
+          }
+          wil::com_ptr_nothrow<ITfRange> word;
+          std::vector<InputScope> word_scopes;
+          LONG shifted = 0;
+          const LONG units = static_cast<LONG>(prefix_units);
+          if (owned_word_scope_allows &&
+              SUCCEEDED(selection->Clone(&word)) &&
+              SUCCEEDED(word->ShiftStart(cookie, -units, &shifted, nullptr)) &&
+              shifted == -units &&
+              SUCCEEDED(TipRangeUtil::GetUniformInputScopes(word.get(), cookie,
+                                                           &word_scopes)) &&
+              (!TipInputModeManager::AllowsKoreanInput(word_scopes) ||
+               std::ranges::find(word_scopes, IS_PRIVATE) !=
+                   word_scopes.end())) {
+            owned_word_scope_allows = false;
+          }
+        }
+      }
       wil::com_ptr_nothrow<ITfRange> range;
       wil::com_ptr_nothrow<ITfRange> source_selection;
       std::wstring original;
       if (unwritten_preedit_hanja) {
         original = OwnedCommitOnlyHanjaOriginal(*state);
       }
-      const bool found = unwritten_preedit_hanja
-                             ? !original.empty()
-                             : FindHanjaRange(*state, selection.get(), cookie,
-                                              &range, &original);
+      const bool found =
+          owned_word_scope_allows &&
+          (unwritten_preedit_hanja
+               ? !original.empty()
+               : FindHanjaRange(*state, selection.get(), cookie, &range,
+                                &original));
       if (found && SUCCEEDED(selection->Clone(&source_selection)) &&
           is_current()) {
         state->hanja_range = range;
@@ -2979,18 +3059,10 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
             }
             state->pending_parent_spacing_replacement = replacement;
             state->pending_parent_spacing_original = state->hanja_original;
-            state->pending_parent_spacing_range.reset();
-            state->pending_parent_spacing_selection.reset();
+            state->pending_parent_spacing_focus_revision = work.focus_revision;
             state->pending_parent_spacing_write =
                 replacement != state->hanja_original &&
-                state->hanja_range &&
-                SUCCEEDED(state->hanja_range->Clone(
-                    &state->pending_parent_spacing_range)) &&
-                (!state->hanja_selection ||
-                 SUCCEEDED(state->hanja_selection->Clone(
-                     &state->pending_parent_spacing_selection)));
-            state->pending_parent_spacing_focus_revision =
-                state->hanja_focus_revision;
+                state->pending_parent_spacing_range != nullptr;
             if (replacement == state->hanja_original) {
               state->pending_parent_spacing_write = false;
             } else if (!state->pending_parent_spacing_write) {
@@ -3024,44 +3096,23 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               }
               state->pending_caret = std::move(inserted);
             } else {
-              bool written = false;
+              // The stable syllables of this word are already in the
+              // commit-only store. Replace exactly those units in one write.
+              // The store cannot be read back, so there is no way to verify a
+              // partial deletion: never synthesize host Backspace keys to make
+              // room. If the range write is refused, decline the choice and
+              // keep the held preedit as it was.
               wil::com_ptr_nothrow<ITfRange> target;
               LONG shifted = 0;
-              if (SUCCEEDED(selection->Clone(&target)) &&
-                  SUCCEEDED(
-                      target->ShiftStart(cookie, -units, &shifted, nullptr)) &&
-                  shifted == -units) {
-                const HRESULT written_hr = target->SetText(
-                    cookie, 0, replacement.data(), replacement.size());
-                if (FAILED(written_hr)) {
-                  return Result::kRetry;
-                }
-                state->pending_caret = std::move(target);
-                written = true;
+              if (FAILED(selection->Clone(&target)) ||
+                  FAILED(target->ShiftStart(cookie, -units, &shifted,
+                                            nullptr)) ||
+                  shifted != -units ||
+                  FAILED(target->SetText(cookie, 0, replacement.data(),
+                                         replacement.size()))) {
+                return Result::kInvalidated;
               }
-              if (!written) {
-                HWND host = work.window;
-                if (!host || !::IsWindow(host)) host = ::GetFocus();
-                if (!host || !::IsWindow(host)) {
-                  return Result::kInvalidated;
-                }
-                constexpr LPARAM scan_code = LPARAM{0x0e} << 16;
-                const LPARAM down =
-                    LPARAM{1} | scan_code | TipEditSession::kKoreanReplay;
-                const LPARAM up = down | (LPARAM{3} << 30);
-                for (LONG i = 0; i < units; ++i) {
-                  if (!::PostMessageW(host, WM_KEYDOWN, VK_BACK, down) ||
-                      !::PostMessageW(host, WM_KEYUP, VK_BACK, up)) {
-                    return Result::kInvalidated;
-                  }
-                }
-                state->pending_hanja_replacement = replacement;
-                state->pending_hanja_window = host;
-                state->pending_hanja_focus_revision = work.focus_revision;
-                state->pending_hanja_backspaces = units;
-                state->pending_hanja_write_ready = false;
-                service->PostKoreanWork();
-              }
+              state->pending_caret = std::move(target);
             }
             *eaten = TRUE;
             if (!is_current()) {

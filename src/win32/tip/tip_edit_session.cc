@@ -269,68 +269,6 @@ class KoreanKeyEditSession final : public TipComImplements<ITfEditSession> {
   BOOL eaten_ = FALSE;
 };
 
-class PendingUnwrittenHanjaEditSession final
-    : public TipComImplements<ITfEditSession> {
- public:
-  PendingUnwrittenHanjaEditSession(TipTextService* service, ITfContext* context,
-                                   std::shared_ptr<KoreanContextState> state)
-      : service_(service), context_(context), state_(std::move(state)) {}
-
-  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
-    if (GetKoreanState(service_.get(), context_.get()) != state_ ||
-        state_->pending_hanja_replacement.empty() ||
-        !state_->pending_hanja_write_ready) {
-      return S_OK;
-    }
-    const bool current =
-        state_->pending_hanja_window == ::GetFocus() &&
-        state_->pending_hanja_window ==
-            TipEditSessionImpl::GetAttachedWindow(context_.get()) &&
-        state_->pending_hanja_focus_revision ==
-            service_->GetThreadContext()->GetFocusRevision() &&
-        TipEditSessionImpl::UsesCommitOnlyKoreanInput(context_.get());
-    if (!current) {
-      state_->ClearPendingHanjaReplacement();
-      return S_OK;
-    }
-    const std::wstring text = state_->pending_hanja_replacement;
-    const auto insert = ComQuery<ITfInsertAtSelection>(context_.get());
-    wil::com_ptr_nothrow<ITfRange> inserted;
-    state_->editing = true;
-    const HRESULT result =
-        insert ? insert->InsertTextAtSelection(cookie, 0, text.data(),
-                                               text.size(), &inserted)
-               : E_FAIL;
-    state_->editing = false;
-    if (FAILED(result)) {
-      return E_PENDING;
-    }
-    state_->ClearPendingHanjaReplacement();
-    state_->pending_caret = std::move(inserted);
-    state_->ClearCommittedPrefix();
-    return S_OK;
-  }
-
- private:
-  wil::com_ptr_nothrow<TipTextService> service_;
-  wil::com_ptr_nothrow<ITfContext> context_;
-  std::shared_ptr<KoreanContextState> state_;
-};
-
-bool RequestPendingUnwrittenHanja(
-    TipTextService* service, ITfContext* context,
-    const std::shared_ptr<KoreanContextState>& state) {
-  auto edit =
-      MakeComPtr<PendingUnwrittenHanjaEditSession>(service, context, state);
-  if (!edit) return false;
-  HRESULT edit_result = E_FAIL;
-  const HRESULT request =
-      context->RequestEditSession(service->GetClientID(), edit.get(),
-                                  TF_ES_ASYNC | TF_ES_READWRITE, &edit_result);
-  return SUCCEEDED(request) &&
-         (SUCCEEDED(edit_result) || edit_result == E_PENDING);
-}
-
 class ParentSpacingEditSession final : public TipComImplements<ITfEditSession> {
  public:
   ParentSpacingEditSession(TipTextService* service, ITfContext* child_context,
@@ -353,15 +291,11 @@ class ParentSpacingEditSession final : public TipComImplements<ITfEditSession> {
                : TipEditSessionImpl::StartParentSpacingReconversion(
                      service_.get(), child_context_.get(),
                      parent_context_.get(), cookie, state_);
-    if (write_) {
-      if (FAILED(result)) {
-        state_->pending_parent_spacing_replacement.clear();
-        state_->pending_parent_spacing_original.clear();
-        state_->pending_parent_spacing_range.reset();
-        state_->pending_parent_spacing_selection.reset();
-        state_->pending_parent_spacing_write = false;
-      }
-    } else {
+    if (result != S_OK) {
+      // Both S_FALSE (verification declined) and failures drop the pending
+      // request; otherwise the work loop would keep asking for it.
+      state_->ClearPendingParentSpacing();
+    } else if (!write_) {
       state_->parent_spacing_probe_pending = false;
     }
     return S_OK;
@@ -380,6 +314,11 @@ bool RequestParentSpacing(TipTextService* service, ITfContext* context,
                           bool write) {
   const auto parent = TipTransitoryExtension::AsFullContext(context);
   if (!parent || parent.get() == context) return false;
+  if (write && state->pending_parent_spacing_context.get() != parent.get()) {
+    // The child was re-attached to another parent after the probe. The pending
+    // range belongs to the previous parent and must not be written.
+    return false;
+  }
   auto edit = MakeComPtr<ParentSpacingEditSession>(
       service, context, parent.get(), state, write);
   if (!edit) return false;
@@ -1180,30 +1119,18 @@ void TipEditSession::ContinueKoreanWork(TipTextService* service,
   if (!state) {
     return;
   }
-  if (state->pending_hanja_write_ready &&
-      !state->pending_hanja_replacement.empty() && state->keys.empty() &&
-      !state->edit && !state->editing && !state->close.pending) {
-    if (!RequestPendingUnwrittenHanja(service, context, state)) {
-      state->ClearPendingHanjaReplacement();
-    }
-    return;
-  }
   const bool parent_work_idle =
       state->keys.empty() && !state->edit && !state->editing &&
       !state->close.pending && !state->key_requested;
   if (parent_work_idle && state->parent_spacing_probe_pending) {
     if (!RequestParentSpacing(service, context, state, /*write=*/false)) {
-      state->parent_spacing_probe_pending = false;
+      state->ClearPendingParentSpacing();
     }
     return;
   }
   if (parent_work_idle && state->pending_parent_spacing_write) {
     if (!RequestParentSpacing(service, context, state, /*write=*/true)) {
-      state->pending_parent_spacing_replacement.clear();
-      state->pending_parent_spacing_original.clear();
-      state->pending_parent_spacing_range.reset();
-      state->pending_parent_spacing_selection.reset();
-      state->pending_parent_spacing_write = false;
+      state->ClearPendingParentSpacing();
     }
     return;
   }

@@ -484,6 +484,7 @@ class TextStore final
   STDMETHODIMP SetText(DWORD flags, LONG start, LONG end, const WCHAR* value,
                        ULONG size, TS_TEXTCHANGE* change) override {
     if (start < 0 || end < start || end > End()) return TS_E_INVALIDPOS;
+    if (deny_set_text) return E_FAIL;
     if (writable_end && end > *writable_end) return TS_E_READONLY;
     if (writable_start && start < *writable_start) return TS_E_READONLY;
     if (!undo_group_active && locked) BeginUndoGroup();
@@ -512,7 +513,13 @@ class TextStore final
     if (start) *start = at;
     if (end) *end = flags & TS_IAS_QUERYONLY ? selection.acpEnd : at + size;
     if (flags & TS_IAS_QUERYONLY) return S_OK;
-    return SetText(0, at, selection.acpEnd, value, size, change);
+    // The fake distinguishes a range replacement from the insertion used by
+    // ordinary typing so a test can refuse only the former.
+    const bool saved = deny_set_text;
+    deny_set_text = false;
+    const HRESULT hr = SetText(0, at, selection.acpEnd, value, size, change);
+    deny_set_text = saved;
+    return hr;
   }
   STDMETHODIMP GetFormattedText(LONG, LONG, IDataObject**) override {
     return E_NOTIMPL;
@@ -714,6 +721,7 @@ class TextStore final
   bool no_hidden_text = true;
   bool fail_selection = false;
   bool fail_get_text = false;
+  bool deny_set_text = false;
   bool deny_composition = false;
   InputScope scope = IS_DEFAULT;
   bool expose_scope = true;
@@ -2183,6 +2191,143 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingWritesParent) {
   FinishQueuedKeys();
   service_.Pump();
   EXPECT_EQ(full_store->text, L"학교에 갑니다");
+}
+
+TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
+  // The probe validates one full parent. Re-attaching the child to a second
+  // full document before the choice is applied must suppress the write to
+  // both: the pending range belongs to the first parent.
+  auto make_full = [&](const wchar_t* text) {
+    wil::com_ptr_nothrow<ITfDocumentMgr> document;
+    EXPECT_TRUE(SUCCEEDED(service_.manager->CreateDocumentMgr(&document)));
+    wil::com_ptr_nothrow<TextStore> full_store = MakeComPtr<TextStore>();
+    EXPECT_TRUE(full_store);
+    if (!document || !full_store) return std::pair{document, full_store};
+    full_store->window = store_->window;
+    ITfContext* raw = nullptr;
+    TfEditCookie owner = TF_INVALID_COOKIE;
+    EXPECT_TRUE(SUCCEEDED(document->CreateContext(
+        owner_id_, 0, static_cast<ITextStoreACP*>(full_store.get()), &raw,
+        &owner)));
+    wil::com_ptr_nothrow<ITfContext> context = raw;
+    EXPECT_TRUE(SUCCEEDED(document->Push(context.get())));
+    full_store->SetDocument(text);
+    full_store->PlaceCaret(full_store->End());
+    return std::pair{std::move(document), std::move(full_store)};
+  };
+  auto [full_document, full_store] = make_full(L"학교에갑니다");
+  // The replacement parent intentionally holds the same text and caret, so a
+  // write that ignores the attachment would still find plausible text.
+  auto [other_document, other_store] = make_full(L"학교에갑니다");
+  ASSERT_TRUE(full_document && full_store && other_document && other_store);
+  const auto pop_context = wil::scope_exit([&] {
+    full_document->Pop(TF_POPF_ALL);
+    other_document->Pop(TF_POPF_ALL);
+  });
+
+  store_->transitory = true;
+  const auto compartments = ComQuery<ITfCompartmentMgr>(document_.get());
+  ASSERT_TRUE(compartments);
+  wil::com_ptr_nothrow<ITfCompartment> parent;
+  ASSERT_TRUE(SUCCEEDED(compartments->GetCompartment(
+      GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, &parent)));
+  full_document.get()->AddRef();
+  const auto release_parent =
+      wil::scope_exit([&] { full_document.get()->Release(); });
+  VARIANT value = {};
+  value.vt = VT_UNKNOWN;
+  value.punkVal = full_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+
+  EXPECT_EQ(Shortcut(VK_SPACE, {VK_CONTROL, VK_SHIFT}),
+            std::make_pair(true, true));
+  service_.Pump();
+  ASSERT_FALSE(State().parent_spacing_probe_pending);
+  ASSERT_TRUE(State().hanja_spacing_from_parent);
+  ASSERT_TRUE(State().session.HasSpacingCandidates());
+  ASSERT_TRUE(State().pending_parent_spacing_context);
+
+  // Re-point the child at another full document and try to apply the choice.
+  other_document.get()->AddRef();
+  const auto release_other =
+      wil::scope_exit([&] { other_document.get()->Release(); });
+  value.punkVal = other_document.get();
+  ASSERT_TRUE(SUCCEEDED(parent->SetValue(owner_id_, &value)));
+  Key('1');
+  FinishQueuedKeys();
+  service_.Pump();
+
+  EXPECT_FALSE(State().pending_parent_spacing_write);
+  EXPECT_EQ(full_store->text, L"학교에갑니다");
+  EXPECT_EQ(other_store->text, L"학교에갑니다");
+  EXPECT_EQ(store_->text, L"");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesWhenThePrefixCannotBeReplaced) {
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  // The stable syllable is already in the store; only 교 is held.
+  ASSERT_EQ(store_->text, L"학");
+  ASSERT_TRUE(State().session.IsComposing());
+  const int replays = service_.replays;
+  Key(VK_HANJA);
+  ASSERT_TRUE(State().session.HasHanja());
+  EXPECT_EQ(State().session.candidate_reading(), "학교");
+
+  // The store refuses the range replacement of the committed syllable. The
+  // TIP must not synthesize host Backspace keys or otherwise erase text it
+  // cannot verify; the choice is dropped and the held preedit survives.
+  store_->deny_set_text = true;
+  const int writes = store_->writes;
+  Key('1');
+  service_.Pump();
+  EXPECT_EQ(store_->writes, writes);
+  EXPECT_EQ(store_->text, L"학");
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(State().session.Preedit(), "교");
+  EXPECT_EQ(service_.replays, replays)
+      << "a declined conversion must not replay the selection key";
+
+  // Ordinary commit still delivers the untouched syllable once.
+  store_->deny_set_text = false;
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesAfterExternalCaretMove) {
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"학");
+  ASSERT_TRUE(State().session.IsComposing());
+  // A host edit at the caret after the TIP's last write (paste, autocorrect,
+  // another input source) leaves the owned prefix somewhere other than the
+  // caret. Converting the trailing units would replace the wrong text.
+  store_->TypeNative(L'a');
+  ASSERT_EQ(store_->text, L"학a");
+  Key(VK_HANJA);
+  EXPECT_FALSE(State().session.HasHanja());
+  EXPECT_TRUE(State().session.IsComposing());
+  EXPECT_EQ(store_->text, L"학a");
+}
+
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesInProtectedScope) {
+  MarkLegacyTransitory();
+  TypePhysical("gkrry");
+  ASSERT_EQ(store_->text, L"학");
+  ASSERT_TRUE(State().session.IsComposing());
+  for (const InputScope scope : {IS_PASSWORD, IS_PRIVATE}) {
+    SCOPED_TRACE(scope);
+    store_->SetScope(scope);
+    const int writes = store_->writes;
+    Key(VK_HANJA);
+    EXPECT_FALSE(State().session.HasHanja());
+    EXPECT_EQ(store_->writes, writes);
+    EXPECT_TRUE(State().session.IsComposing());
+  }
+  store_->SetScope(IS_TEXT);
+  Key(VK_RETURN);
+  EXPECT_EQ(store_->text, L"학교");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaConvertsPendingSyllable) {
