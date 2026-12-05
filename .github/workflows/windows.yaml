@@ -59,21 +59,39 @@ jobs:
         run: |
           python build_tools/update_deps.py
 
+      # Building Qt from source takes ~16 min, so keep the installed result.
+      - name: Try to restore built Qt
+        id: qt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: src/third_party/qt
+          key: qt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/build_qt.py', 'src/build_tools/update_deps.py') }}
+
       - name: Build Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         working-directory: .\src
         run: |
           python build_tools/build_qt.py --release --confirm_license
+
+      # Saved right away so a later build failure does not lose it.
+      - name: Save built Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: src/third_party/qt
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
 
       # This is needed only for GitHub Actions where free disk space is quite limited.
       - name: Delete Qt src to save disk space
         shell: pwsh
         working-directory: .\src
         run: |
-          Remove-Item third_party\qt_src -Recurse -Force
+          if (Test-Path third_party\qt_src) { Remove-Item third_party\qt_src -Recurse -Force }
 
+      # Restore and save are separate so a failed build still keeps its outputs.
       - name: Try to restore Bazel cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ${{ github.workspace }}/.bazel-cache/disk
@@ -119,6 +137,15 @@ jobs:
             //hangul:all //hanja:dictionary_test //session:korean_session_test `
             //session:korean_suggestions_test //win32/tip:korean_replay_keyboard_test `
             //win32/tip:korean_tsf_test //win32/tip:tip_hanja_range_test
+
+      - name: Save Bazel cache
+        if: always() && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ${{ github.workspace }}/.bazel-cache/disk
+            ${{ github.workspace }}/.bazel-cache/repository
+          key: bazel-${{ runner.os }}-${{ hashFiles('src/.bazeliskrc', 'src/.bazelrc', 'src/MODULE.bazel', 'src/MODULE.bazel.lock') }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Collect failing test logs
         if: failure()
