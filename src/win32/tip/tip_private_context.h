@@ -93,6 +93,7 @@ struct KoreanContextState {
     hanja_from_composition = false;
     hanja_from_unwritten_preedit = false;
     hanja_committed_units = 0;
+    hanja_spacing_from_parent = false;
   }
 
   bool InvalidateHanjaHistory(bool allowed, const hanja::History* current) {
@@ -218,6 +219,20 @@ struct KoreanContextState {
   int32_t pending_hanja_focus_revision = 0;
   int pending_hanja_backspaces = 0;
   bool pending_hanja_write_ready = false;
+  // A spacing target owned by the transitory-extension parent context. The
+  // child cookie must never be used with these ranges; a separate parent edit
+  // session validates and writes them.
+  bool hanja_spacing_from_parent = false;
+  std::wstring pending_parent_spacing_replacement;
+  std::wstring pending_parent_spacing_original;
+  wil::com_ptr_nothrow<ITfRange> pending_parent_spacing_range;
+  wil::com_ptr_nothrow<ITfRange> pending_parent_spacing_selection;
+  int32_t pending_parent_spacing_focus_revision = 0;
+  bool pending_parent_spacing_write = false;
+  bool parent_spacing_probe_pending = false;
+  int32_t parent_spacing_focus_revision = 0;
+  uint64_t parent_spacing_input_revision = 0;
+  std::optional<uint64_t> parent_spacing_selection_revision;
   std::vector<std::weak_ptr<KoreanReconversionTarget>> reconversion_targets;
   wil::com_ptr_nothrow<ITfRange> recent_hangul_range;
   std::wstring recent_hangul;

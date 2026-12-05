@@ -62,6 +62,7 @@
 #include "win32/tip/tip_surrounding_text.h"
 #include "win32/tip/tip_text_service.h"
 #include "win32/tip/tip_thread_context.h"
+#include "win32/tip/tip_transitory_extension.h"
 #include "win32/tip/tip_ui_handler.h"
 
 namespace mozc {
@@ -326,6 +327,66 @@ bool RequestPendingUnwrittenHanja(
   const HRESULT request =
       context->RequestEditSession(service->GetClientID(), edit.get(),
                                   TF_ES_ASYNC | TF_ES_READWRITE, &edit_result);
+  return SUCCEEDED(request) &&
+         (SUCCEEDED(edit_result) || edit_result == E_PENDING);
+}
+
+class ParentSpacingEditSession final : public TipComImplements<ITfEditSession> {
+ public:
+  ParentSpacingEditSession(TipTextService* service, ITfContext* child_context,
+                           ITfContext* parent_context,
+                           std::shared_ptr<KoreanContextState> state, bool write)
+      : service_(service),
+        child_context_(child_context),
+        parent_context_(parent_context),
+        state_(std::move(state)),
+        write_(write) {}
+
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    if (GetKoreanState(service_.get(), child_context_.get()) != state_) {
+      return S_OK;
+    }
+    const HRESULT result =
+        write_ ? TipEditSessionImpl::ApplyParentSpacingReconversion(
+                     service_.get(), child_context_.get(),
+                     parent_context_.get(), cookie, state_)
+               : TipEditSessionImpl::StartParentSpacingReconversion(
+                     service_.get(), child_context_.get(),
+                     parent_context_.get(), cookie, state_);
+    if (write_) {
+      if (FAILED(result)) {
+        state_->pending_parent_spacing_replacement.clear();
+        state_->pending_parent_spacing_original.clear();
+        state_->pending_parent_spacing_range.reset();
+        state_->pending_parent_spacing_selection.reset();
+        state_->pending_parent_spacing_write = false;
+      }
+    } else {
+      state_->parent_spacing_probe_pending = false;
+    }
+    return S_OK;
+  }
+
+ private:
+  wil::com_ptr_nothrow<TipTextService> service_;
+  wil::com_ptr_nothrow<ITfContext> child_context_;
+  wil::com_ptr_nothrow<ITfContext> parent_context_;
+  std::shared_ptr<KoreanContextState> state_;
+  bool write_ = false;
+};
+
+bool RequestParentSpacing(TipTextService* service, ITfContext* context,
+                          const std::shared_ptr<KoreanContextState>& state,
+                          bool write) {
+  const auto parent = TipTransitoryExtension::AsFullContext(context);
+  if (!parent || parent.get() == context) return false;
+  auto edit = MakeComPtr<ParentSpacingEditSession>(
+      service, context, parent.get(), state, write);
+  if (!edit) return false;
+  HRESULT edit_result = E_FAIL;
+  const HRESULT request = parent->RequestEditSession(
+      service->GetClientID(), edit.get(), TF_ES_ASYNC | TF_ES_READWRITE,
+      &edit_result);
   return SUCCEEDED(request) &&
          (SUCCEEDED(edit_result) || edit_result == E_PENDING);
 }
@@ -1124,6 +1185,25 @@ void TipEditSession::ContinueKoreanWork(TipTextService* service,
       !state->edit && !state->editing && !state->close.pending) {
     if (!RequestPendingUnwrittenHanja(service, context, state)) {
       state->ClearPendingHanjaReplacement();
+    }
+    return;
+  }
+  const bool parent_work_idle =
+      state->keys.empty() && !state->edit && !state->editing &&
+      !state->close.pending && !state->key_requested;
+  if (parent_work_idle && state->parent_spacing_probe_pending) {
+    if (!RequestParentSpacing(service, context, state, /*write=*/false)) {
+      state->parent_spacing_probe_pending = false;
+    }
+    return;
+  }
+  if (parent_work_idle && state->pending_parent_spacing_write) {
+    if (!RequestParentSpacing(service, context, state, /*write=*/true)) {
+      state->pending_parent_spacing_replacement.clear();
+      state->pending_parent_spacing_original.clear();
+      state->pending_parent_spacing_range.reset();
+      state->pending_parent_spacing_selection.reset();
+      state->pending_parent_spacing_write = false;
     }
     return;
   }

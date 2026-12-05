@@ -1999,6 +1999,8 @@ class TipTextServiceImpl
       const auto state = wrapper->get()->korean_state();
       if (state &&
           (!state->keys.empty() || state->close.pending || state->retired ||
+           state->parent_spacing_probe_pending ||
+           state->pending_parent_spacing_write ||
            (state->pending_hanja_write_ready &&
             !state->pending_hanja_replacement.empty()))) {
         contexts.push_back(context);
