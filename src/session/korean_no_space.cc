@@ -54,7 +54,9 @@ bool KoreanSession::StartSpacingReconversion(std::string_view original) {
   }
   if (rows.empty()) return false;
   ResetSuggestionContext();
-  conversion_.emplace();
+  // Pass an explicit value: clang 21 rejects the no-argument overload for the
+  // private nested type (is_constructible_v<Conversion> fails inside optional).
+  conversion_.emplace(Conversion{});
   conversion_->original = original;
   conversion_->normalized = original;
   conversion_->rows =
@@ -364,7 +366,9 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
   if (key.kind == Kind::kToggleNoSpace) {
     if (key.repeat) {
       // Keep the existing TSF display and caret on a typematic repeat.
-      return {{.preedit = Preedit()}, .suggestion_ui_only = true};
+      Output output{{.preedit = Preedit()}};
+      output.suggestion_ui_only = true;
+      return output;
     }
     const std::string raw = no_space_prefix_ + engine_.Flush().commit;
     auto commit = no_space_unspaced_ ? raw : FormatNoSpace(raw);
@@ -376,7 +380,9 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
     return SendCompositionKey(key, true, nullptr);
   }
   if (key.kind == Kind::kToggle && key.repeat) {
-    return {{.preedit = Preedit()}, .suggestion_ui_only = true};
+    Output output{{.preedit = Preedit()}};
+    output.suggestion_ui_only = true;
+    return output;
   }
   if (key.candidate_action == Action::kCancel) {
     no_space_unspaced_ = true;
@@ -428,10 +434,12 @@ KoreanSession::Output KoreanSession::SendNoSpaceKey(
   auto commit =
       no_space_unspaced_ && key.kind != Kind::kSpace ? raw : FormatNoSpace(raw);
   ClearNoSpacePreedit();
-  return {{.commit = std::move(commit),
-           .consumed = key.kind == Kind::kSpace || key.kind == Kind::kEnter ||
-                       key.kind == Kind::kToggle},
-          .toggle = key.kind == Kind::kToggle && !key.repeat};
+  Output output{{.commit = std::move(commit),
+                 .consumed = key.kind == Kind::kSpace ||
+                             key.kind == Kind::kEnter ||
+                             key.kind == Kind::kToggle}};
+  output.toggle = key.kind == Kind::kToggle && !key.repeat;
+  return output;
 }
 
 }  // namespace mozc
