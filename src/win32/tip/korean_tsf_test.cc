@@ -2310,7 +2310,7 @@ TEST_F(KoreanTsfTest, TransitoryExtensionParentRespacingDropsReplacedParent) {
   EXPECT_EQ(store_->text, L"");
 }
 
-TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesWhenThePrefixCannotBeReplaced) {
+TEST_F(KoreanTsfTest, LegacyTransitoryHanjaFallsBackWhenPrefixReplacementIsRefused) {
   MarkLegacyTransitory();
   TypePhysical("gkrry");
   // The stable syllable is already in the store; only 교 is held.
@@ -2322,24 +2322,28 @@ TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesWhenThePrefixCannotBeReplaced
   EXPECT_EQ(State().session.candidate_reading(), "학교");
 
   // The store refuses the range replacement of the committed syllable. The
-  // TIP must not synthesize host Backspace keys or otherwise erase text it
-  // cannot verify; the choice is dropped and the held preedit survives.
+  // TIP owns that syllable, so it erases exactly that visible prefix through
+  // host Backspace keys and inserts the choice in a later edit session.
   store_->deny_set_text = true;
-  const int writes = store_->writes;
-  Key('1');
-  service_.Pump();
-  EXPECT_EQ(store_->writes, writes);
-  EXPECT_EQ(store_->text, L"학");
-  EXPECT_FALSE(State().session.HasHanja());
-  EXPECT_TRUE(State().session.IsComposing());
-  EXPECT_EQ(State().session.Preedit(), "교");
+  Key('1', 0, false);
+  EXPECT_EQ(State().pending_hanja_backspaces, 1);
+  EXPECT_EQ(State().pending_hanja_replacement, L"學校");
   EXPECT_EQ(service_.replays, replays)
-      << "a declined conversion must not replay the selection key";
+      << "a candidate selection key must never be replayed to the host";
 
-  // Ordinary commit still delivers the untouched syllable once.
+  store_->SetDocument(L"");
+  store_->PlaceCaret(0);
+  State().pending_hanja_backspaces = 0;
+  State().pending_hanja_write_ready = true;
   store_->deny_set_text = false;
-  Key(VK_RETURN);
-  EXPECT_EQ(store_->text, L"학교");
+  for (int attempt = 0;
+       attempt < 32 && !State().pending_hanja_replacement.empty(); ++attempt) {
+    service_.PumpKoreanWork();
+    if (store_->HasPending()) store_->GrantPending();
+    service_.Pump();
+  }
+  EXPECT_TRUE(State().pending_hanja_replacement.empty());
+  EXPECT_EQ(store_->text, L"學校");
 }
 
 TEST_F(KoreanTsfTest, LegacyTransitoryHanjaDeclinesAfterExternalCaretMove) {

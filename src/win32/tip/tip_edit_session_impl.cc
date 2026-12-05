@@ -3298,40 +3298,8 @@ HRESULT TipEditSessionImpl::ApplyKoreanKey(TipTextService* service,
               state->ClearRecentHangul();
               return Result::kApplied;
             }
-            if (!units) {
-              const auto insert = ComQuery<ITfInsertAtSelection>(context);
-              wil::com_ptr_nothrow<ITfRange> inserted;
-              if (!insert || FAILED(insert->InsertTextAtSelection(
-                                 cookie, 0, replacement.data(),
-                                 replacement.size(), &inserted))) {
-                return Result::kRetry;
-              }
-              state->pending_caret = std::move(inserted);
-            } else {
-              // The stable syllables of this word are already in the
-              // commit-only store. Replace exactly those units in one write.
-              // The store cannot be read back, so there is no way to verify a
-              // partial deletion: never synthesize host Backspace keys to make
-              // room. If the range write is refused, decline the choice and
-              // keep the held preedit as it was.
-              wil::com_ptr_nothrow<ITfRange> target;
-              LONG shifted = 0;
-              if (FAILED(selection->Clone(&target)) ||
-                  FAILED(target->ShiftStart(cookie, -units, &shifted,
-                                            nullptr)) ||
-                  shifted != -units ||
-                  FAILED(target->SetText(cookie, 0, replacement.data(),
-                                         replacement.size()))) {
-                return Result::kInvalidated;
-              }
-              state->pending_caret = std::move(target);
-            }
-            *eaten = TRUE;
-            if (!is_current()) {
-              return Result::kInvalidated;
-            }
-            state->ClearRecentHangul();
-            return Result::kApplied;
+            return write_unwritten_replacement(selection.get(), replacement,
+                                               units);
           }
           auto target = range;
           std::wstring text = Utf8ToWide(output.commit);
