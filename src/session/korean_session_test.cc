@@ -95,6 +95,34 @@ std::string CheckStep(KoreanSession& session, const Step& step) {
   return output.commit;
 }
 
+TEST(KoreanSessionTest, HeldWordDefersStableSyllablesUntilBoundary) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetHeldWordMode(true);
+  for (const uint8_t scan : {0x22, 0x25, 0x13, 0x13, 0x15}) {
+    const auto output = session.SendKey(Physical(scan), true);
+    EXPECT_TRUE(output.consumed);
+    EXPECT_TRUE(output.commit.empty());
+  }
+  EXPECT_EQ(session.Preedit(), "학교");
+  const auto space = session.SendKey({.kind = Kind::kSpace}, true);
+  EXPECT_EQ(space.commit, "학교 ");
+  EXPECT_TRUE(space.preedit.empty());
+}
+
+TEST(KoreanSessionTest, HeldWordBackspaceCrossesHeldSyllables) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.SetHeldWordMode(true);
+  for (const uint8_t scan : {0x22, 0x25, 0x13, 0x13, 0x15}) {
+    ASSERT_TRUE(session.SendKey(Physical(scan), true).consumed);
+  }
+  ASSERT_EQ(session.Preedit(), "학교");
+  EXPECT_EQ(session.SendKey({.kind = Kind::kBackspace}, true).preedit, "학ㄱ");
+  EXPECT_EQ(session.SendKey({.kind = Kind::kBackspace}, true).preedit, "학");
+  EXPECT_EQ(session.SendKey({.kind = Kind::kBackspace}, true).preedit, "하");
+  const auto enter = session.SendKey({.kind = Kind::kEnter}, true);
+  EXPECT_EQ(enter.commit, "하");
+}
+
 TEST(KoreanSessionTest, DubeolsikFinalMigrationAndCommitBoundaries) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   const Step steps[] = {

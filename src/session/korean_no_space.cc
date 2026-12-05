@@ -94,7 +94,7 @@ std::string KoreanSession::FormatNoSpace(std::string_view raw) const {
 }
 
 std::string KoreanSession::Preedit() const {
-  if (!HasNoSpacePreedit()) return engine_.Preedit();
+  if (!HasNoSpacePreedit()) return held_word_prefix_ + engine_.Preedit();
   const std::string raw = RawNoSpacePreedit();
   return no_space_unspaced_ ? raw : FormatNoSpace(raw);
 }

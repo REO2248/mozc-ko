@@ -120,6 +120,8 @@ struct KoreanContextState {
     suggestion_range.reset();
     suggestion_caret.reset();
     suggestion_previous_word.reset();
+    suggestion_from_unwritten_preedit = false;
+    suggestion_owned_original.clear();
     if (!session.HasHanja()) {
       hanja_visibility_token = 0;
     }
@@ -132,6 +134,7 @@ struct KoreanContextState {
     std::string word;
     uint64_t input_revision;
     int32_t focus_revision;
+    wil::com_ptr_nothrow<ITfRange> caret;
   };
   std::optional<PendingSuggestion> pending_suggestion;
 
@@ -206,6 +209,8 @@ struct KoreanContextState {
   HWND held_window = nullptr;
   wil::com_ptr_nothrow<ITfRange> suggestion_range;
   wil::com_ptr_nothrow<ITfRange> suggestion_caret;
+  bool suggestion_from_unwritten_preedit = false;
+  std::string suggestion_owned_original;
   wil::com_ptr_nothrow<ITfRange> suggestion_previous_word;
   HWND suggestion_window = nullptr;
   uint64_t suggestion_generation = 0;
