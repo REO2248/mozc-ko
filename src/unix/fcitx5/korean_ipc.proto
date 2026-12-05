@@ -40,6 +40,7 @@ message Key {
     REPAIR = 7;
     RIGHT_ALT = 8;
     RIGHT_CTRL = 9;
+    SHIFT_SPACE = 10;
   }
   enum Action {
     NONE = 0;

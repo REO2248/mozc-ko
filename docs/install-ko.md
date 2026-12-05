@@ -10,7 +10,7 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
    韓国語の「言語のオプション」→「キーボード」で **mozc-ko** を追加します。
    MSI が現在のユーザーに対して既に有効化していた場合はその項目を使います。
 3. メモ帳を開き、`Win+Space` で **韓国語 — mozc-ko** を選びます。タスクバーの
-   入力モードボタン、`한/영` キー、または右 Alt で韓国語と英字の間を切り替えます。
+   入力モードボタン、`한/영` キー、右 Alt など、設定で選んだキーで韓国語と英字の間を切り替えます。
    韓国語モードのマークは `가`、英字モードのマークは `A` です。
 
 同梱ソフトウェアのライセンスは、インストール先の
@@ -25,7 +25,7 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 従来の設定ファイルを参照します。代替キーのレジストリ値は、対応する項目を
 設定画面で変更して適用するまで参照されます。
 
-既定は 두벌식 で、右 Alt でも入力モードを切り替えられます。次の DWORD 値は
+既定は 두벌식 で、`한/영` キーと右 Alt で入力モードを切り替えられます。次の DWORD 値は
 現在のユーザーに適用されます。`KoreanLayout` の変更は進行中の合成や漢字変換が
 終わった後の入力から反映されます。代替キーのレジストリ値を変更した場合は、
 入力先アプリを完全に終了して開き直してください。
@@ -34,7 +34,10 @@ x64 ビルドを使います。ビルド方法は [Windows ビルド手順](buil
 | --- | --- |
 | `KoreanLayout` | `0` 두벌식、`1` 세벌식 390、`2` 세벌식 최종、`3` 두벌식 옛한글、`4` 세벌식 최종 옛한글、`5` 신세벌식 P2、`6` 신세벌식 2012、`7` 갈마들이 공세벌식 3-2014、`8` 국규건반。[旧ハングルのキー表](old-hangul.md) |
 | `KoreanEnterPassThrough` | `0`（既定）は未確定のハングルを確定します。`1` は確定した後、修飾キーなしの Enter をアプリに渡します。変更は次に押した Enter から反映されます。候補選択の Enter は IME が処理します。 |
-| `RightAltToggles` | `1` 有効、`0` 無効 |
+| `HangulKeyToggles` | `1` `한/영` キーで切替（既定）、`0` 無効 |
+| `RightAltToggles` | `1` 有効（既定）、`0` 無効 |
+| `ShiftSpaceToggles` | `1` Shift+Space で切替、`0` 無効（既定） |
+| `RightCtrlToggles` | `1` 右 Ctrl で切替、`0` 無効（既定）。切替を有効にすると右 Ctrl の漢字変換より優先されます。 |
 | `RightCtrlConverts` | `1` 右 Ctrl で漢字変換（既定）、`0` 無効 |
 
 세벌식 390 に切り替える例と、右 Alt を切替キーから外す例です。
@@ -137,7 +140,7 @@ reg add "HKCU\Software\mozc-ko" /v RightAltToggles /t REG_DWORD /d 0 /f
    MSI を手元に置いている場合は `msiexec /x .\mozc-ko.msi` でも削除できます。
 3. 追加した配列や代替キーの個人設定が不要なら、
    `HKCU\Software\mozc-ko` の `KoreanLayout`、`KoreanEnterPassThrough`、
-   `RightAltToggles`、`RightCtrlConverts` を削除します。
+   `HangulKeyToggles`、`RightAltToggles`、`ShiftSpaceToggles`、`RightCtrlToggles`、`RightCtrlConverts` を削除します。
 
 削除を実行した Windows ユーザーの入力方式から mozc-ko が外れ、既存の Microsoft
 IME などは引き続き使えます。管理者として別のユーザー資格情報で実行すると、その

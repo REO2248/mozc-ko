@@ -101,8 +101,8 @@
         <translation>国規鍵盤（국규건반）</translation>
     </message>
     <message>
-        <source>한/영 switches Korean/English. 한자 opens Hanja conversion.</source>
-        <translation>한/영 キーで韓国語と英字を切り替え、한자 キーで漢字変換を開きます。</translation>
+        <source>Choose the keys that switch Korean/English. 한자 opens Hanja conversion.</source>
+        <translation>韓国語と英字を切り替えるキーを選びます。한자 キーで漢字変換を開きます。</translation>
     </message>
     <message>
         <source>Hangul composition</source>
@@ -179,6 +179,18 @@
     <message>
         <source>&amp;Backspace deletes a whole syllable</source>
         <translation>Backspace で音節全体を削除(&amp;B)</translation>
+    </message>
+    <message>
+        <source>Use the 한/영 key to switch Korean/English</source>
+        <translation>한/영 キーで韓国語と英字を切り替える</translation>
+    </message>
+    <message>
+        <source>Use Shift+Space to switch Korean/English</source>
+        <translation>Shift+Space で韓国語と英字を切り替える</translation>
+    </message>
+    <message>
+        <source>Use Right Ctrl to switch Korean/English</source>
+        <translation>右 Ctrl で韓国語と英字を切り替える</translation>
     </message>
     <message>
         <source>Also use Right Alt to switch Korean/English</source>

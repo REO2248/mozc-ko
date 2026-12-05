@@ -60,6 +60,32 @@ TEST(FcitxSettingsTest, OutOfRangeLegacyLayoutFallsBackToDubeolsik) {
   }
 }
 
+TEST(FcitxSettingsTest, ToggleKeyDefaultsAndRoundTrip) {
+  {
+    Settings settings;
+    const auto korean = settings.ToProto().korean_config();
+    EXPECT_TRUE(korean.hangul_key_toggles());
+    EXPECT_TRUE(korean.right_alt_toggles());
+    EXPECT_FALSE(korean.shift_space_toggles());
+    EXPECT_FALSE(korean.right_ctrl_toggles());
+    EXPECT_TRUE(korean.right_ctrl_converts());
+  }
+  config::KoreanConfig input;
+  input.set_hangul_key_toggles(false);
+  input.set_right_alt_toggles(false);
+  input.set_shift_space_toggles(true);
+  input.set_right_ctrl_toggles(true);
+  input.set_right_ctrl_converts(false);
+  Settings settings;
+  settings.Import(input);
+  const auto output = settings.ToProto().korean_config();
+  EXPECT_FALSE(output.hangul_key_toggles());
+  EXPECT_FALSE(output.right_alt_toggles());
+  EXPECT_TRUE(output.shift_space_toggles());
+  EXPECT_TRUE(output.right_ctrl_toggles());
+  EXPECT_FALSE(output.right_ctrl_converts());
+}
+
 TEST(FcitxSettingsTest, ImportsAndExportsFillOrder) {
   config::KoreanConfig korean;
   korean.set_layout(config::KoreanConfig::SEBEOLSIK_2014);

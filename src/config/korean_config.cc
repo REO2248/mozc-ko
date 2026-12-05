@@ -64,6 +64,9 @@ void ApplyKoreanSettingsEdits(const KoreanConfig& initial,
   COPY_IF_EDITED(no_space_keys)
   COPY_IF_EDITED(no_space_toggle)
   COPY_IF_EDITED(respace_key)
+  COPY_IF_EDITED(hangul_key_toggles)
+  COPY_IF_EDITED(shift_space_toggles)
+  COPY_IF_EDITED(right_ctrl_toggles)
   COPY_IF_EDITED(learning)
   COPY_IF_EDITED(hanja_learning)
 #undef COPY_IF_EDITED
@@ -118,6 +121,12 @@ KoreanConfig WithKoreanRegistrySettings(const KoreanConfig& config,
        &KoreanConfig::set_right_alt_toggles},
       {L"RightCtrlConverts", &KoreanConfig::has_right_ctrl_converts,
        &KoreanConfig::set_right_ctrl_converts},
+      {L"HangulKeyToggles", &KoreanConfig::has_hangul_key_toggles,
+       &KoreanConfig::set_hangul_key_toggles},
+      {L"ShiftSpaceToggles", &KoreanConfig::has_shift_space_toggles,
+       &KoreanConfig::set_shift_space_toggles},
+      {L"RightCtrlToggles", &KoreanConfig::has_right_ctrl_toggles,
+       &KoreanConfig::set_right_ctrl_toggles},
       {L"KoreanCompletion", &KoreanConfig::has_completion,
        &KoreanConfig::set_completion},
       {L"KoreanNextWord", &KoreanConfig::has_next_word,

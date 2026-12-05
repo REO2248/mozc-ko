@@ -155,6 +155,7 @@ struct KoreanContextState {
   // 101-key keyboard. Key-up is delivered, so modifier-tap detection tracks
   // whether another key was used while Right Alt was held.
   bool right_alt_used = false;
+  bool right_ctrl_used = false;
 
   // A render receipt grants authority for the current rows and focused row.
   // A hidden or reused renderer window revokes it before processing a key.
@@ -328,6 +329,9 @@ class TipPrivateContext {
 
   std::shared_ptr<KoreanContextState> korean_state() const;
   bool right_alt_toggles() const;
+  bool hangul_key_toggles() const;
+  bool shift_space_toggles() const;
+  bool right_ctrl_toggles() const;
   config::KoreanConfig::NoSpaceKeys no_space_keys() const;
   config::KoreanConfig::NoSpaceToggle no_space_toggle() const;
   config::KoreanConfig::RespaceKey respace_key() const;

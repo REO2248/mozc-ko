@@ -143,9 +143,19 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   }
   setFocusProxy(layout_);
   auto* keys = new QLabel(
-      tr("한/영 switches Korean/English. 한자 opens Hanja conversion."));
+      tr("Choose the keys that switch Korean/English. 한자 opens Hanja "
+         "conversion."));
   keys->setWordWrap(true);
   keyboard_form->addRow(keys);
+  hangul_key_toggles_ =
+      new QCheckBox(tr("Use the 한/영 key to switch Korean/English"));
+  shift_space_toggles_ =
+      new QCheckBox(tr("Use Shift+Space to switch Korean/English"));
+  right_ctrl_toggles_ =
+      new QCheckBox(tr("Use Right Ctrl to switch Korean/English"));
+  keyboard_form->addRow(hangul_key_toggles_);
+  keyboard_form->addRow(shift_space_toggles_);
+  keyboard_form->addRow(right_ctrl_toggles_);
   sections->addWidget(keyboard);
 
   auto* engine = new QGroupBox(tr("Hangul composition"));
@@ -229,7 +239,10 @@ KoreanSettingsPage::KoreanSettingsPage(QWidget* parent) : QWidget(parent) {
   clear_history_ = new QPushButton(tr("Clear Korean history…"));
   history_layout->addWidget(clear_history_, 0, Qt::AlignLeft);
   sections->addStretch();
-  setTabOrder(layout_, switches_[0]);
+  setTabOrder(layout_, hangul_key_toggles_);
+  setTabOrder(hangul_key_toggles_, shift_space_toggles_);
+  setTabOrder(shift_space_toggles_, right_ctrl_toggles_);
+  setTabOrder(right_ctrl_toggles_, switches_[0]);
   setTabOrder(switches_[0], switches_[1]);
   setTabOrder(switches_[1], order_);
   setTabOrder(order_, isolated_jamo_);
@@ -286,6 +299,9 @@ void KoreanSettingsPage::Load(
   for (size_t i = 0; i < kSettingSwitches.size(); ++i) {
     switches_[i]->setChecked((settings.*kSettingSwitches[i].get)());
   }
+  hangul_key_toggles_->setChecked(settings.hangul_key_toggles());
+  shift_space_toggles_->setChecked(settings.shift_space_toggles());
+  right_ctrl_toggles_->setChecked(settings.right_ctrl_toggles());
   incognito_->setChecked(incognito);
   no_space_mode_->setChecked(settings.no_space_mode());
   no_space_keys_->setCurrentIndex(settings.no_space_keys());
@@ -348,6 +364,9 @@ void KoreanSettingsPage::Save(const config::Config& initial,
   for (size_t i = 0; i < kSettingSwitches.size(); ++i) {
     (edited.*kSettingSwitches[i].set)(switches_[i]->isChecked());
   }
+  edited.set_hangul_key_toggles(hangul_key_toggles_->isChecked());
+  edited.set_shift_space_toggles(shift_space_toggles_->isChecked());
+  edited.set_right_ctrl_toggles(right_ctrl_toggles_->isChecked());
   auto settings = config->korean_config();
   config::ApplyKoreanSettingsEdits(initial.korean_config(), edited, &settings);
   if (settings.SerializeAsString() !=

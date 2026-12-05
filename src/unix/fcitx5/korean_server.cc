@@ -81,6 +81,7 @@ Kind ToKind(Key::Kind kind, const config::KoreanConfig& settings) {
     case Key::BACKSPACE:
       return Kind::kBackspace;
     case Key::TOGGLE:
+    case Key::SHIFT_SPACE:
       return Kind::kToggle;
     case Key::HANJA:
       return Kind::kHanja;
@@ -89,6 +90,7 @@ Kind ToKind(Key::Kind kind, const config::KoreanConfig& settings) {
     case Key::RIGHT_ALT:
       return settings.right_alt_toggles() ? Kind::kToggle : Kind::kModifier;
     case Key::RIGHT_CTRL:
+      if (settings.right_ctrl_toggles()) return Kind::kToggle;
       return settings.right_ctrl_converts() ? Kind::kHanja : Kind::kModifier;
     default:
       return Kind::kBoundary;
