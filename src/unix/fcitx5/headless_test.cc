@@ -1231,24 +1231,36 @@ void Run(fcitx::Instance& instance, bool& draw,
                 {"Learning", "True"},
                 {"Incognito", "False"}});
   constexpr std::string_view no_space_keys = "dhsmfskfTlrkwhgdkdy";
+  const auto send_no_space_key = [&](char c) {
+    const bool upper = c >= 'A' && c <= 'Z';
+    const auto sym = static_cast<fcitx::KeySym>(
+        FcitxKey_a + (upper ? c - 'A' : c - 'a'));
+    send(sym, 0, upper ? fcitx::KeyStates(fcitx::KeyState::Shift)
+                       : fcitx::KeyStates());
+  };
   const auto type_no_space_until_space = [&] {
+    size_t keys_used = 0;
     std::string shown;
     for (const char c : no_space_keys) {
-      const bool upper = c >= 'A' && c <= 'Z';
-      const auto sym = static_cast<fcitx::KeySym>(
-          FcitxKey_a + (upper ? c - 'A' : c - 'a'));
-      send(sym, 0, upper ? fcitx::KeyStates(fcitx::KeyState::Shift)
-                         : fcitx::KeyStates());
+      ++keys_used;
+      send_no_space_key(c);
       shown = preedit();
       if (shown.find(' ') != std::string::npos) break;
     }
-    return shown;
+    return std::pair{shown, keys_used};
+  };
+  const auto type_no_space_keys = [&](size_t count) {
+    for (const char c : no_space_keys) {
+      if (count-- == 0) break;
+      send_no_space_key(c);
+    }
+    return preedit();
   };
   const auto space_count = [](std::string_view text) {
     return std::count(text.begin(), text.end(), ' ');
   };
   const auto undo_automatic_space = [&] {
-    const std::string spaced = type_no_space_until_space();
+    const auto [spaced, keys_used] = type_no_space_until_space();
     Require(spaced.find(' ') != std::string::npos,
             "no-space preview did not insert an automatic space");
     const size_t spaces = space_count(spaced);
@@ -1257,14 +1269,14 @@ void Run(fcitx::Instance& instance, bool& draw,
             "first Backspace did not remove only the automatic space");
     expect_commit(preedit());
     Require(send(FcitxKey_Return, KEY_ENTER), "no-space correction commit");
-    return spaces;
+    return std::pair{spaces, keys_used};
   };
   ic->reset();
-  const size_t learned_spaces = undo_automatic_space();
+  const auto [learned_spaces, boundary_keys] = undo_automatic_space();
   ic->reset();
   undo_automatic_space();
   ic->reset();
-  const std::string learned_boundary = type_no_space_until_space();
+  const std::string learned_boundary = type_no_space_keys(boundary_keys);
   Require(space_count(learned_boundary) < learned_spaces,
           "repeated boundary correction was not learned");
   ic->reset();
