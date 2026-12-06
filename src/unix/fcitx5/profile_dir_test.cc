@@ -153,6 +153,8 @@ TEST(ProfileDirTest, MigrationCopiesOnlyKoreanFiles) {
   WriteFile(legacy / "hanja-history.db.generation", "0123456789abcdef");
   WriteFile(legacy / "hanja-history.db.generation.tmp", "tmp-marker");
   WriteFile(legacy / "hanja-history.db.tmp", "tmp-db");
+  WriteFile(legacy / "korean-prediction-history.bin", "history-bytes");
+  WriteFile(legacy / "korean-prediction-history.bin.tmp", "partial-history");
   WriteFile(legacy / ".encrypt_key.db", "key");
   for (const char* name :
        {"config1.db", "user_dictionary.db", "segment.db", "boundary.db",
@@ -169,9 +171,13 @@ TEST(ProfileDirTest, MigrationCopiesOnlyKoreanFiles) {
             "0123456789abcdef");
   EXPECT_EQ(ReadFile(fresh / "hanja-history.db.generation.tmp"), "tmp-marker");
   EXPECT_EQ(ReadFile(fresh / "hanja-history.db.tmp"), "tmp-db");
+  EXPECT_EQ(ReadFile(fresh / "korean-prediction-history.bin"), "history-bytes");
+  EXPECT_EQ(ReadFile(fresh / "korean-prediction-history.bin.tmp"),
+            "partial-history");
   EXPECT_EQ(ReadFile(fresh / ".encrypt_key.db"), "key");
   EXPECT_EQ(FileMode(fresh / "hanja-history.db"), 0600);
   EXPECT_EQ(FileMode(fresh / ".encrypt_key.db"), 0600);
+  EXPECT_EQ(FileMode(fresh / "korean-prediction-history.bin"), 0600);
   EXPECT_EQ(FileMode(fresh), 0700);
   for (const char* name :
        {"config1.db", "user_dictionary.db", "segment.db", "boundary.db",
@@ -207,6 +213,22 @@ TEST(ProfileDirTest, MigrationWithoutKoreanFilesDoesNothing) {
   const auto fresh = root / "fresh";
   WriteFile(legacy / "config1.db", "japanese");
   WriteFile(legacy / "user_dictionary.db", "japanese");
+
+  MigrateLegacyProfile(fresh, legacy);
+
+  EXPECT_FALSE(std::filesystem::exists(fresh));
+}
+
+TEST(ProfileDirTest, MigrationDoesNotTriggerOnSharedOrPartialFiles) {
+  const auto root = TempDir("migrate-shared-only");
+  const auto legacy = root / "legacy";
+  const auto fresh = root / "fresh";
+  // A Japanese-only profile can still hold the shared encryption key and
+  // leftover partial writes; none of them mark it as a Korean profile.
+  WriteFile(legacy / ".encrypt_key.db", "key");
+  WriteFile(legacy / "hanja-history.db.tmp", "partial");
+  WriteFile(legacy / "korean-prediction-history.bin.tmp", "partial");
+  WriteFile(legacy / "config1.db", "japanese");
 
   MigrateLegacyProfile(fresh, legacy);
 

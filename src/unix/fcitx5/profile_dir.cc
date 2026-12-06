@@ -37,17 +37,24 @@ std::string PasswdHome() {
 
 #endif  // __linux__
 
-// Files only mozc-ko writes or reads inside the profile directory. Anything
-// else there belongs to Japanese Mozc and is left untouched. The encryption
-// key is shared with Japanese Mozc, but copying it never modifies the
-// original and keeps the migrated Hanja history decryptable.
+// Files only mozc-ko writes or reads inside the profile directory. Their
+// presence marks a directory as a Korean profile and triggers migration.
+// Anything else there belongs to Japanese Mozc and is left untouched.
 constexpr const char* kKoreanFiles[] = {
     "korean-fcitx5.textproto",
     "hanja-history.db",
     "hanja-history.db.generation",
+    "korean-prediction-history.bin",
+};
+
+// Copied into the new profile when a migration runs, but never mark a
+// directory as Korean on their own: .encrypt_key.db is shared with Japanese
+// Mozc, and *.tmp files are partial writes.
+constexpr const char* kKoreanCopyOnlyFiles[] = {
+    ".encrypt_key.db",
     "hanja-history.db.generation.tmp",
     "hanja-history.db.tmp",
-    ".encrypt_key.db",
+    "korean-prediction-history.bin.tmp",
 };
 
 bool HasKoreanFiles(const std::filesystem::path& directory) {
@@ -145,14 +152,18 @@ void MigrateLegacyProfile(const std::filesystem::path& directory,
     return;
   }
   ::chmod(directory.c_str(), 0700);
-  for (const char* name : kKoreanFiles) {
-    const auto from = legacy / name;
-    const auto to = directory / name;
-    if (FileUtil::FileExists(from.string()).ok() &&
-        !FileUtil::FileExists(to.string()).ok()) {
-      CopyMigratedFile(from, to);
+  const auto copy_missing = [&](const auto& files) {
+    for (const char* file : files) {
+      const auto from = legacy / file;
+      const auto to = directory / file;
+      if (FileUtil::FileExists(from.string()).ok() &&
+          !FileUtil::FileExists(to.string()).ok()) {
+        CopyMigratedFile(from, to);
+      }
     }
-  }
+  };
+  copy_missing(kKoreanFiles);
+  copy_missing(kKoreanCopyOnlyFiles);
 }
 
 }  // namespace mozc::fcitx5ko

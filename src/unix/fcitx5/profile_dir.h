@@ -25,9 +25,9 @@ std::filesystem::path ConfiguredProfileDirectory();
 std::filesystem::path LegacyProfileDirectory();
 
 // One-time migration: copies the files only mozc-ko writes or reads (legacy
-// settings, Hanja history and its encryption key) from the legacy shared
-// profile into directory, unless directory already has Korean files.
-// Japanese Mozc files are never read, copied or modified.
+// settings, Hanja and prediction history, and their shared encryption key)
+// from the legacy shared profile into directory, unless directory already
+// has Korean files. Japanese Mozc files are never read, copied or modified.
 void MigrateLegacyProfile(const std::filesystem::path& directory,
                           const std::filesystem::path& legacy);
 
