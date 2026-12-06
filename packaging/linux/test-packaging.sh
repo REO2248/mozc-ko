@@ -13,13 +13,13 @@ direct="$temp/direct"
 make -C "$packaging" install BAZEL_BIN="$bin_dir" DESTDIR="$direct"
 DESTDIR="$direct" bash "$packaging/install.sh" --check
 mkdir -p "$direct/usr/local/lib/mozc-ko" "$direct/usr/local/share/doc/mozc-ko" \
-  "$direct/home/test/.config/mozc"
+  "$direct/home/test/.config/mozc-ko"
 touch "$direct/usr/local/lib/mozc-ko/mozc_server" "$direct/usr/local/share/doc/mozc-ko/LICENSE.unicode" \
-  "$direct/home/test/.config/mozc/hanja-history.db"
+  "$direct/home/test/.config/mozc-ko/hanja-history.db"
 make -C "$packaging" uninstall DESTDIR="$direct"
 make -C "$packaging" uninstall DESTDIR="$direct"
 test -z "$(find "$direct/usr" -type f -print)"
-test -f "$direct/home/test/.config/mozc/hanja-history.db"
+test -f "$direct/home/test/.config/mozc-ko/hanja-history.db"
 echo 'PASS direct and legacy uninstall preserve the user profile'
 
 version=0.1.0-2

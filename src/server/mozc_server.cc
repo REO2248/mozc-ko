@@ -32,6 +32,7 @@
 #include <bit>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "absl/flags/declare.h"
 #include "absl/flags/flag.h"
@@ -47,6 +48,7 @@
 
 #ifdef MOZC_ENABLE_FCITX5_KOREAN
 #include "unix/fcitx5/korean_ipc.h"
+#include "unix/fcitx5/profile_dir.h"
 #endif
 
 #ifdef _WIN32
@@ -92,6 +94,20 @@ void InitMozcAndMozcServer(const char *arg0, int *argc, char ***argv,
     return;
   }
 
+#ifdef MOZC_ENABLE_FCITX5_KOREAN
+  // --fcitx5_korean selects the Korean server, which uses a dedicated
+  // profile directory. Resolve it before InitMozc so startup-time profile
+  // access such as the logging directory uses the mozc-ko directory.
+  for (int i = 0; i < *argc; ++i) {
+    if (std::string_view((*argv)[i]) == "--fcitx5_korean") {
+      if (const auto dir = fcitx5ko::ConfiguredProfileDirectory();
+          !dir.empty()) {
+        SystemUtil::SetUserProfileDirectory(dir.string());
+      }
+      break;
+    }
+  }
+#endif
   mozc::InitMozc(arg0, argc, argv);
 
   if (run_level == mozc::RunLevel::RESTRICTED) {

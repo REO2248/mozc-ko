@@ -27,7 +27,7 @@
 
 Windows에서는 작업 표시줄의 입력 방식 메뉴에서 **한국어 설정(Korean settings)**을 엽니다. 조합·한자 변환 중 바꾼 자판은 조합·변환을 마친 뒤 적용됩니다. 자판 선택은 설정 화면과 `HKCU\Software\mozc-ko`의 `KoreanLayout` 값에 공통으로 적용됩니다. 값이 없거나 유효하지 않을 때는 기존 설정 파일의 자판이 사용됩니다. 대체 키 등 다른 레지스트리 호환 값은 해당 항목을 설정 화면에서 저장할 때까지 기본값으로 쓰입니다. [Windows 설치 문서](install-ko.md#配列と代替キー) · [후보 설정](korean-suggestions.md#設定)
 
-Fcitx5에서는 프로필의 `korean-fcitx5.textproto`를 편집한 뒤 다른 입력 방식으로 전환했다가 돌아옵니다. `$HOME/.mozc`가 있으면 해당 디렉터리, 그 외에는 `${XDG_CONFIG_HOME:-$HOME/.config}/mozc`가 기본입니다. 별도 프로필을 쓰려면 Fcitx5와 mozc-ko 서버 모두에 같은 절대 경로의 `MOZC_KO_PROFILE_DIR`를 지정합니다. [설정 예제](install-fcitx5-ko.md#入力と設定) · [설정 스키마](../src/protocol/config.proto)
+Fcitx5에서는 프로필의 `korean-fcitx5.textproto`를 편집한 뒤 다른 입력 방식으로 전환했다가 돌아옵니다. 프로필은 `${XDG_CONFIG_HOME:-$HOME/.config}/mozc-ko`가 기본입니다. 첫 실행 때 이전 공유 프로필(`${XDG_CONFIG_HOME:-$HOME/.config}/mozc` 또는 기존 `$HOME/.mozc`)에 있는 한국어 전용 파일(`korean-fcitx5.textproto`, 한자 이력과 암호 키)만 새 프로필로 복사하며, 일본어 Mozc 파일은 건드리지 않습니다. 별도 프로필을 쓰려면 Fcitx5와 mozc-ko 서버 모두에 같은 절대 경로의 `MOZC_KO_PROFILE_DIR`를 지정합니다. [설정 예제](install-fcitx5-ko.md#入力と設定) · [설정 스키마](../src/protocol/config.proto)
 
 | 자판 | 설정 값 | 지원 및 입력 예 |
 | --- | --- | --- |

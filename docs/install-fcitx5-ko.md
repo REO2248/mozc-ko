@@ -103,7 +103,7 @@ Debian 13 WSL 2、Fcitx 5.1.12、Clang 19.1.7、Bazel 9.0.2 の `-c opt` ビル�
 
 保存エラーと履歴削除の結果は Fcitx5 のデスクトップ通知に表示される。通知を受け取るには、Fcitx5 の Notifications アドオンとデスクトップの通知サービスを有効にする。設定を再読込できなければ現在の設定を保持し、起動時に読み込めなければシークレットモードで開始する。
 
-Fcitx5 は設定を `${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/mozc-ko.conf` に保存する。このファイルがない場合は、Mozc プロファイルの `korean-fcitx5.textproto` から対応する項目を読み込む。最初の適用で Fcitx5 の設定に移行する。Mozc プロファイルには `${XDG_CONFIG_HOME:-$HOME/.config}/mozc`、または既存の `$HOME/.mozc` を使う。別のプロファイルを使う場合は、その絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。
+Fcitx5 は設定を `${XDG_CONFIG_HOME:-$HOME/.config}/fcitx5/conf/mozc-ko.conf` に保存する。このファイルがない場合は、Mozc プロファイルの `korean-fcitx5.textproto` から対応する項目を読み込む。最初の適用で Fcitx5 の設定に移行する。Mozc プロファイルには `${XDG_CONFIG_HOME:-$HOME/.config}/mozc-ko` を使う。初回起動時に、以前の共有 Mozc プロファイル（`${XDG_CONFIG_HOME:-$HOME/.config}/mozc`、または既存の `$HOME/.mozc`）にある韓国語専用ファイル（`korean-fcitx5.textproto`、漢字履歴とその暗号鍵）だけを新しいプロファイルへコピーする。日本語 Mozc のファイルには触れない。別のプロファイルを使う場合は、その絶対パスを両プロセスの `MOZC_KO_PROFILE_DIR` に指定する。
 
 INI には配列名が `Layout=신세벌식 P2` のように保存され、모아치기 を選ぶと `Order=Fill empty positions (모아치기)` が保存される。旧 textproto の `SHIN_SEBEOLSIK_P2`、`SHIN_SEBEOLSIK_2012`、`SEBEOLSIK_2014` と `engine_options { order: FILL }` も移行できる。
 
