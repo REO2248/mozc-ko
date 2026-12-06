@@ -1226,7 +1226,10 @@ void Run(fcitx::Instance& instance, bool& draw,
   std::cout << "PASS live suggestion, privacy and Right Ctrl changes\n";
 
 
-  set_settings({{"Completion", "False"}, {"NoSpaceMode", "True"}, {"Learning", "True"}});
+  set_settings({{"Completion", "False"},
+                {"NoSpaceMode", "True"},
+                {"Learning", "True"},
+                {"Incognito", "False"}});
   constexpr std::string_view no_space_keys = "dhsmfskfTlrkwhgdkdy";
   const auto type_no_space_until_space = [&] {
     std::string shown;
