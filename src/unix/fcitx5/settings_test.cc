@@ -86,6 +86,18 @@ TEST(FcitxSettingsTest, ToggleKeyDefaultsAndRoundTrip) {
   EXPECT_FALSE(output.right_ctrl_converts());
 }
 
+TEST(FcitxSettingsTest, NoSpaceModeDefaultsOffAndRoundTrips) {
+  {
+    Settings settings;
+    EXPECT_FALSE(settings.ToProto().korean_config().no_space_mode());
+  }
+  config::KoreanConfig input;
+  input.set_no_space_mode(true);
+  Settings settings;
+  settings.Import(input);
+  EXPECT_TRUE(settings.ToProto().korean_config().no_space_mode());
+}
+
 TEST(FcitxSettingsTest, ImportsAndExportsFillOrder) {
   config::KoreanConfig korean;
   korean.set_layout(config::KoreanConfig::SEBEOLSIK_2014);

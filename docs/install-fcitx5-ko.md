@@ -97,7 +97,7 @@ Debian 13 WSL 2、Fcitx 5.1.12、Clang 19.1.7、Bazel 9.0.2 の `-c opt` ビル�
 
 ユーザー配列は Mozc Korean の Fcitx5 設定で選べる。[ユーザー配列の作成とインポート（韓国語）](custom-layouts-ko.md)
 
-適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。無空白入力と分節編集（`no_space_mode`、`no_space_keys`、`no_space_toggle`）は Windows TSF 専用。Linux では通常の合成と Space 確定を使う。
+適用すると、表示中の候補が閉じて新しい設定が次の打鍵に反映される。配列や合成の設定を変えると、現在の未確定文字は変更前の設定で確定する。`no_space_mode` を有効にすると Linux でも無空白入力の自動空白プレビュー、Backspace による自動空白の取消し、境界学習を使える。分節キャレット編集と `no_space_keys`・`no_space_toggle` は Windows TSF 専用。
 
 履歴ポリシーの **Read existing Hanja history only** は既存の漢字順位を読み取り、学習と提案を停止する。**Disable suggestions and history** または **Incognito mode** では提案と漢字履歴を使わず、漢字キーによる辞書変換は使える。学習した候補と漢字の選択を削除するには、韓国語サーバーが動いている状態で **Clear Korean history** の設定を開き、確認項目をオンにして確定する。
 

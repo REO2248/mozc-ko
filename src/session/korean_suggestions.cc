@@ -95,11 +95,19 @@ void SchedulePredictionHistorySave();
 void RunPredictionHistorySave(PredictionState& state) {
   std::string bytes;
   const uint64_t version = state.dirty_version.load();
+  ko_predict::Predictor::HistorySnapshot snapshot;
+  bool have_snapshot = false;
   {
     std::lock_guard lock(state.mutex);
+    if (state.predictor) {
+      snapshot = state.predictor->SnapshotHistory();
+      have_snapshot = true;
+    }
+  }
+  if (have_snapshot) {
     std::ostringstream saved(std::ios::binary);
-    if (state.predictor &&
-        state.predictor->SaveHistory(saved, std::time(nullptr))) {
+    if (ko_predict::Predictor::SaveHistorySnapshot(
+            snapshot, saved, std::time(nullptr))) {
       bytes = saved.str();
     }
   }
@@ -457,8 +465,8 @@ void KoreanSuggestionModel::Learn(const Learning& learning) const {
     return;
   }
   auto& state = Prediction();
-  std::unique_lock lock(state.mutex, std::try_to_lock);
-  if (!lock || !state.predictor) {
+  std::lock_guard lock(state.mutex);
+  if (!state.predictor) {
     return;
   }
   if (learning.history_generation &&
@@ -483,8 +491,8 @@ void KoreanSuggestionModel::Learn(const Learning& learning) const {
 void KoreanSuggestionModel::LearnBoundary(uint64_t key, bool space) const {
   if (!options_.learning) return;
   auto& state = Prediction();
-  std::unique_lock lock(state.mutex, std::try_to_lock);
-  if (!lock || !state.predictor) return;
+  std::lock_guard lock(state.mutex);
+  if (!state.predictor) return;
   state.predictor->LearnBoundary(key, space, FieldMode::kPersonalized,
                                  std::time(nullptr));
   MarkPredictionHistoryDirty();
@@ -494,8 +502,8 @@ std::optional<bool> KoreanSuggestionModel::BoundaryPreference(
     uint64_t key) const {
   if (!options_.learning) return std::nullopt;
   auto& state = Prediction();
-  std::unique_lock lock(state.mutex, std::try_to_lock);
-  if (!lock || !state.predictor) return std::nullopt;
+  std::lock_guard lock(state.mutex);
+  if (!state.predictor) return std::nullopt;
   return state.predictor->BoundaryPreference(key, FieldMode::kPersonalized,
                                              std::time(nullptr));
 }
@@ -516,6 +524,17 @@ bool KoreanSuggestionModel::ClearHistory() {
 
 uint64_t KoreanSuggestionModel::HistoryGeneration() {
   return Prediction().history_generation.load();
+}
+
+bool KoreanSuggestionModel::WaitForHistorySaveForTest() {
+  auto& state = Prediction();
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (state.save_scheduled.load()) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return true;
 }
 
 }  // namespace mozc

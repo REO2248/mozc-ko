@@ -82,6 +82,18 @@ bool HasAnnotation(const KoreanSession& session, std::string_view annotation) {
                      rows->end();
 }
 
+std::string StressWord(int value, int syllables = 4) {
+  static constexpr std::array<const char*, 14> chars{
+      "가", "나", "다", "라", "마", "바", "사",
+      "아", "자", "차", "카", "타", "파", "하"};
+  std::string word;
+  for (int i = 0; i < syllables; ++i) {
+    word += chars[value % chars.size()];
+    value /= chars.size();
+  }
+  return word;
+}
+
 // Functional tests exercise candidate contents independently of build speed.
 auto FrozenSuggestionTime() { return std::chrono::steady_clock::time_point{}; }
 
@@ -574,6 +586,46 @@ TEST(KoreanSuggestionsTest, LearningRequiresCommittedWordsAndCanBeCleared) {
   Type(session, "gkrry");
   session.SendKey({.kind = Kind::kSpace}, true, nullptr, true);
   EXPECT_FALSE(HasRow(session, "쀍"));
+}
+
+TEST(KoreanSuggestionsTest, LearningDuringHistorySaveIsNotDropped) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  ASSERT_TRUE(KoreanSuggestionModel::ClearHistory());
+  ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
+  const auto* model = session.suggestion_model();
+
+  for (int i = 0; i < 256; ++i) {
+    model->Learn({.previous = StressWord(i, 24),
+                  .word = StressWord(i + 10000, 24)});
+  }
+  ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
+
+  constexpr int kRounds = 24;
+  for (int round = 0; round < kRounds; ++round) {
+    model->Learn({.word = StressWord(20000 + round),
+                  .accepted_completion = true});
+    const uint64_t boundary_key = 0x50000000ULL + round;
+    const std::string previous = StressWord(30000 + round);
+    const std::string word = StressWord(40000 + round);
+    std::thread learner([&] {
+      model->LearnBoundary(boundary_key, true);
+      model->LearnBoundary(boundary_key, true);
+      model->Learn({.previous = previous, .word = word});
+    });
+    for (int i = 0; i < 8; ++i) {
+      model->LearnBoundary(0x60000000ULL + round * 8 + i, i % 2 == 0);
+    }
+    learner.join();
+    ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
+    EXPECT_EQ(model->BoundaryPreference(boundary_key), true);
+    const auto rows = model->Suggest(
+        KoreanSuggestionModel::Query::kAfterSpace, previous);
+    EXPECT_TRUE(std::ranges::find(rows, word, &KoreanSuggestion::text) !=
+                rows.end());
+  }
+  EXPECT_TRUE(KoreanSuggestionModel::ClearHistory());
+  EXPECT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
 }
 
 TEST(KoreanSuggestionsTest, ExhaustedBudgetKeepsTheOriginalEdit) {

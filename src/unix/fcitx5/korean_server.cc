@@ -207,6 +207,7 @@ struct Context {
     custom_layout = std::move(custom);
     session.SetInputMethod(ToLayout(korean.layout()), korean.engine_options(),
                            custom_layout);
+    session.SetNoSpaceMode(korean.no_space_mode());
     hanja_history = config::KoreanHanjaHistoryLevel(settings);
     const bool suggestions = !settings.incognito_mode() &&
                              settings.history_learning_level() ==
@@ -399,14 +400,14 @@ class KoreanServer {
       session.SendKey(
           {.kind = Kind::kBoundary, .candidate_action = Action::kNext},
           context.active, nullptr, allow_suggestions, {},
-          /*defer_suggestions=*/false, /*allow_no_space=*/false);
+          /*defer_suggestions=*/false, /*allow_no_space=*/true);
       session.MarkHanjaPresented();
     }
     auto output = session.SendKey(key, context.active,
                                   hanja_request ? &*hanja_request : nullptr,
                                   allow_suggestions, document,
                                   /*defer_suggestions=*/false,
-                                  /*allow_no_space=*/false);
+                                  /*allow_no_space=*/true);
     if (allow_suggestions && context.active && !output.consumed &&
         output.commit.empty() && output.preedit.empty() &&
         !input.number_token().empty() &&

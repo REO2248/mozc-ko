@@ -665,8 +665,13 @@ void Run(fcitx::Instance& instance, bool& draw,
   };
   if (proxy) {
     ic->setCapabilityFlags(fcitx::CapabilityFlags(Capability::Preedit));
-    expect_commit("있");
-    expect_commit("습");
+    std::vector<std::string> commits;
+    auto commit_conn = instance.connect<fcitx::Instance::CommitFilter>(
+        [&](fcitx::InputContext* target, std::string& text) {
+          if (target == ic) {
+            commits.push_back(text);
+          }
+        });
     Require(send(FcitxKey_d, KEY_D) && send(FcitxKey_l, KEY_L) &&
                 send(FcitxKey_T, KEY_T, fcitx::KeyState::Shift) &&
                 preedit() == "있",
@@ -681,7 +686,11 @@ void Run(fcitx::Instance& instance, bool& draw,
       Require(frontend->call<TestFrontend::sendKeyEvent>(uuid, key, false),
               "10 ms IPC spike broke 있습니 composition");
     }
-    Require(preedit() == "니", "있습니 composition ended with wrong preedit");
+    const std::string composition =
+        std::accumulate(commits.begin(), commits.end(), std::string()) +
+        preedit();
+    Require(composition == "있습니",
+            "10 ms IPC spike lost or duplicated 있습니 composition");
     ic->reset();
     std::cout << "PASS 10 ms IPC spike preserves 있습니 composition under production budget\n";
 
@@ -1215,6 +1224,64 @@ void Run(fcitx::Instance& instance, bool& draw,
           "incognito disabled explicit Hanja conversion");
   ic->reset();
   std::cout << "PASS live suggestion, privacy and Right Ctrl changes\n";
+
+
+  set_settings({{"Completion", "False"},
+                {"NoSpaceMode", "True"},
+                {"Learning", "True"},
+                {"Incognito", "False"}});
+  constexpr std::string_view no_space_keys = "dhsmfskfTlrkwhgdkdy";
+  const auto send_no_space_key = [&](char c) {
+    const bool upper = c >= 'A' && c <= 'Z';
+    const auto sym = static_cast<fcitx::KeySym>(
+        FcitxKey_a + (upper ? c - 'A' : c - 'a'));
+    send(sym, 0, upper ? fcitx::KeyStates(fcitx::KeyState::Shift)
+                       : fcitx::KeyStates());
+  };
+  const auto type_no_space_until_space = [&] {
+    size_t keys_used = 0;
+    std::string shown;
+    for (const char c : no_space_keys) {
+      ++keys_used;
+      send_no_space_key(c);
+      shown = preedit();
+      if (shown.find(' ') != std::string::npos) break;
+    }
+    return std::pair{shown, keys_used};
+  };
+  const auto type_no_space_keys = [&](size_t count) {
+    for (const char c : no_space_keys) {
+      if (count-- == 0) break;
+      send_no_space_key(c);
+    }
+    return preedit();
+  };
+  const auto space_count = [](std::string_view text) {
+    return std::count(text.begin(), text.end(), ' ');
+  };
+  const auto undo_automatic_space = [&] {
+    const auto [spaced, keys_used] = type_no_space_until_space();
+    Require(spaced.find(' ') != std::string::npos,
+            "no-space preview did not insert an automatic space");
+    const size_t spaces = space_count(spaced);
+    Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+                space_count(preedit()) == spaces - 1,
+            "first Backspace did not remove only the automatic space");
+    expect_commit(preedit());
+    Require(send(FcitxKey_Return, KEY_ENTER), "no-space correction commit");
+    return std::pair{spaces, keys_used};
+  };
+  ic->reset();
+  const auto [learned_spaces, boundary_keys] = undo_automatic_space();
+  ic->reset();
+  undo_automatic_space();
+  ic->reset();
+  const std::string learned_boundary = type_no_space_keys(boundary_keys);
+  Require(space_count(learned_boundary) < learned_spaces,
+          "repeated boundary correction was not learned");
+  ic->reset();
+  set_settings({{"NoSpaceMode", "False"}, {"Learning", "False"}});
+  std::cout << "PASS no-space preview undo and boundary learning through IPC\n";
 
   const std::pair<std::string, std::string> persisted[] = {
       {"Layout", "세벌식 최종 옛한글"},

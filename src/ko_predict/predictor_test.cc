@@ -254,6 +254,27 @@ TEST_F(PredictorTest, PersistsClearAndForget) {
   EXPECT_TRUE(predictor->Complete("학원", kPersonalized, kNow).empty());
 }
 
+TEST_F(PredictorTest, HistorySnapshotIsIndependentOfLaterLearning) {
+  constexpr uint64_t key = 0x123456789abcdef0ULL;
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnCompletion("학원생", kPersonalized, kNow);
+  const auto snapshot = predictor->SnapshotHistory();
+  predictor->LearnBoundary(key, false, kPersonalized, kNow);
+  predictor->LearnBoundary(key, false, kPersonalized, kNow);
+  predictor->LearnCompletion("다른말", kPersonalized, kNow);
+
+  std::ostringstream saved;
+  ASSERT_TRUE(Predictor::SaveHistorySnapshot(snapshot, saved, kNow));
+  predictor->ClearHistory();
+  std::istringstream reload(saved.str());
+  ASSERT_TRUE(predictor->LoadHistory(reload, kNow));
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow), true);
+  EXPECT_EQ(predictor->Complete("학원", kPersonalized, kNow),
+            (std::vector<std::string>{"학원생"}));
+  EXPECT_TRUE(predictor->Complete("다른", kPersonalized, kNow).empty());
+}
+
 TEST_F(PredictorTest, EvictsLeastRecentlyUsedAndBoundsSerializedHistory) {
   constexpr size_t kEntries = Predictor::kMaxHistoryEntries;
   std::string context;

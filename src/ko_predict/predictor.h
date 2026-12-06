@@ -22,6 +22,29 @@ enum class FieldMode {
 // decay, and keep stream I/O off their key handling path.
 class Predictor {
  public:
+  struct HistorySnapshot {
+    struct Word {
+      std::string context;
+      std::string surface;
+      uint16_t count;
+      int64_t last_used;
+    };
+    struct Ending {
+      uint32_t ending;
+      uint16_t count;
+      int64_t last_used;
+    };
+    struct Boundary {
+      uint64_t key;
+      bool space;
+      uint16_t count;
+      int64_t last_used;
+    };
+    std::vector<Word> words;
+    std::vector<Ending> endings;
+    std::vector<Boundary> boundaries;
+  };
+
   static constexpr size_t kMaxCandidates = 5;
   static constexpr size_t kMaxHistoryEntries = 4096;
   static constexpr size_t kMaxHistoryBytes = 1024 * 1024;
@@ -79,6 +102,11 @@ class Predictor {
   // persist removals before any reload. These streams contain personal data.
   bool LoadHistory(std::istream& input, int64_t now);
   bool SaveHistory(std::ostream& output, int64_t now) const;
+  // Copies the small persisted state so callers can serialize and write it
+  // outside their prediction lock.
+  HistorySnapshot SnapshotHistory() const;
+  static bool SaveHistorySnapshot(const HistorySnapshot& snapshot,
+                                  std::ostream& output, int64_t now);
 
  private:
   struct Impl;

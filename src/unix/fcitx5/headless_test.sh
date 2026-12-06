@@ -234,7 +234,7 @@ wait_for_restart_request() {
 }
 start_server
 echo 'PASS server starts with a fresh profile and missing parents'
-printf 'layout: DUBEOLSIK\nhanja_learning: false\nno_space_mode: true\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
+printf 'layout: DUBEOLSIK\nhanja_learning: false\n' > "$MOZC_KO_PROFILE_DIR/korean-fcitx5.textproto"
 export MOZC_KO_TEST_SERVER_PID="$server_pid"
 addons=mozc-ko,testfrontend,mozc-ko-test-ui,notifications
 headless=("$temp/headless_test" -D --disable all -u mozc-ko-test-ui)
