@@ -536,6 +536,7 @@ TEST(KoreanNoSpaceTest, BackspaceUndoesOnlyNewAutomaticSpaceOnce) {
 
 TEST(KoreanNoSpaceTest, RepeatedBoundaryUndoIsLearnedAsAJoin) {
   KoreanSuggestionModel::ClearHistory();
+  KoreanSuggestionModel::ClearHistory();
   constexpr std::string_view keys = "dhsmfskfTlrkwhgdkdy";
   const auto type_until_space = [&keys](KoreanSession& session) {
     KoreanSession::Output output;
