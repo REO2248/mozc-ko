@@ -18,15 +18,15 @@ Run one Korean server for each user and profile.
 Absolute path to a dedicated Mozc profile directory.
 Set the same value for the server and Fcitx 5.
 The default is
-.I $XDG_CONFIG_HOME/mozc
+.I $XDG_CONFIG_HOME/mozc-ko
 (or
-.I $HOME/.config/mozc
-if XDG_CONFIG_HOME is unset), with an existing
-.I $HOME/.mozc
-taking precedence.
+.I $HOME/.config/mozc-ko
+when XDG_CONFIG_HOME is unset or not an absolute path).
+On first start, Korean-only files are copied from the previous shared
+Mozc profile.
 .SH FILES
 .TP
 .I korean-fcitx5.textproto
-Korean settings in the Mozc profile directory.
+Korean settings in the mozc-ko profile directory.
 .SH SEE ALSO
 .BR fcitx5 (1)

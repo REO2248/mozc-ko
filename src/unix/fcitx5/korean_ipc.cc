@@ -27,6 +27,7 @@
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "unix/fcitx5/korean_ipc.pb.h"
+#include "unix/fcitx5/profile_dir.h"
 
 namespace mozc::fcitx5ko {
 namespace {
@@ -116,16 +117,13 @@ bool UseRelaxedTestTiming() {
 
 std::optional<Endpoint> Endpoint::ForProfile() {
   std::error_code error;
-  const char* override = std::getenv("MOZC_KO_PROFILE_DIR");
-  std::filesystem::path profile;
-  if (override) {
-    profile = override;
-    if (!profile.is_absolute()) {
-      LOG(ERROR) << "MOZC_KO_PROFILE_DIR must be absolute";
-      return std::nullopt;
-    }
-  } else {
-    profile = SystemUtil::GetUserProfileDirectory();
+  const bool custom_profile = std::getenv("MOZC_KO_PROFILE_DIR") != nullptr;
+  std::filesystem::path profile = ConfiguredProfileDirectory();
+  if (profile.empty()) {
+    LOG(ERROR) << (custom_profile
+                      ? "MOZC_KO_PROFILE_DIR must be absolute"
+                      : "Could not resolve the Korean profile directory");
+    return std::nullopt;
   }
   std::filesystem::create_directories(profile.parent_path(), error);
   if (error) {
@@ -136,6 +134,9 @@ std::optional<Endpoint> Endpoint::ForProfile() {
   if (auto status = FileUtil::CreateDirectory(profile.string()); !status.ok()) {
     LOG(ERROR) << "Could not create the Korean profile: " << status;
     return std::nullopt;
+  }
+  if (!custom_profile) {
+    MigrateLegacyProfile(profile, LegacyProfileDirectory());
   }
   profile = std::filesystem::canonical(profile, error);
   if (error) {

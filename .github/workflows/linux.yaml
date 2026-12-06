@@ -76,6 +76,7 @@ jobs:
             --test_output=errors --build_event_json_file="$logs/bep.jsonl" \
             //unix/fcitx5:fcitx5-mozc-ko.so //unix/fcitx5:mozc-ko-server \
             //unix/fcitx5:runtime_licenses //unix/fcitx5:key_event_test \
+            //unix/fcitx5:profile_dir_test \
             //session:korean_session_test //session:korean_suggestions_test \
             //hangul:all //hanja:all //ko_morph:all //ko_predict:all \
             //ko_rewriter:tests //ko_spacing:all //ko_typo:all \

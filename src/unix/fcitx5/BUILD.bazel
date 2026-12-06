@@ -10,10 +10,17 @@ load("//build_tools:embed_file.bzl", "mozc_embed_file")
 
 cc_library(
     name = "endpoint",
-    srcs = ["korean_ipc.cc"],
-    hdrs = ["korean_ipc.h"],
+    srcs = [
+        "korean_ipc.cc",
+        "profile_dir.cc",
+    ],
+    hdrs = [
+        "korean_ipc.h",
+        "profile_dir.h",
+    ],
     deps = [
         ":korean_ipc_cc_proto",
+        "//base:environ",
         "//base:file_util",
         "//base:system_util",
         "@com_google_absl//absl/log",
@@ -96,6 +103,23 @@ cc_test(
 )
 
 cc_test(
+    name = "profile_dir_test",
+    size = "small",
+    srcs = ["profile_dir_test.cc"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":endpoint",
+        "//base:environ",
+        "//base:file_util",
+        "//base:system_util",
+        "//testing:gunit",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/cleanup",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+cc_test(
     name = "settings_test",
     size = "small",
     srcs = [
@@ -135,6 +159,7 @@ cc_binary(
         ":korean_server",
         "//base:init_mozc",
         "//base:run_level",
+        "//base:system_util",
         "@com_google_absl//absl/log",
     ],
 )
