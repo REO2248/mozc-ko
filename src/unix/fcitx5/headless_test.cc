@@ -1216,6 +1216,49 @@ void Run(fcitx::Instance& instance, bool& draw,
   ic->reset();
   std::cout << "PASS live suggestion, privacy and Right Ctrl changes\n";
 
+
+  set_settings({{"Completion", "False"}, {"NoSpaceMode", "True"}, {"Learning", "True"}});
+  constexpr std::string_view no_space_keys = "dhsmfskfTlrkwhgdkdy";
+  const auto type_no_space_until_space = [&] {
+    std::string shown;
+    for (const char c : no_space_keys) {
+      const bool upper = c >= 'A' && c <= 'Z';
+      const auto sym = static_cast<fcitx::KeySym>(
+          FcitxKey_a + (upper ? c - 'A' : c - 'a'));
+      send(sym, 0, upper ? fcitx::KeyStates(fcitx::KeyState::Shift)
+                         : fcitx::KeyStates());
+      shown = preedit();
+      if (shown.find(' ') != std::string::npos) break;
+    }
+    return shown;
+  };
+  const auto space_count = [](std::string_view text) {
+    return std::count(text.begin(), text.end(), ' ');
+  };
+  const auto undo_automatic_space = [&] {
+    const std::string spaced = type_no_space_until_space();
+    Require(spaced.find(' ') != std::string::npos,
+            "no-space preview did not insert an automatic space");
+    const size_t spaces = space_count(spaced);
+    Require(send(FcitxKey_BackSpace, KEY_BACKSPACE) &&
+                space_count(preedit()) == spaces - 1,
+            "first Backspace did not remove only the automatic space");
+    expect_commit(preedit());
+    Require(send(FcitxKey_Return, KEY_ENTER), "no-space correction commit");
+    return spaces;
+  };
+  ic->reset();
+  const size_t learned_spaces = undo_automatic_space();
+  ic->reset();
+  undo_automatic_space();
+  ic->reset();
+  const std::string learned = type_no_space_until_space();
+  Require(space_count(learned) < learned_spaces,
+          "repeated boundary correction was not learned");
+  ic->reset();
+  set_settings({{"NoSpaceMode", "False"}, {"Learning", "False"}});
+  std::cout << "PASS no-space preview undo and boundary learning through IPC\n";
+
   const std::pair<std::string, std::string> persisted[] = {
       {"Layout", "세벌식 최종 옛한글"},
       {"RightAltToggles", "True"},

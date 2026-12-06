@@ -152,6 +152,7 @@ struct HistoryPolicyMarshaller : fcitx::DefaultMarshaller<HistoryPolicy> {
   X(Emoji, "Emoji", emoji)                                         \
   X(Repair, "Wrong input mode correction", repair)                 \
   X(Spacing, "Word spacing suggestions", spacing)                  \
+  X(NoSpaceMode, "No-space input with automatic spacing", no_space_mode) \
   X(Learning, "Learn from Korean input for suggestions", learning) \
   X(HanjaLearning, "Remember Hanja selections", hanja_learning)
 
