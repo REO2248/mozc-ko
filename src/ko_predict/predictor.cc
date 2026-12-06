@@ -10,6 +10,7 @@
 #include <optional>
 #include <ostream>
 #include <queue>
+#include <sstream>
 #include <unordered_map>
 #include <utility>
 
@@ -532,8 +533,8 @@ class Model {
 };
 
 struct HistoryEntry {
-  uint16_t count;
-  int64_t last_used;
+  uint16_t count = 0;
+  int64_t last_used = 0;
 
   uint16_t Score(int64_t now) const {
     const int64_t periods = (std::max(now, last_used) - last_used) / kHalfLife;
@@ -744,6 +745,132 @@ struct Predictor::Impl {
 
 namespace {
 
+struct LoadedBoundary {
+  uint64_t key;
+  bool space;
+  uint16_t count;
+  int64_t last_used;
+};
+
+void AppendSection(char type, const std::string& bytes, std::string* payload) {
+  payload->push_back(type);
+  AppendLittleEndian(static_cast<uint32_t>(bytes.size()), *payload);
+  payload->append(bytes);
+}
+
+bool LoadEndingSection(std::string_view section, int64_t now,
+                       std::map<uint32_t, HistoryEntry>* endings) {
+  constexpr size_t kRecordBytes = 16;
+  if (section.size() % kRecordBytes != 0 ||
+      section.size() / kRecordBytes > Predictor::kMaxHistoryEntries) {
+    return false;
+  }
+  for (size_t offset = 0; offset < section.size(); offset += kRecordBytes) {
+    const uint32_t ending = ReadLittleEndian<uint32_t>(section, offset);
+    const uint16_t count = ReadLittleEndian<uint16_t>(section, offset + 4);
+    const uint16_t reserved = ReadLittleEndian<uint16_t>(section, offset + 6);
+    const uint64_t last = ReadLittleEndian<uint64_t>(section, offset + 8);
+    if (count == 0 || reserved != 0 ||
+        last > std::numeric_limits<int64_t>::max() ||
+        endings->contains(ending)) {
+      return false;
+    }
+    HistoryEntry entry{count, std::min<int64_t>(last, now)};
+    if (entry.Score(now) != 0) endings->emplace(ending, entry);
+  }
+  return true;
+}
+
+bool LoadBoundarySection(std::string_view section, int64_t now,
+                         std::vector<LoadedBoundary>* boundaries) {
+  constexpr size_t kRecordBytes = 20;
+  if (section.size() % kRecordBytes != 0 ||
+      section.size() / kRecordBytes > Predictor::kMaxHistoryEntries) {
+    return false;
+  }
+  for (size_t offset = 0; offset < section.size(); offset += kRecordBytes) {
+    const uint64_t key = ReadLittleEndian<uint64_t>(section, offset);
+    const uint64_t last = ReadLittleEndian<uint64_t>(section, offset + 8);
+    const uint16_t count = ReadLittleEndian<uint16_t>(section, offset + 16);
+    const auto flags = static_cast<unsigned char>(section[offset + 18]);
+    const auto reserved = static_cast<unsigned char>(section[offset + 19]);
+    if (count == 0 || flags > 1 || reserved != 0 ||
+        last > std::numeric_limits<int64_t>::max() ||
+        std::ranges::find(*boundaries, key, &LoadedBoundary::key) !=
+            boundaries->end()) {
+      return false;
+    }
+    LoadedBoundary entry{key, flags == 1, count, std::min<int64_t>(last, now)};
+    const BoundaryEntry scored{entry.space, entry.count, entry.last_used, {}};
+    if (scored.Score(now) != 0) boundaries->push_back(entry);
+  }
+  return true;
+}
+
+template <typename ImplT>
+bool LoadHistoryBytes(std::string bytes, ImplT& impl, int64_t now) {
+  std::string word_bytes;
+  std::map<uint32_t, HistoryEntry> endings;
+  std::vector<LoadedBoundary> boundaries;
+  if (bytes.starts_with("KOH2")) {
+    word_bytes = std::move(bytes);
+  } else if (bytes.starts_with("KOH3")) {
+    if (bytes.size() < kHistoryHeaderBytes ||
+        ReadLittleEndian<uint32_t>(bytes, 4) !=
+            bytes.size() - kHistoryHeaderBytes) {
+      return false;
+    }
+    std::string_view payload(bytes);
+    payload.remove_prefix(kHistoryHeaderBytes);
+    bool saw_words = false;
+    bool saw_endings = false;
+    bool saw_boundaries = false;
+    while (!payload.empty()) {
+      if (payload.size() < 5) return false;
+      const char type = payload[0];
+      const uint32_t size = ReadLittleEndian<uint32_t>(payload, 1);
+      payload.remove_prefix(5);
+      if (size > payload.size()) return false;
+      const std::string_view section = payload.substr(0, size);
+      payload.remove_prefix(size);
+      if (type == 'W') {
+        if (saw_words) return false;
+        saw_words = true;
+        word_bytes = std::string(section);
+      } else if (type == 'E') {
+        if (saw_endings || !LoadEndingSection(section, now, &endings)) {
+          return false;
+        }
+        saw_endings = true;
+      } else if (type == 'B') {
+        if (saw_boundaries || !LoadBoundarySection(section, now, &boundaries)) {
+          return false;
+        }
+        saw_boundaries = true;
+      }
+    }
+    if (!saw_words) return false;
+  } else {
+    return false;
+  }
+
+  auto history = std::make_unique<History>();
+  std::istringstream word_input(word_bytes, std::ios::binary);
+  if (!history->Load(word_input, now)) return false;
+  impl.history = std::move(history);
+  impl.endings = std::move(endings);
+  impl.boundaries.clear();
+  impl.boundary_recency.clear();
+  for (const LoadedBoundary& loaded : boundaries) {
+    impl.boundary_recency.push_back(loaded.key);
+    impl.boundaries.emplace(
+        loaded.key,
+        BoundaryEntry{loaded.space, loaded.count, loaded.last_used,
+                      std::prev(impl.boundary_recency.end())});
+  }
+  return true;
+}
+
 template <typename ImplT>
 uint16_t EndingScore(const ImplT& impl, uint32_t ending, int64_t now) {
   const auto it = impl.endings.find(ending);
@@ -758,11 +885,12 @@ void LearnEnding(ImplT& impl, std::string_view word, FieldMode mode,
   if (!key) return;
   const auto ending = impl.model.MorphEnding(*key);
   if (!ending) return;
-  auto& entry = impl.endings[*ending];
-  now = std::max(now, entry.last_used);
-  entry.count = std::min<int>(entry.Score(now) + 1,
-                              std::numeric_limits<uint16_t>::max());
-  entry.last_used = now;
+  auto [it, inserted] =
+      impl.endings.try_emplace(*ending, HistoryEntry{0, now});
+  now = std::max(now, it->second.last_used);
+  it->second.count = std::min<int>(it->second.Score(now) + 1,
+                                   std::numeric_limits<uint16_t>::max());
+  it->second.last_used = now;
 }
 
 template <typename ImplT>
@@ -944,16 +1072,63 @@ void Predictor::ClearHistory() {
 }
 
 bool Predictor::LoadHistory(std::istream& input, int64_t now) {
-  auto history = std::make_unique<History>();
-  if (!history->Load(input, std::max<int64_t>(now, 0))) {
+  std::string bytes(Predictor::kMaxHistoryBytes + 1, '\0');
+  input.read(bytes.data(), bytes.size());
+  if (input.bad() || !input.eof() ||
+      input.gcount() > Predictor::kMaxHistoryBytes) {
     return false;
   }
-  impl_->history = std::move(history);
+  bytes.resize(input.gcount());
+  auto next = std::make_unique<Impl>();
+  if (!LoadHistoryBytes(std::move(bytes), *next, std::max<int64_t>(now, 0))) {
+    return false;
+  }
+  impl_->history = std::move(next->history);
+  impl_->endings = std::move(next->endings);
+  impl_->boundaries = std::move(next->boundaries);
+  impl_->boundary_recency = std::move(next->boundary_recency);
   return true;
 }
 
 bool Predictor::SaveHistory(std::ostream& output, int64_t now) const {
-  return impl_->history->Save(output, now);
+  std::ostringstream words(std::ios::binary);
+  if (!impl_->history->Save(words, now)) return false;
+  if (impl_->endings.empty() && impl_->boundaries.empty()) {
+    const std::string bytes = words.str();
+    output.write(bytes.data(), bytes.size());
+    return static_cast<bool>(output);
+  }
+
+  std::string endings;
+  for (const auto& [ending, entry] : impl_->endings) {
+    if (entry.Score(now) == 0) continue;
+    AppendLittleEndian(ending, endings);
+    AppendLittleEndian(entry.count, endings);
+    AppendLittleEndian(uint16_t{0}, endings);
+    AppendLittleEndian(static_cast<uint64_t>(entry.last_used), endings);
+  }
+  std::string boundaries;
+  for (const uint64_t key : impl_->boundary_recency) {
+    const auto it = impl_->boundaries.find(key);
+    if (it == impl_->boundaries.end() || it->second.Score(now) == 0) continue;
+    AppendLittleEndian(key, boundaries);
+    AppendLittleEndian(static_cast<uint64_t>(it->second.last_used), boundaries);
+    AppendLittleEndian(it->second.count, boundaries);
+    boundaries.push_back(it->second.space ? '\1' : '\0');
+    boundaries.push_back('\0');
+  }
+  std::string payload;
+  AppendSection('W', words.str(), &payload);
+  if (!endings.empty()) AppendSection('E', endings, &payload);
+  if (!boundaries.empty()) AppendSection('B', boundaries, &payload);
+  if (payload.size() > Predictor::kMaxHistoryBytes - kHistoryHeaderBytes) {
+    return false;
+  }
+  std::string header = "KOH3";
+  AppendLittleEndian(static_cast<uint32_t>(payload.size()), header);
+  output.write(header.data(), header.size())
+      .write(payload.data(), payload.size());
+  return static_cast<bool>(output);
 }
 
 }  // namespace mozc::ko_predict
