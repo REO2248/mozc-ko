@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -20,6 +21,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -2210,6 +2212,164 @@ TEST(KoreanEditTest, AcceptedHangulUsesOriginalModeBeforeExternalOff) {
   EXPECT_EQ(key.preedit, "가");
   EXPECT_EQ(session.SendKey({Kind::kBoundary}, compartment).commit, "가");
   EXPECT_FALSE(session.SendKey(Physical(0x25), compartment).consumed);
+}
+
+std::chrono::steady_clock::time_point FrozenSuggestionTime() {
+  return {};
+}
+
+void TypeScans(KoreanSession& session,
+               std::initializer_list<std::pair<uint8_t, bool>> keys) {
+  for (const auto& [scan, shift] : keys) {
+    ASSERT_TRUE(
+        session.SendKey(Physical(scan, shift), true, nullptr, true).consumed);
+  }
+}
+
+TEST(KoreanSessionTest, TabArmsMovesAndCommitsSuggestionsWithoutText) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
+  // dlTtmqsl composes 있습니 and offers the completion 있습니다.
+  TypeScans(session, {{0x20, false}, {0x26, false}, {0x14, true},
+                      {0x14, false}, {0x32, false}, {0x10, false},
+                      {0x1f, false}, {0x26, false}});
+  ASSERT_TRUE(session.HasSuggestions());
+  const auto* rows = session.candidates();
+  ASSERT_GE(rows->size(), 2);
+  const Key tab{.kind = Kind::kBoundary,
+                .candidate_action = CandidateAction::kTab};
+  session.MarkHanjaPresented();
+  const Key shift_tab{.kind = Kind::kBoundary,
+                      .shift = true,
+                      .candidate_action = CandidateAction::kTab};
+  const Key enter{.kind = Kind::kEnter};
+
+  // The first Tab only arms the list on its first row.
+  auto output = session.SendKey(tab, true, nullptr, true);
+  EXPECT_TRUE(output.consumed);
+  EXPECT_TRUE(output.suggestion_ui_only);
+  EXPECT_TRUE(output.commit.empty());
+  EXPECT_TRUE(session.SuggestionArmed());
+  EXPECT_EQ(session.candidate_index(), 0);
+
+  // Tab and Shift+Tab move the highlight with wraparound and never commit.
+  session.MarkHanjaPresented();
+  output = session.SendKey(tab, true, nullptr, true);
+  EXPECT_TRUE(output.suggestion_ui_only);
+  EXPECT_TRUE(output.commit.empty());
+  EXPECT_EQ(session.candidate_index(), 1);
+  session.MarkHanjaPresented();
+  output = session.SendKey(shift_tab, true, nullptr, true);
+  EXPECT_EQ(session.candidate_index(), 0);
+  session.MarkHanjaPresented();
+  output = session.SendKey(shift_tab, true, nullptr, true);
+  EXPECT_EQ(session.candidate_index(), rows->size() - 1);
+
+  // Enter commits the highlighted row.
+  const std::string expected = rows->back().text;
+  session.MarkHanjaPresented();
+  output = session.SendKey(enter, true, nullptr, true);
+  EXPECT_EQ(output.commit, expected);
+  EXPECT_EQ(output.suggestion_original, "있습니");
+  EXPECT_FALSE(session.HasSuggestions());
+}
+
+TEST(KoreanSessionTest, ArmedNumberKeyCommitsFocusedSuggestion) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
+  ASSERT_TRUE(session.SuggestNumberOrDate("123"));
+  const auto* rows = session.candidates();
+  ASSERT_GT(rows->size(), 1);
+  const std::string expected = rows->front().text;
+  session.MarkHanjaPresented();
+  const auto armed = session.SendKey(
+      {.kind = Kind::kBoundary,
+       .candidate_action = CandidateAction::kTab},
+      true, nullptr, true);
+  EXPECT_TRUE(armed.suggestion_ui_only);
+  EXPECT_TRUE(armed.commit.empty());
+  session.MarkHanjaPresented();
+  const auto output = session.SendKey(
+      {.kind = Kind::kPhysical,
+       .scan_code = 0x02,
+       .candidate_action = CandidateAction::kSelectNumber},
+      true, nullptr, true);
+  EXPECT_EQ(output.commit, expected);
+  EXPECT_EQ(output.suggestion_original, "123");
+}
+
+TEST(KoreanSessionTest,
+     BackspaceAcrossCommittedSyllableKeepsSuggestionContext) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  const auto key = [&](Key k) { return session.SendKey(k, true, nullptr, true); };
+  TypeScans(session, {{0x22, false}, {0x25, false}, {0x13, false},
+                      {0x13, false}, {0x15, false}});  // 학교
+  EXPECT_EQ(key({.kind = Kind::kSpace}).commit, "교 ");
+  // 학교이 keeps two committed syllables in the suggestion word prefix.
+  TypeScans(session, {{0x22, false}, {0x25, false}, {0x13, false},
+                      {0x13, false}, {0x15, false}, {0x20, false},
+                      {0x26, false}});
+  EXPECT_EQ(session.Preedit(), "이");
+  // Two consumed Backspaces empty the preedit syllable; the third crosses
+  // into committed text and deletes 교.
+  EXPECT_TRUE(key({.kind = Kind::kBackspace}).consumed);
+  EXPECT_TRUE(key({.kind = Kind::kBackspace}).consumed);
+  const auto crossed = key({.kind = Kind::kBackspace});
+  EXPECT_FALSE(crossed.consumed);
+  EXPECT_TRUE(crossed.commit.empty());
+  const auto space = key({.kind = Kind::kSpace});
+  ASSERT_TRUE(space.suggestion_learning);
+  EXPECT_EQ(space.suggestion_learning->previous, "학교");
+  EXPECT_EQ(space.suggestion_learning->word, "학");
+}
+
+TEST(KoreanSessionTest, BackspaceOverSpacePromotesPreviousWord) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.learning = true, .now = FrozenSuggestionTime});
+  const auto key = [&](Key k) { return session.SendKey(k, true, nullptr, true); };
+  TypeScans(session, {{0x22, false}, {0x25, false}, {0x13, false},
+                      {0x13, false}, {0x15, false}});  // 학교
+  EXPECT_EQ(key({.kind = Kind::kSpace}).commit, "교 ");
+  // The unconsumed Backspace deletes the separating space, so the previous
+  // word becomes the current word prefix again.
+  const auto crossed = key({.kind = Kind::kBackspace});
+  EXPECT_FALSE(crossed.consumed);
+  TypeScans(session, {{0x20, false}, {0x26, false}});  // 이
+  EXPECT_EQ(key({.kind = Kind::kSpace}).commit, "이 ");
+  TypeScans(session, {{0x22, false}, {0x25, false}});  // 하
+  const auto space = key({.kind = Kind::kSpace});
+  ASSERT_TRUE(space.suggestion_learning);
+  EXPECT_EQ(space.suggestion_learning->previous, "학교이");
+  EXPECT_EQ(space.suggestion_learning->word, "하");
+}
+
+TEST(KoreanSessionTest, ConsumedBackspaceKeepsTypoStrokesReplayable) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions(
+      {.completion = false, .typo = true, .now = FrozenSuggestionTime});
+  const auto key = [&](Key k) { return session.SendKey(k, true, nullptr, true); };
+  const auto type = [&](std::initializer_list<std::pair<uint8_t, bool>> keys) {
+    TypeScans(session, keys);
+  };
+  const auto has_typo_row = [&] {
+    const auto* rows = session.candidates();
+    return rows && std::ranges::any_of(
+                      *rows, [](const auto& row) {
+                        return row.text == "살짝" &&
+                               row.annotation == "오타 수정";
+                      });
+  };
+  // tkfwkr composes 살작, a one-key typo of 살짝. The last syllable ends
+  // in the final ㄱ, so one Backspace removes a plain stroke.
+  type({{0x14, false}, {0x25, false}, {0x21, false}, {0x11, false},
+        {0x25, false}, {0x13, false}});
+  ASSERT_TRUE(has_typo_row());
+  // The remaining strokes must still reproduce the shortened word so typo
+  // correction stays live after the deleted jamo is typed again.
+  EXPECT_TRUE(key({.kind = Kind::kBackspace}).consumed);
+  type({{0x13, false}});  // retype ㄱ, restoring 살작
+  EXPECT_TRUE(has_typo_row());
 }
 
 }  // namespace

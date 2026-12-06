@@ -4052,7 +4052,7 @@ TEST_F(KoreanTsfTest, DrawnRowAndArmedRowHaveSeparateReceipts) {
   EXPECT_TRUE(store_->text.ends_with(L" 학1"));
 }
 
-TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
+TEST_F(KoreanTsfTest, CompletionTabArmsAndEnterReplacesWholeWord) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type("dl");
   Key('T', 0, true, /*shift=*/true);
@@ -4067,6 +4067,9 @@ TEST_F(KoreanTsfTest, CompletionShowsAndTabReplacesWholeWord) {
   EXPECT_EQ(::GetAncestor(State().suggestion_window, GA_ROOT),
             State().suggestion_window);
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니");
+  EXPECT_TRUE(State().session.SuggestionArmed());
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"있습니다");
 }
 
@@ -4169,6 +4172,7 @@ TEST_F(KoreanTsfTest, CompletionReachesRendererWhenOnlyViewIsLaidOut) {
   ASSERT_TRUE(::GetWindowRect(State().suggestion_window, &bounds));
   EXPECT_GE(bounds.top, 50);
   Key(VK_TAB);
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"있습니다");
 }
 
@@ -4309,6 +4313,13 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
   ASSERT_TRUE(State().session.SuggestionPresented());
   ASSERT_TRUE(State().CheckSuggestionVisibility(service_.receiver));
   Key(VK_TAB);
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_RETURN);
   EXPECT_TRUE(store_->text.starts_with(L"학교 "));
   EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 ").size());
   EXPECT_FALSE(store_->text.ends_with(L'\t'));
@@ -4319,7 +4330,7 @@ TEST_F(KoreanTsfTest, ColdRendererShowsNextWordAsATopLevelWindow) {
             << '\n';
 }
 
-TEST_F(KoreanTsfTest, NativeNumberShowsSuggestionsAndTabReplacesIt) {
+TEST_F(KoreanTsfTest, NativeNumberShowsSuggestionsAndEnterReplacesIt) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   store_->layout_from_caret = true;
   for (UINT key : {'1', '2', '3'}) Key(key);
@@ -4328,10 +4339,13 @@ TEST_F(KoreanTsfTest, NativeNumberShowsSuggestionsAndTabReplacesIt) {
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"123");
+  EXPECT_TRUE(State().session.SuggestionArmed());
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"백이십삼");
 }
 
-TEST_F(KoreanTsfTest, NativeDateShowsSuggestionsAndTabReplacesIt) {
+TEST_F(KoreanTsfTest, NativeDateShowsSuggestionsAndEnterReplacesIt) {
   State().session.EnableSuggestions({.now = FrozenSuggestionTime});
   store_->layout_from_caret = true;
   for (char key : std::string_view("2026-12-03")) {
@@ -4342,6 +4356,8 @@ TEST_F(KoreanTsfTest, NativeDateShowsSuggestionsAndTabReplacesIt) {
   ASSERT_TRUE(State().session.HasSuggestions());
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"2026-12-03");
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"2026년 12월 3일");
 }
 
@@ -4379,6 +4395,7 @@ TEST_F(KoreanTsfTest, NextWordLeavesFollowingTextAndSpacesIntact) {
   Key(VK_SPACE);
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  Key(VK_RETURN);
   EXPECT_EQ(std::ranges::count(store_->text, L' '), 2);
   EXPECT_GT(store_->text.size(), std::wstring_view(L"학교 기존 ").size());
 }
@@ -4396,6 +4413,14 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionUsesOwnedPreedit) {
   EXPECT_TRUE(State().suggestion_from_unwritten_preedit);
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"학교");
 }
 
@@ -4416,8 +4441,7 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionWritesHeldWordOnce) {
 
   // The store accepts the verified one-shot replacement of the TIP-owned
   // prefix, so the completion lands without any host key synthesis. Arm the
-  // list with a navigation key so a digit selects it: that path keeps the
-  // commit-only prefix tracking live, unlike a boundary key such as Tab.
+  // list with a navigation key so a digit selects it.
   Key(VK_DOWN);
   ASSERT_TRUE(State().session.SuggestionPresented());
   const int replays = service_.replays;
@@ -4445,9 +4469,18 @@ TEST_F(KoreanTsfTest, LegacyTransitoryCompletionIgnoresRangeReplacementRefusal) 
   ASSERT_TRUE(State().suggestion_from_unwritten_preedit);
 
   // No range replacement is needed: the completion is inserted once even when
-  // the fake store refuses replacements. Tab is consumed as the selection key.
+  // the fake store refuses replacements. Tab arms the list; Enter selects.
   store_->deny_set_text = true;
   Key(VK_TAB, 0, false);
+  service_.Pump();
+  EXPECT_EQ(store_->text, L"");
+  for (int attempt = 0;
+       attempt < 400 && !State().session.SuggestionPresented(); ++attempt) {
+    service_.Pump();
+    ::Sleep(5);
+  }
+  ASSERT_TRUE(State().session.SuggestionPresented());
+  Key(VK_RETURN, 0, false);
   service_.Pump();
   EXPECT_EQ(store_->text, L"있습니다");
   EXPECT_FALSE(State().session.IsComposing());
@@ -4467,6 +4500,8 @@ TEST_F(KoreanTsfTest, CompletionWorksWithoutInputScopeAttributes) {
   EXPECT_TRUE(State().session.HasSuggestions());
   EXPECT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"학");
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"학교");
 }
 
@@ -4556,6 +4591,8 @@ TEST_F(KoreanTsfTest, MultiSyllableCompletionWorksWithoutInputScopeAttributes) {
   }
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  EXPECT_EQ(store_->text, L"있습니");
+  Key(VK_RETURN);
   EXPECT_EQ(store_->text, L"있습니다");
 }
 
@@ -4847,6 +4884,7 @@ TEST_F(KoreanTsfTest, AcceptedHangulIsAvailableForHanjaReconversion) {
   Type("gkr");
   ASSERT_TRUE(State().session.SuggestionPresented());
   Key(VK_TAB);
+  Key(VK_RETURN);
   ASSERT_NE(store_->text, L"학");
   EXPECT_EQ(State().recent_hangul, store_->text);
   EXPECT_TRUE(State().recent_hangul_range);

@@ -822,8 +822,10 @@ void Run(fcitx::Instance& instance, bool& draw,
   Require(completion.starts_with("한") && completion != "한",
           "expected a Korean completion");
   expect_commit(completion);
-  Require(send(FcitxKey_Tab, KEY_TAB) && preedit().empty(),
-          "Tab did not accept Korean completion");
+  Require(send(FcitxKey_Tab, KEY_TAB) && preedit() == "한",
+          "Tab did not arm the Korean completion");
+  Require(send(FcitxKey_Return, KEY_ENTER) && preedit().empty(),
+          "Enter did not accept the armed Korean completion");
   std::cout << "PASS Korean completion via IPC\n";
 
   surrounding("", 0, 0);
@@ -865,7 +867,9 @@ void Run(fcitx::Instance& instance, bool& draw,
   const auto date = candidate(0);
   Require(date != "2026-12-03", "expected a date rewrite");
   expect_commit(date);
-  Require(send(FcitxKey_Tab, KEY_TAB), "date rewrite did not accept Tab");
+  Require(send(FcitxKey_Tab, KEY_TAB), "date rewrite did not arm Tab");
+  Require(send(FcitxKey_Return, KEY_ENTER),
+          "date rewrite did not accept the armed Tab");
   std::cout << "PASS date rewrite waits for client text\n";
 
   surrounding("2026-12-0 2026-12-03", 9, 9);
@@ -895,7 +899,8 @@ void Run(fcitx::Instance& instance, bool& draw,
   surrounding("한 ", 2, 2);
   const auto next_word = candidate(0);
   expect_commit(next_word);
-  Require(send(FcitxKey_Tab, KEY_TAB),
+  Require(send(FcitxKey_Tab, KEY_TAB), "Tab did not arm the next word");
+  Require(send(FcitxKey_Return, KEY_ENTER),
           "could not accept next word after verified space");
   std::cout << "PASS next word requires confirmed space and a right boundary\n";
 
@@ -1042,7 +1047,9 @@ void Run(fcitx::Instance& instance, bool& draw,
       send(FcitxKey_F12, KEY_F12, repair_modifiers) && candidate(0) == "한글",
       "mode repair did not offer Hangul");
   expect_commit("한글");
-  Require(send(FcitxKey_Tab, KEY_TAB), "mode repair did not accept Tab");
+  Require(send(FcitxKey_Tab, KEY_TAB), "mode repair did not arm Tab");
+  Require(send(FcitxKey_Return, KEY_ENTER),
+          "mode repair did not accept the armed Tab");
   Require(send(FcitxKey_Hangul), "could not return to Korean mode");
   std::cout << "PASS direct-mode repair via surrounding text\n";
   Require(send(FcitxKey_r, KEY_R) && preedit() == "ㄱ",
