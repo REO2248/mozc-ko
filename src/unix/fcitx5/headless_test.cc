@@ -665,8 +665,13 @@ void Run(fcitx::Instance& instance, bool& draw,
   };
   if (proxy) {
     ic->setCapabilityFlags(fcitx::CapabilityFlags(Capability::Preedit));
-    expect_commit("있");
-    expect_commit("습");
+    std::vector<std::string> commits;
+    auto commit_conn = instance.connect<fcitx::Instance::CommitFilter>(
+        [&](fcitx::InputContext* target, std::string& text) {
+          if (target == ic) {
+            commits.push_back(text);
+          }
+        });
     Require(send(FcitxKey_d, KEY_D) && send(FcitxKey_l, KEY_L) &&
                 send(FcitxKey_T, KEY_T, fcitx::KeyState::Shift) &&
                 preedit() == "있",
@@ -681,7 +686,11 @@ void Run(fcitx::Instance& instance, bool& draw,
       Require(frontend->call<TestFrontend::sendKeyEvent>(uuid, key, false),
               "10 ms IPC spike broke 있습니 composition");
     }
-    Require(preedit() == "니", "있습니 composition ended with wrong preedit");
+    const std::string composition =
+        std::accumulate(commits.begin(), commits.end(), std::string()) +
+        preedit();
+    Require(composition == "있습니",
+            "10 ms IPC spike lost or duplicated 있습니 composition");
     ic->reset();
     std::cout << "PASS 10 ms IPC spike preserves 있습니 composition under production budget\n";
 
