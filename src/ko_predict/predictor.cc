@@ -601,6 +601,17 @@ class History {
     return result;
   }
 
+  void AppendSnapshot(
+      std::vector<Predictor::HistorySnapshot::Word>* words) const {
+    words->reserve(words->size() + entries_.size());
+    for (const Key* key : recency_) {
+      const auto it = entries_.find(*key);
+      if (it == entries_.end()) continue;
+      words->push_back({key->first, it->second.surface,
+                        it->second.entry.count, it->second.entry.last_used});
+    }
+  }
+
   void Forget(std::string_view word, std::string_view key) {
     for (auto it = entries_.begin(); it != entries_.end();) {
       if (it->first.first == word || it->first.second == key) {
@@ -1091,34 +1102,69 @@ bool Predictor::LoadHistory(std::istream& input, int64_t now) {
 }
 
 bool Predictor::SaveHistory(std::ostream& output, int64_t now) const {
-  std::ostringstream words(std::ios::binary);
-  if (!impl_->history->Save(words, now)) return false;
-  if (impl_->endings.empty() && impl_->boundaries.empty()) {
-    const std::string bytes = words.str();
-    output.write(bytes.data(), bytes.size());
+  return SaveHistorySnapshot(SnapshotHistory(), output, now);
+}
+
+Predictor::HistorySnapshot Predictor::SnapshotHistory() const {
+  HistorySnapshot snapshot;
+  impl_->history->AppendSnapshot(&snapshot.words);
+  snapshot.endings.reserve(impl_->endings.size());
+  for (const auto& [ending, entry] : impl_->endings) {
+    snapshot.endings.push_back({ending, entry.count, entry.last_used});
+  }
+  snapshot.boundaries.reserve(impl_->boundaries.size());
+  for (const uint64_t key : impl_->boundary_recency) {
+    const auto it = impl_->boundaries.find(key);
+    if (it == impl_->boundaries.end()) continue;
+    snapshot.boundaries.push_back(
+        {key, it->second.space, it->second.count, it->second.last_used});
+  }
+  return snapshot;
+}
+
+bool Predictor::SaveHistorySnapshot(const HistorySnapshot& snapshot,
+                                    std::ostream& output, int64_t now) {
+  std::string word_bytes;
+  for (const auto& word : snapshot.words) {
+    const HistoryEntry entry{word.count, word.last_used};
+    if (entry.Score(now) == 0) continue;
+    AppendLittleEndian(static_cast<uint64_t>(word.last_used), word_bytes);
+    AppendLittleEndian(word.count, word_bytes);
+    word_bytes.push_back(static_cast<char>(word.context.size()));
+    word_bytes.push_back(static_cast<char>(word.surface.size()));
+    word_bytes.append(word.context);
+    word_bytes.append(word.surface);
+  }
+  std::string words = "KOH2";
+  AppendLittleEndian(static_cast<uint32_t>(word_bytes.size()), words);
+  words.append(word_bytes);
+  if (snapshot.endings.empty() && snapshot.boundaries.empty()) {
+    output.write(words.data(), words.size());
     return static_cast<bool>(output);
   }
 
   std::string endings;
-  for (const auto& [ending, entry] : impl_->endings) {
+  for (const auto& ending : snapshot.endings) {
+    const HistoryEntry entry{ending.count, ending.last_used};
     if (entry.Score(now) == 0) continue;
-    AppendLittleEndian(ending, endings);
-    AppendLittleEndian(entry.count, endings);
+    AppendLittleEndian(ending.ending, endings);
+    AppendLittleEndian(ending.count, endings);
     AppendLittleEndian(uint16_t{0}, endings);
-    AppendLittleEndian(static_cast<uint64_t>(entry.last_used), endings);
+    AppendLittleEndian(static_cast<uint64_t>(ending.last_used), endings);
   }
   std::string boundaries;
-  for (const uint64_t key : impl_->boundary_recency) {
-    const auto it = impl_->boundaries.find(key);
-    if (it == impl_->boundaries.end() || it->second.Score(now) == 0) continue;
-    AppendLittleEndian(key, boundaries);
-    AppendLittleEndian(static_cast<uint64_t>(it->second.last_used), boundaries);
-    AppendLittleEndian(it->second.count, boundaries);
-    boundaries.push_back(it->second.space ? '\1' : '\0');
+  for (const auto& boundary : snapshot.boundaries) {
+    const BoundaryEntry entry{boundary.space, boundary.count,
+                              boundary.last_used, {}};
+    if (entry.Score(now) == 0) continue;
+    AppendLittleEndian(boundary.key, boundaries);
+    AppendLittleEndian(static_cast<uint64_t>(boundary.last_used), boundaries);
+    AppendLittleEndian(boundary.count, boundaries);
+    boundaries.push_back(boundary.space ? '\1' : '\0');
     boundaries.push_back('\0');
   }
   std::string payload;
-  AppendSection('W', words.str(), &payload);
+  AppendSection('W', words, &payload);
   if (!endings.empty()) AppendSection('E', endings, &payload);
   if (!boundaries.empty()) AppendSection('B', boundaries, &payload);
   if (payload.size() > Predictor::kMaxHistoryBytes - kHistoryHeaderBytes) {
