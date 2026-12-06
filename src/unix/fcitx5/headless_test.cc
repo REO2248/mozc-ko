@@ -1252,8 +1252,8 @@ void Run(fcitx::Instance& instance, bool& draw,
   ic->reset();
   undo_automatic_space();
   ic->reset();
-  const std::string learned = type_no_space_until_space();
-  Require(space_count(learned) < learned_spaces,
+  const std::string learned_boundary = type_no_space_until_space();
+  Require(space_count(learned_boundary) < learned_spaces,
           "repeated boundary correction was not learned");
   ic->reset();
   set_settings({{"NoSpaceMode", "False"}, {"Learning", "False"}});
