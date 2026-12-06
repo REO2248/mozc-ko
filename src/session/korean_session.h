@@ -282,6 +282,7 @@ class KoreanSession {
   bool ShowSuggestions(KoreanSuggestionModel::Query query,
                        std::string_view word, bool from_host = false);
   void UpdateSuggestions(const Key& key, Output& output);
+  bool StrokesReproduceWord(std::string_view word) const;
   Output SendNoSpaceKey(const Key& key, const HanjaRequest* request);
   Output ShowNoSpacePreedit(std::string commit = {}, bool consumed = true);
   void ClearNoSpacePreedit();

@@ -143,9 +143,14 @@ TEST_F(KoreanUserSuggestionTest, UserEntriesDriveCompletionAndNextWord) {
   EXPECT_EQ(session.candidates()->front().text, "學校");
   EXPECT_EQ(session.candidates()->front().annotation, "사전 항목");
   session.MarkHanjaPresented();
-  const auto accepted = session.SendKey(
+  const auto armed = session.SendKey(
       {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
       nullptr, true);
+  EXPECT_TRUE(armed.suggestion_ui_only);
+  EXPECT_TRUE(session.SuggestionArmed());
+  session.MarkHanjaPresented();
+  const auto accepted = session.SendKey({.kind = Kind::kEnter}, true, nullptr,
+                                      true);
   EXPECT_EQ(accepted.commit, "學校");
   EXPECT_FALSE(accepted.suggestion_learning);
 
@@ -155,9 +160,13 @@ TEST_F(KoreanUserSuggestionTest, UserEntriesDriveCompletionAndNextWord) {
   EXPECT_EQ(session.candidates()->front().text, "祝祭");
   EXPECT_EQ(session.candidate_reading(), "");
   session.MarkHanjaPresented();
-  const auto next = session.SendKey(
+  const auto next_armed = session.SendKey(
       {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
       nullptr, true);
+  EXPECT_TRUE(next_armed.suggestion_ui_only);
+  session.MarkHanjaPresented();
+  const auto next = session.SendKey({.kind = Kind::kEnter}, true, nullptr,
+                                    true);
   EXPECT_EQ(next.commit, "祝祭");
   EXPECT_FALSE(next.suggestion_learning);
 }
@@ -329,7 +338,7 @@ TEST(KoreanSuggestionsTest, CompletionUsesMovedFinalCompositionState) {
   EXPECT_TRUE(HasRow(session, "밥을"));
 }
 
-TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
+TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnAccept) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.now = FrozenSuggestionTime});
   EXPECT_EQ(Type(session, "dlTtmqsl"), "있습");
@@ -337,9 +346,14 @@ TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
   ASSERT_TRUE(HasAnnotation(session, "완성"));
   const auto replacement = session.candidates()->front().text;
   session.MarkHanjaPresented();
-  const auto selected = session.SendKey(
+  const auto armed = session.SendKey(
       {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
       nullptr, true);
+  EXPECT_TRUE(armed.suggestion_ui_only);
+  EXPECT_TRUE(session.SuggestionArmed());
+  session.MarkHanjaPresented();
+  const auto selected =
+      session.SendKey({.kind = Kind::kEnter}, true, nullptr, true);
   EXPECT_EQ(selected.suggestion_original, "있습니");
   EXPECT_EQ(selected.commit, replacement);
   EXPECT_TRUE(selected.preedit.empty());
@@ -423,12 +437,13 @@ TEST(KoreanSuggestionsTest, NumberDateEmojiAndEnglishRepair) {
   EXPECT_TRUE(repair.commit.empty());
   EXPECT_TRUE(HasRow(session, "한글"));
   session.MarkHanjaPresented();
-  EXPECT_EQ(
-      session
-          .SendKey({.kind = Kind::kBoundary, .candidate_action = Action::kTab},
-                   false, nullptr, true)
-          .commit,
-      "한글");
+  const auto repair_armed = session.SendKey(
+      {.kind = Kind::kBoundary, .candidate_action = Action::kTab},
+      false, nullptr, true);
+  EXPECT_TRUE(repair_armed.suggestion_ui_only);
+  session.MarkHanjaPresented();
+  EXPECT_EQ(session.SendKey({.kind = Kind::kEnter}, false, nullptr, true).commit,
+            "한글");
 }
 
 TEST(KoreanSuggestionsTest, SelectionRequiresReceiptForTheArmedRow) {
@@ -452,19 +467,29 @@ TEST(KoreanSuggestionsTest, SelectionRequiresReceiptForTheArmedRow) {
   }
 }
 
-TEST(KoreanSuggestionsTest, ShiftTabPassesThroughWithOriginalText) {
+TEST(KoreanSuggestionsTest, ShiftTabArmsFromTheLastRow) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.now = FrozenSuggestionTime});
   Type(session, "dlT");
   ASSERT_TRUE(session.HasSuggestions());
+  const auto* rows = session.candidates();
+  ASSERT_GT(rows->size(), 1);
+  const std::string last = rows->back().text;
   session.MarkHanjaPresented();
-  const auto output = session.SendKey({.kind = Kind::kBoundary,
-                                       .shift = true,
-                                       .candidate_action = Action::kTab},
-                                      true, nullptr, true);
-  EXPECT_FALSE(output.consumed);
-  EXPECT_FALSE(output.suggestion_original);
-  EXPECT_EQ(output.commit, "있");
+  const auto armed = session.SendKey(
+      {.kind = Kind::kBoundary,
+       .shift = true,
+       .candidate_action = Action::kTab},
+      true, nullptr, true);
+  EXPECT_TRUE(armed.suggestion_ui_only);
+  EXPECT_TRUE(armed.commit.empty());
+  EXPECT_TRUE(session.SuggestionArmed());
+  EXPECT_EQ(session.candidate_index(), rows->size() - 1);
+  session.MarkHanjaPresented();
+  const auto selected = session.SendKey({.kind = Kind::kEnter}, true, nullptr,
+                                        true);
+  EXPECT_EQ(selected.commit, last);
+  EXPECT_EQ(selected.suggestion_original, "있");
 }
 
 TEST(KoreanSuggestionsTest, CorrectorHasCapacityAlongsideLearnedCompletion) {
@@ -499,9 +524,13 @@ TEST(KoreanSuggestionsTest, SpacingIsExplicitAndConfiguredJoinsArePreserved) {
   EXPECT_EQ(prefix + session.Preedit(), "오늘밥을먹었어요");
   EXPECT_TRUE(HasRow(session, "오늘 밥을 먹었어요"));
   session.MarkHanjaPresented();
-  const auto accepted = session.SendKey(
+  const auto armed = session.SendKey(
       {.kind = Kind::kBoundary, .candidate_action = Action::kTab}, true,
       nullptr, true);
+  EXPECT_TRUE(armed.suggestion_ui_only);
+  session.MarkHanjaPresented();
+  const auto accepted = session.SendKey({.kind = Kind::kEnter}, true, nullptr,
+                                        true);
   EXPECT_EQ(accepted.suggestion_original, "오늘밥을먹었어요");
   EXPECT_EQ(accepted.commit, "오늘 밥을 먹었어요");
 }

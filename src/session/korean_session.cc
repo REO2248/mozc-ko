@@ -68,6 +68,16 @@ std::shared_ptr<const hangul::CompiledLayout> LoadLayout(KoreanLayout layout) {
   }
 }
 
+void PopLastCharacter(std::string* text) {
+  if (text->empty()) return;
+  size_t begin = text->size();
+  do {
+    --begin;
+  } while (begin > 0 &&
+           (static_cast<uint8_t>((*text)[begin]) & 0xc0) == 0x80);
+  text->resize(begin);
+}
+
 }  // namespace
 
 KoreanSession::KoreanSession(KoreanLayout layout)
@@ -131,7 +141,9 @@ bool KoreanSession::NeedsKey(const Key& key, bool active) const {
   if (IsComposing() || conversion_) {
     return true;
   }
-  if (!key.shift && suggestions_ && suggestions_->presented &&
+  if ((!key.shift ||
+       key.candidate_action == Key::CandidateAction::kTab) &&
+      suggestions_ && suggestions_->presented &&
       active != suggestions_->repair) {
     using Action = Key::CandidateAction;
     const auto action = key.candidate_action;
@@ -415,7 +427,8 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
   using Kind = Key::Kind;
   using Action = Key::CandidateAction;
   auto& suggestions = *suggestions_;
-  if (!suggestions.presented || key.shift) {
+  if (!suggestions.presented ||
+      (key.shift && key.candidate_action != Action::kTab)) {
     return std::nullopt;
   }
   const auto action = key.candidate_action;
@@ -440,12 +453,27 @@ std::optional<KoreanSession::Output> KoreanSession::HandleSuggestionKey(
     output.suggestion_ui_only = true;
     return output;
   }
+  if (action == Action::kTab) {
+    // Like the Microsoft IME, Tab only moves through the list: the first
+    // press arms it, later presses move the highlight. Shift+Tab walks the
+    // other way and starts from the last row.
+    if (suggestions.armed) {
+      suggestions.focused =
+          (suggestions.focused + (key.shift ? size - 1 : 1)) % size;
+    } else {
+      suggestions.focused = key.shift ? size - 1 : 0;
+    }
+    suggestions.armed = true;
+    suggestions.presented = false;
+    Output output{{.preedit = Preedit()}};
+    output.suggestion_ui_only = true;
+    return output;
+  }
   size_t index = suggestions.focused;
   if (action == Action::kSelectNumber && suggestions.armed &&
       key.candidate_number < size) {
     index = key.candidate_number;
-  } else if (action != Action::kTab &&
-             (key.kind != Kind::kEnter || !suggestions.armed)) {
+  } else if (key.kind != Kind::kEnter || !suggestions.armed) {
     return std::nullopt;
   }
   const auto& row = (*suggestions.rows)[index];
@@ -498,6 +526,29 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     }
     return;
   }
+  if (key.kind == Kind::kBackspace && !output.consumed) {
+    // The host deletes one committed character. Mirror the deletion so the
+    // suggestion context survives crossing the composition boundary.
+    if (!word_prefix_.empty()) {
+      PopLastCharacter(&word_prefix_);
+    } else if (!accepted_word_.empty()) {
+      PopLastCharacter(&accepted_word_);
+    } else if (!previous_word_.empty()) {
+      // The deleted character was the separating space: the previous word
+      // is now the word under the caret.
+      word_prefix_ = std::move(previous_word_);
+      previous_word_.clear();
+      previous_user_word_ = false;
+    } else {
+      // Nothing the session tracks precedes the caret.
+      ResetSuggestionContext();
+      return;
+    }
+    // Committed syllables do not map back to individual keystrokes.
+    truncated_strokes_ = true;
+    strokes_.clear();
+    return;
+  }
   if ((key.kind != Kind::kPhysical && key.kind != Kind::kBackspace) ||
       !output.consumed) {
     ResetSuggestionContext();
@@ -513,10 +564,15 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
     return;
   }
   word_prefix_ += output.commit;
+  const std::string word = word_prefix_ + output.preedit;
   if (key.kind == Kind::kBackspace) {
-    // When a coda was moved to the next syllable, deleting it can leave a
-    // committed prefix that replaying the raw key history cannot reproduce.
-    truncated_strokes_ = true;
+    // Each Backspace undoes about one keystroke; the remaining strokes must
+    // still replay to the word. A moved final or compound jamo leaves a
+    // state raw keys cannot reproduce.
+    if (!truncated_strokes_ && !strokes_.empty()) {
+      strokes_.pop_back();
+      truncated_strokes_ = !StrokesReproduceWord(word);
+    }
   } else if (strokes_.size() == kMaxStrokes) {
     truncated_strokes_ = true;
   } else if (!truncated_strokes_) {
@@ -524,7 +580,6 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
         {key.PhysicalCode(),
          static_cast<uint8_t>(key.shift ? hangul::kShift : 0), key.repeat});
   }
-  const std::string word = word_prefix_ + output.preedit;
   if (!word.empty()) {
     if (truncated_strokes_) {
       strokes_.clear();
@@ -535,6 +590,17 @@ void KoreanSession::UpdateSuggestions(const Key& key, Output& output) {
       output.suggestion_word = word;
     }
   }
+}
+
+bool KoreanSession::StrokesReproduceWord(std::string_view word) const {
+  hangul::Engine replay = engine_;
+  replay.Reset();
+  std::string text;
+  for (const auto& stroke : strokes_) {
+    text += replay.ProcessKey(stroke).commit;
+  }
+  text += replay.Flush().commit;
+  return text == word;
 }
 
 void KoreanSession::RefreshSuggestions(KoreanSuggestionModel::Query query,
