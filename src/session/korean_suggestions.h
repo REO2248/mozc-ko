@@ -21,6 +21,13 @@ namespace mozc {
 
 class KoreanUserDictionary;
 
+struct KoreanCompositionState {
+  std::string_view committed;
+  char32_t initial = 0;
+  char32_t medial = 0;
+  char32_t final = 0;
+};
+
 struct KoreanSuggestion {
   std::string text;
   std::string annotation;
@@ -64,7 +71,8 @@ class KoreanSuggestionModel {
   const KoreanSuggestionOptions& options() const { return options_; }
   std::vector<KoreanSuggestion> Suggest(
       Query query, std::string_view text,
-      std::span<const hangul::KeyStroke> strokes = {}) const;
+      std::span<const hangul::KeyStroke> strokes = {},
+      const KoreanCompositionState* composition = nullptr) const;
   void Learn(const Learning& learning) const;
   // Hashed no-space boundary preferences share the prediction history's
   // learning switch, decay and clear operation. They never contain text.

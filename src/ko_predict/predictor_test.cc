@@ -32,6 +32,24 @@ std::string bundled;
 std::string expected_notice;
 const std::string kEmptyHistory("KOH2\0\0\0\0", 8);
 
+uint32_t Read32(std::string_view bytes, size_t offset) {
+  uint32_t value = 0;
+  for (size_t i = 0; i < 4; ++i) {
+    value |= uint32_t{static_cast<unsigned char>(bytes[offset + i])} << (8 * i);
+  }
+  return value;
+}
+
+size_t CoreModelSize(std::string_view model) {
+  const uint32_t nodes = Read32(model, 4);
+  const uint32_t words = Read32(model, 8);
+  const uint32_t successors = Read32(model, 12);
+  const uint32_t surfaces = Read32(model, 16);
+  return 20 + 13ULL * nodes - 1 + 12ULL * words + 4ULL * successors +
+         surfaces;
+}
+
+
 class PredictorTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -62,6 +80,25 @@ TEST_F(PredictorTest, HandlesIncompleteSyllablesAndConjoiningJamo) {
             (std::vector<std::string>{"학교에서"}));
   EXPECT_EQ(predictor->Complete("ᄒㅏ", kStandard, kNow, 1),
             (std::vector<std::string>{"학교에서"}));
+}
+
+TEST_F(PredictorTest, MorphBackoffCompletesStemEndings) {
+  EXPECT_EQ(predictor->Complete("먹", kStandard, kNow),
+            (std::vector<std::string>{"먹었다", "먹고", "먹으면"}));
+  EXPECT_EQ(predictor->Complete("먹으", kStandard, kNow),
+            (std::vector<std::string>{"먹으면"}));
+}
+
+TEST_F(PredictorTest, RecentEndingReranksMorphBackoff) {
+  ASSERT_EQ(predictor->Complete("먹", kPersonalized, kNow).front(), "먹었다");
+  predictor->LearnCompletion("보고", kPersonalized, kNow);
+  EXPECT_EQ(predictor->Complete("먹", kPersonalized, kNow).front(), "먹고");
+}
+
+TEST_F(PredictorTest, CompositionStateRecoversSplitCompoundFinal) {
+  EXPECT_EQ(predictor->CompleteComposition("달", 0x1100, 0x1175, 0,
+                                           kStandard, kNow),
+            (std::vector<std::string>{"닭이"}));
 }
 
 TEST_F(PredictorTest, RejectsInvalidOrEmptyPrefixes) {
@@ -127,7 +164,9 @@ TEST_F(PredictorTest, SeededQueriesAndModelBytes) {
     }
     std::string model = fixture;
     model.resize(random() % model.size());
-    EXPECT_FALSE(Predictor::FromModel(std::move(model)));
+    // A truncation exactly at the KOP1/KPM1 boundary is a valid older model.
+    EXPECT_EQ(Predictor::FromModel(model) != nullptr,
+              model.size() == CoreModelSize(fixture));
   }
 }
 

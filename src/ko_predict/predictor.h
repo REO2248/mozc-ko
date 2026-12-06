@@ -41,6 +41,16 @@ class Predictor {
                                     int64_t now,
                                     size_t limit = kMaxCandidates) const;
 
+  // Composition-aware completion. `committed` is the already committed part
+  // of the active eojeol; initial/medial/final are the conjoining jamo slot
+  // values of the syllable under composition, or 0 when absent. Besides the
+  // exact flattened query this tries the final-reattached reading used when a
+  // vowel moves a coda forward (닭 + ㅣ is displayed as 달기).
+  std::vector<std::string> CompleteComposition(
+      std::string_view committed, char32_t initial, char32_t medial,
+      char32_t final, FieldMode mode, int64_t now,
+      size_t limit = kMaxCandidates) const;
+
   // Call only on an explicit space after committing an eojeol. An empty or
   // unknown previous word uses unigram backoff. Results contain no spaces.
   std::vector<std::string> NextAfterSpace(std::string_view previous,

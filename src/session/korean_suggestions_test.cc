@@ -309,6 +309,14 @@ TEST(KoreanSuggestionsTest, DeferredSuggestionOutputCarriesWholeEojeol) {
   EXPECT_EQ(output.suggestion_word, "있습니");
 }
 
+TEST(KoreanSuggestionsTest, CompletionUsesMovedFinalCompositionState) {
+  KoreanSession session(KoreanLayout::kDubeolsik);
+  session.EnableSuggestions({.now = FrozenSuggestionTime});
+  Type(session, "qkqm");
+  ASSERT_TRUE(session.HasSuggestions());
+  EXPECT_TRUE(HasRow(session, "밥을"));
+}
+
 TEST(KoreanSuggestionsTest, CompletionReplacesWholeEojeolOnTab) {
   KoreanSession session(KoreanLayout::kDubeolsik);
   session.EnableSuggestions({.now = FrozenSuggestionTime});

@@ -87,8 +87,17 @@ class Engine {
   // Drops the composition without committing.
   void Reset();
 
+  struct JamoState {
+    char32_t initial = 0;
+    char32_t medial = 0;
+    char32_t final = 0;
+  };
+
   std::string Preedit() const;
   std::string CommitPreedit() const;
+  // Role-preserving conjoining jamo slot values for the syllable under
+  // composition. Surface preedit text alone cannot represent these roles.
+  JamoState jamo_state() const;
   bool IsComposing() const { return !cur_.empty(); }
   const CompiledLayout& layout() const { return *layout_; }
 

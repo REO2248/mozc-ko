@@ -43,7 +43,7 @@ filegroup(
 
 mozc_run_build_tool(
     name = "test_model",
-    srcs = {"--input": ["testdata/fixture.txt"]},
+    srcs = {"--input": ["testdata/fixture.txt"], "--morph": ["testdata/morph.json"]},
     outs = {"--output": "fixture.bin"},
     tool = ":build_model",
 )

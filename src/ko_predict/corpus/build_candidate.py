@@ -133,7 +133,7 @@ def pruned_counts(rows):
     return words, pairs
 
 
-def make_notice(rows, notice_path=HERE / "cc0" / "NOTICE"):
+def make_notice(rows, notice_path=HERE / "cc0" / "NOTICE", include_mecab=False):
     notice = notice_path.read_text(encoding="utf-8").strip()
     tatoeba = [row for row in rows if row["source"] == "tatoeba"]
     if tatoeba:
@@ -146,6 +146,20 @@ def make_notice(rows, notice_path=HERE / "cc0" / "NOTICE"):
         )
         for row in tatoeba:
             notice += f"\n{row['id']} | {row['author']} | {row['url']}"
+    if include_mecab:
+        notice += (
+            "\n\nMorphological validation data: mecab-ko-dic 2.1.1-20180720\n"
+            "Source: https://bitbucket.org/eunjeon/mecab-ko-dic/downloads/mecab-ko-dic-2.1.1-20180720.tar.gz\n"
+            "License: Apache License 2.0. The upstream project states that its corpus\n"
+            "training and part of the dictionary lists used results of the 21st Century\n"
+            "Sejong Project. mozc-ko ships only compact corpus-observed stem/form counts\n"
+            "validated against that dictionary; raw mecab-ko-dic CSV files are not committed.\n"
+            "\n"
+            "Morphology counts also use the normalized spacing-corpus extracts: Tatoeba Korean\n"
+            "sentences (CC BY 2.0 France, contributed by Tatoeba project members), the\n"
+            "Constitution of the Republic of Korea (Korean Copyright Act article 7), and\n"
+            "selected 대한민국 정책브리핑 text (공공누리 제1유형 / article 24-2).\n"
+        )
     work_notices = {row["work_notice"] for row in rows if row["source"] == "kogl"}
     if work_notices:
         notice += ("\n\nKOGL Type 1. https://www.kogl.or.kr/info/licenseType1.do\n"
@@ -161,8 +175,11 @@ def decode_model(model):
     vocab_start = 20 + 12 * node_count + node_count - 1
     pair_start = vocab_start + 12 * size
     surface_start = pair_start + 4 * pair_count
-    if len(model) != surface_start + surface_bytes:
+    if len(model) < surface_start + surface_bytes:
         raise ValueError("Model size disagrees with header")
+    extra = model[surface_start + surface_bytes:]
+    if extra and not extra.startswith(b"KPM1"):
+        raise ValueError("Unknown model suffix")
     metadata = list(struct.iter_unpack("<III", model[vocab_start:pair_start]))
     metadata.append((surface_bytes, 0, pair_count))
     targets = [n for (n,) in struct.iter_unpack("<I", model[pair_start:surface_start])]
@@ -330,7 +347,11 @@ def main(argv=None):
             or any(f["flagged_lines"] for f in reports)):
         parser.exit(1, f"Candidate corpus failed the acceptance gate. See {report_path}\n")
 
-    model = build_model(*pruned_counts(train))
+    morph_path = HERE / "morph_stats.json"
+    morph = None
+    if morph_path.exists():
+        morph = json.loads(morph_path.read_text(encoding="utf-8"))
+    model = build_model(*pruned_counts(train), morph=morph)
     words, successors, nodes = decode_model(model)
     report["model_audit"] = audit_model(words, successors, checker,
                                        [row["text"] for row in clean if row["source"] != "cc0"])
@@ -339,7 +360,7 @@ def main(argv=None):
         parser.exit(1, f"Decoded candidate model failed the zero-hit gate. See {report_path}\n")
 
     notice_path = (authored or HERE / "cc0") / "NOTICE"
-    notice = make_notice(train, notice_path)
+    notice = make_notice(train, notice_path, include_mecab=morph is not None)
     bundle = bundle_model(model, notice.encode("utf-8"))
     report["candidate"] = {"bundle_bytes": len(bundle), "model_bytes": len(model),
                            "nodes": nodes, "vocabulary": len(words),
