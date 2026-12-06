@@ -7,10 +7,19 @@
 #include <atomic>
 #include <chrono>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <utility>
 
 #include "base/embedded_file.h"
+#include "base/system_util.h"
 #include "hangul/jamo.h"
 #include "ko_predict/predictor.h"
 #include "ko_rewriter/date_time.h"
@@ -36,13 +45,118 @@ constexpr size_t kMaxWordBytes = 3 * ko_spacing::kMaxSyllables;
 struct PredictionState {
   std::mutex mutex;
   std::atomic<uint64_t> history_generation{0};
+  std::atomic<uint64_t> dirty_version{0};
+  std::atomic<bool> save_scheduled{false};
+  bool history_loaded = false;
   std::unique_ptr<ko_predict::Predictor> predictor =
       ko_predict::Predictor::FromModelView(LoadEmbeddedFile(kPredictionModel));
 };
 
 PredictionState& Prediction() {
-  static PredictionState state;
-  return state;
+  static auto* state = new PredictionState;
+  return *state;
+}
+
+std::filesystem::path PredictionHistoryPath() {
+  return std::filesystem::path(SystemUtil::GetUserProfileDirectory()) /
+         "korean-prediction-history.bin";
+}
+
+void EnsurePredictionHistoryLoaded(PredictionState& state) {
+  if (state.history_loaded || !state.predictor) return;
+  state.history_loaded = true;
+  std::ifstream input(PredictionHistoryPath(), std::ios::binary);
+  if (input) {
+    state.predictor->LoadHistory(input, std::time(nullptr));
+  }
+}
+
+void WritePredictionHistory(const std::filesystem::path& path,
+                            const std::string& bytes) {
+  std::error_code error;
+  std::filesystem::create_directories(path.parent_path(), error);
+  const std::filesystem::path temporary = path.string() + ".tmp";
+  {
+    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+    output.write(bytes.data(), bytes.size());
+    if (!output) return;
+  }
+  std::filesystem::rename(temporary, path, error);
+  if (error) {
+    error.clear();
+    std::filesystem::remove(path, error);
+    error.clear();
+    std::filesystem::rename(temporary, path, error);
+  }
+}
+
+void SchedulePredictionHistorySave();
+
+void RunPredictionHistorySave(PredictionState& state) {
+  std::string bytes;
+  const uint64_t version = state.dirty_version.load();
+  {
+    std::lock_guard lock(state.mutex);
+    std::ostringstream saved(std::ios::binary);
+    if (state.predictor &&
+        state.predictor->SaveHistory(saved, std::time(nullptr))) {
+      bytes = saved.str();
+    }
+  }
+  if (!bytes.empty()) WritePredictionHistory(PredictionHistoryPath(), bytes);
+  state.save_scheduled = false;
+  if (state.dirty_version.load() != version) {
+    SchedulePredictionHistorySave();
+  }
+}
+
+#ifdef _WIN32
+struct PredictionHistoryWork {
+  PredictionState* state;
+  HMODULE module;
+};
+
+void CALLBACK RunPredictionHistorySaveCallback(PTP_CALLBACK_INSTANCE instance,
+                                               void* work) {
+  std::unique_ptr<PredictionHistoryWork> args(
+      static_cast<PredictionHistoryWork*>(work));
+  ::FreeLibraryWhenCallbackReturns(instance, args->module);
+  RunPredictionHistorySave(*args->state);
+}
+#endif
+
+void SchedulePredictionHistorySave() {
+  auto& state = Prediction();
+  bool expected = false;
+  if (!state.save_scheduled.compare_exchange_strong(expected, true)) return;
+#ifdef _WIN32
+  HMODULE module = nullptr;
+  if (::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(
+                               &RunPredictionHistorySaveCallback),
+                           &module)) {
+    auto args = std::make_unique<PredictionHistoryWork>(
+        PredictionHistoryWork{&state, module});
+    if (::TrySubmitThreadpoolCallback(&RunPredictionHistorySaveCallback,
+                                      args.get(), nullptr)) {
+      args.release();
+      return;
+    }
+    ::FreeLibrary(module);
+  }
+  state.save_scheduled = false;
+#else
+  try {
+    std::thread([&state] { RunPredictionHistorySave(state); }).detach();
+  } catch (...) {
+    state.save_scheduled = false;
+  }
+#endif
+}
+
+void MarkPredictionHistoryDirty() {
+  ++Prediction().dirty_version;
+  SchedulePredictionHistorySave();
 }
 
 size_t HangulSyllableCount(std::string_view word) {
@@ -164,7 +278,9 @@ struct KoreanSuggestionModel::Impl {
   Impl(std::shared_ptr<const hangul::CompiledLayout> layout,
        const KoreanSuggestionOptions& options) {
     if (options.completion || options.next_word || options.learning) {
-      Prediction();
+      auto& state = Prediction();
+      std::lock_guard lock(state.mutex);
+      EnsurePredictionHistoryLoaded(state);
     }
     if (options.typo) {
       corrector = CachedCorrector(std::move(layout), options.keyboard);
@@ -350,14 +466,18 @@ void KoreanSuggestionModel::Learn(const Learning& learning) const {
     return;
   }
   const auto now = std::time(nullptr);
+  bool learned = false;
   if (learning.accepted_completion) {
     state.predictor->LearnCompletion(learning.word, FieldMode::kPersonalized,
                                      now);
+    learned = true;
   }
   if (!learning.previous.empty()) {
     state.predictor->LearnPair(learning.previous, learning.word,
                                FieldMode::kPersonalized, now);
+    learned = true;
   }
+  if (learned) MarkPredictionHistoryDirty();
 }
 
 void KoreanSuggestionModel::LearnBoundary(uint64_t key, bool space) const {
@@ -367,6 +487,7 @@ void KoreanSuggestionModel::LearnBoundary(uint64_t key, bool space) const {
   if (!lock || !state.predictor) return;
   state.predictor->LearnBoundary(key, space, FieldMode::kPersonalized,
                                  std::time(nullptr));
+  MarkPredictionHistoryDirty();
 }
 
 std::optional<bool> KoreanSuggestionModel::BoundaryPreference(
@@ -389,6 +510,7 @@ bool KoreanSuggestionModel::ClearHistory() {
     state.predictor->ClearHistory();
   }
   ++state.history_generation;
+  MarkPredictionHistoryDirty();
   return true;
 }
 

@@ -317,6 +317,38 @@ TEST_F(PredictorTest, RejectsTruncationAtHistoryRecordBoundaries) {
 }
 
 
+TEST_F(PredictorTest, PersistsBoundaryPreferencesAndEndings) {
+  constexpr uint64_t key = 0x123456789abcdef0ULL;
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow + 1);
+  predictor->LearnCompletion("보고", kPersonalized, kNow + 2);
+  std::ostringstream saved;
+  ASSERT_TRUE(predictor->SaveHistory(saved, kNow + 2));
+  EXPECT_TRUE(saved.str().starts_with("KOH3"));
+
+  predictor->ClearHistory();
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow + 2),
+            std::nullopt);
+  EXPECT_EQ(predictor->Complete("먹", kPersonalized, kNow + 2).front(),
+            "먹었다");
+  std::istringstream reload(saved.str());
+  ASSERT_TRUE(predictor->LoadHistory(reload, kNow + 2));
+  EXPECT_EQ(predictor->BoundaryPreference(key, kPersonalized, kNow + 2), true);
+  EXPECT_EQ(predictor->Complete("먹", kPersonalized, kNow + 2).front(),
+            "먹고");
+}
+
+TEST_F(PredictorTest, ClearingHistoryClearsPersistedPreferencesAndEndings) {
+  constexpr uint64_t key = 0x123456789abcdef0ULL;
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnBoundary(key, true, kPersonalized, kNow);
+  predictor->LearnCompletion("보고", kPersonalized, kNow);
+  predictor->ClearHistory();
+  std::ostringstream saved;
+  ASSERT_TRUE(predictor->SaveHistory(saved, kNow));
+  EXPECT_EQ(saved.str(), kEmptyHistory);
+}
+
 TEST_F(PredictorTest, BoundaryPreferenceNeedsTwoMatchingCorrections) {
   constexpr uint64_t key = 0x123456789abcdef0ULL;
   predictor->LearnBoundary(key, true, kPersonalized, kNow);
