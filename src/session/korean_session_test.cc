@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -535,8 +536,13 @@ TEST(KoreanNoSpaceTest, BackspaceUndoesOnlyNewAutomaticSpaceOnce) {
 }
 
 TEST(KoreanNoSpaceTest, RepeatedBoundaryUndoIsLearnedAsAJoin) {
-  KoreanSuggestionModel::ClearHistory();
-  KoreanSuggestionModel::ClearHistory();
+  const auto clear_history = [] {
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      if (KoreanSuggestionModel::ClearHistory()) return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  };
   constexpr std::string_view keys = "dhsmfskfTlrkwhgdkdy";
   const auto type_until_space = [&keys](KoreanSession& session) {
     KoreanSession::Output output;
@@ -556,11 +562,15 @@ TEST(KoreanNoSpaceTest, RepeatedBoundaryUndoIsLearnedAsAJoin) {
   session.SetNoSpaceMode(true);
   session.EnableSuggestions(
       {.spacing = true, .learning = true});
+  ASSERT_TRUE(clear_history());
+  ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
   const auto first = type_until_space(session);
   ASSERT_NE(first.preedit.find(' '), std::string::npos);
   const size_t learned_spaces = spaces(first.preedit);
   const auto first_undo = session.SendKey({Kind::kBackspace}, true);
   ASSERT_EQ(spaces(first_undo.preedit), learned_spaces - 1);
+  session.SendKey({.kind = Kind::kEnter}, true);
+  ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
 
   session.Reset();
   session.SetNoSpaceMode(true);
@@ -568,13 +578,15 @@ TEST(KoreanNoSpaceTest, RepeatedBoundaryUndoIsLearnedAsAJoin) {
   ASSERT_EQ(spaces(second.preedit), learned_spaces);
   const auto second_undo = session.SendKey({Kind::kBackspace}, true);
   ASSERT_EQ(spaces(second_undo.preedit), learned_spaces - 1);
+  session.SendKey({.kind = Kind::kEnter}, true);
+  ASSERT_TRUE(KoreanSuggestionModel::WaitForHistorySaveForTest());
 
   session.Reset();
   session.SetNoSpaceMode(true);
   const auto learned = type_until_space(session);
   ASSERT_LT(6, learned.preedit.size());
   EXPECT_NE(learned.preedit[6], ' ');
-  KoreanSuggestionModel::ClearHistory();
+  EXPECT_TRUE(clear_history());
 }
 
 TEST(KoreanNoSpaceTest, FocusCaretSplitJoinResizeAndPinnedAppend) {

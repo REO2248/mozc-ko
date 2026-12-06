@@ -80,6 +80,7 @@ class KoreanSuggestionModel {
   std::optional<bool> BoundaryPreference(uint64_t key) const;
   static bool ClearHistory();
   static uint64_t HistoryGeneration();
+  static bool WaitForHistorySaveForTest();
 
  private:
   struct Impl;
